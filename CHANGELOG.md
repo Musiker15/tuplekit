@@ -11,3 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Repository scaffold, CI, and a Docker development environment with
   PostgreSQL 17, 18 and 19 and MariaDB 10.6, 10.11, 11.4 and 11.8.
+- Sign-in with passkeys, password plus TOTP and OpenID Connect, with recovery
+  codes, rate limits and a one-time setup token for the first owner.
+- Server-side sessions with idle and absolute timeouts, CSRF protection and a
+  passkey or TOTP confirmation before dangerous actions.
+- Users with the roles Owner, Admin, Developer, Editor, Viewer and Auditor,
+  per connection, database and schema, and invite links for new users.
+- Connections to PostgreSQL and MariaDB with encrypted credentials, a host
+  allow list, TLS with certificate checks by default and a connection test.
+- Append-only audit log with a hash chain, export, retention and forwarding to
+  syslog.
+- Commands `doctor`, `rotate-key` and `audit-verify`.

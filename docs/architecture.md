@@ -67,8 +67,16 @@ with its own permissions.
 | Path | Contents |
 | --- | --- |
 | `cmd/tuplekit` | Entry point and command line (`serve`, `doctor`, ...) |
+| `internal/api` | REST API: route table, sessions, CSRF, permission checks, audit per request |
+| `internal/auth` | Password hashing, TOTP, tokens, rate limits |
+| `internal/authz` | Roles and permission checks |
+| `internal/audit` | Append-only audit log with hash chain |
 | `internal/config` | Configuration from TOML and environment variables |
-| `internal/server` | HTTP server, routing, security headers, static files |
+| `internal/data` | Queries on the internal database |
+| `internal/driver` | Driver interface, host allow list, PostgreSQL and MariaDB drivers |
+| `internal/secrets` | Master key and encryption of stored credentials |
+| `internal/server` | HTTP server, security headers, static files |
+| `internal/store` | SQLite storage and migrations |
 | `internal/version` | Build information and the source link required by the AGPL |
 | `web/` | React frontend, embedded into the binary from `web/dist` |
 | `api/openapi.yaml` | API description; the TypeScript types are generated from it |

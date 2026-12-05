@@ -13,6 +13,15 @@ linters:
     - sqlclosecheck
     - unconvert
   settings:
+    errcheck:
+      exclude-functions:
+        # Closing after use; there is nothing useful to do with the error.
+        - (*database/sql.DB).Close
+        - (*database/sql.Rows).Close
+        - (*database/sql.Tx).Rollback
+        - (github.com/Musiker15/tuplekit/internal/driver.Conn).Close
+        - (net.Listener).Close
+        - (io.Closer).Close
     gosec:
       excludes:
         - G104 # covered by errcheck

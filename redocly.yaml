@@ -1,0 +1,6 @@
+# Lint rules for api/openapi.yaml. Errors use the shared "default" response,
+# so explicit 4xx responses per operation are not required.
+extends:
+  - recommended
+rules:
+  operation-4xx-response: off

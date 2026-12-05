@@ -3,15 +3,1875 @@
  * Do not make direct changes to the file.
  */
 
-export type paths = Record<string, never>;
+export interface paths {
+  "/meta": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Version and source code link of the running build (public) */
+    get: operations["getMeta"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/session": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Current session, or what the sign-in page needs (public) */
+    get: operations["getSession"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/setup": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create the first owner with the one-time token from the server log (public) */
+    post: operations["postSetup"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/login": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Sign in with user name and password (public) */
+    post: operations["postLogin"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/login/totp": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Second step of a password sign-in (public) */
+    post: operations["postLoginTotp"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/passkey/begin": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start a passkey sign-in (public) */
+    post: operations["postPasskeyLoginBegin"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/passkey/finish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Finish a passkey sign-in with the credential from the browser (public) */
+    post: operations["postPasskeyLoginFinish"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/oidc/start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Redirect to the identity provider (public) */
+    get: operations["getOidcStart"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/oidc/callback": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Return from the identity provider (public) */
+    get: operations["getOidcCallback"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/invite/accept": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Set a password with an invite link (public) */
+    post: operations["postInviteAccept"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/logout": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** End the current session */
+    post: operations["postLogout"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/reauth/totp": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm with a TOTP or recovery code */
+    post: operations["postReauthTotp"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/reauth/passkey/begin": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start a confirmation with a passkey */
+    post: operations["postReauthPasskeyBegin"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/reauth/passkey/finish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Finish a confirmation with a passkey */
+    post: operations["postReauthPasskeyFinish"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/account": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Change the own profile */
+    patch: operations["patchAccount"];
+    trace?: never;
+  };
+  "/account/password": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Change the own password; ends all other sessions */
+    post: operations["postAccountPassword"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/account/passkeys": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the own passkeys */
+    get: operations["getPasskeys"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/account/passkeys/begin": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start registering a passkey */
+    post: operations["postPasskeyRegisterBegin"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/account/passkeys/finish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Finish registering a passkey */
+    post: operations["postPasskeyRegisterFinish"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/account/passkeys/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Remove a passkey (needs a fresh confirmation) */
+    delete: operations["deletePasskey"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/account/totp/begin": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create a TOTP secret to scan */
+    post: operations["postTotpBegin"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/account/totp/enable": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Turn on TOTP with a first code; returns recovery codes */
+    post: operations["postTotpEnable"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/account/totp": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Turn off TOTP (needs a fresh confirmation) */
+    delete: operations["deleteTotp"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/account/recovery-codes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Replace the recovery codes (needs a fresh confirmation) */
+    post: operations["postRecoveryCodes"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/account/sessions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the own sessions */
+    get: operations["getSessions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/account/sessions/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** End one of the own sessions */
+    delete: operations["deleteSession"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/users": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List users (Owner, Admin) */
+    get: operations["getUsers"];
+    put?: never;
+    /** Create a user and an invite link (Owner, Admin; needs a fresh confirmation) */
+    post: operations["postUser"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/users/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete a user (Owner, Admin; needs a fresh confirmation) */
+    delete: operations["deleteUser"];
+    options?: never;
+    head?: never;
+    /** Change name, email or disable a user (Owner, Admin) */
+    patch: operations["patchUser"];
+    trace?: never;
+  };
+  "/users/{id}/roles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /** Replace the local roles of a user (Owner, Admin; needs a fresh confirmation) */
+    put: operations["putUserRoles"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/users/{id}/invite": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create a new invite link, for example to reset a password (needs a fresh confirmation) */
+    post: operations["postUserInvite"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/users/{id}/reset-second-factor": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Remove passkeys, TOTP and recovery codes of a user (needs a fresh confirmation) */
+    post: operations["postResetSecondFactor"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the connections the user may see */
+    get: operations["getConnections"];
+    put?: never;
+    /** Create a connection (Owner, Admin) */
+    post: operations["postConnection"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Test connection settings before saving (Owner, Admin) */
+    post: operations["postConnectionTestUnsaved"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** One connection */
+    get: operations["getConnection"];
+    put?: never;
+    post?: never;
+    /** Delete a connection (Owner, Admin; needs a fresh confirmation) */
+    delete: operations["deleteConnection"];
+    options?: never;
+    head?: never;
+    /** Change a connection (Owner, Admin) */
+    patch: operations["patchConnection"];
+    trace?: never;
+  };
+  "/connections/{id}/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Test a saved connection with the stored or the own account */
+    post: operations["postConnectionTest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/credentials": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /** Store the own database account for a per-user connection */
+    put: operations["putOwnCredentials"];
+    post?: never;
+    /** Remove the own database account */
+    delete: operations["deleteOwnCredentials"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/audit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Audit log entries, newest first (Owner, Admin, Auditor) */
+    get: operations["getAudit"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/audit/verify": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Check the hash chain (Owner, Admin, Auditor) */
+    get: operations["getAuditVerify"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/audit/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download the whole log as JSON lines (Owner, Admin, Auditor) */
+    get: operations["getAuditExport"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+}
 export type webhooks = Record<string, never>;
 export interface components {
-  schemas: never;
-  responses: never;
-  parameters: never;
+  schemas: {
+    ErrorResponse: {
+      error: {
+        code: string;
+        message: string;
+        field?: string;
+      };
+    };
+    Status: {
+      /** @enum {string} */
+      status: "ok" | "totp_required";
+    };
+    WebAuthnOptions: {
+      publicKey: {
+        [key: string]: unknown;
+      };
+      mediation?: string;
+    };
+    /** @enum {string} */
+    Role: "owner" | "admin" | "developer" | "editor" | "viewer" | "auditor";
+    Assignment: {
+      id: string;
+      role: components["schemas"]["Role"];
+      connection_id?: string;
+      database?: string;
+      schema?: string;
+      /** @enum {string} */
+      source: "local" | "oidc";
+    };
+    RoleInput: {
+      role: components["schemas"]["Role"];
+      connection_id?: string;
+      database?: string;
+      schema?: string;
+    };
+    Meta: {
+      version: string;
+      commit: string;
+      source_url: string;
+    };
+    SessionUser: {
+      id: string;
+      username: string;
+      display_name: string;
+      email: string;
+      /** @enum {string} */
+      locale: "" | "en" | "de";
+      roles: components["schemas"]["Assignment"][];
+      has_password: boolean;
+      has_totp: boolean;
+      passkeys: number;
+      oidc: boolean;
+    };
+    Session: {
+      authenticated: boolean;
+      setup_required: boolean;
+      oidc: {
+        enabled: boolean;
+        display_name?: string;
+      };
+      /** @enum {string} */
+      state?: "active" | "mfa_required" | "mfa_setup_required";
+      csrf_token?: string;
+      user?: components["schemas"]["SessionUser"];
+      permissions: ("users.manage" | "connections.manage" | "audit.read")[];
+      /** Format: date-time */
+      reauth_until?: string;
+      /** Format: date-time */
+      expires_at?: string;
+    };
+    Setup: {
+      token: string;
+      username: string;
+      display_name: string;
+      password: string;
+    };
+    Login: {
+      username: string;
+      password: string;
+    };
+    Code: {
+      /** @description TOTP code or recovery code */
+      code: string;
+    };
+    InviteAccept: {
+      token: string;
+      password: string;
+    };
+    AccountUpdate: {
+      display_name: string;
+      email: string;
+      /** @enum {string} */
+      locale: "" | "en" | "de";
+    };
+    PasswordChange: {
+      current_password: string;
+      new_password: string;
+    };
+    Passkey: {
+      id: string;
+      name: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      last_used_at?: string;
+    };
+    PasskeyFinish: {
+      name: string;
+      credential: {
+        [key: string]: unknown;
+      };
+    };
+    TOTPBegin: {
+      secret: string;
+      otpauth_url: string;
+    };
+    RecoveryCodes: {
+      recovery_codes: string[];
+    };
+    SessionInfo: {
+      id: string;
+      current: boolean;
+      /** @enum {string} */
+      auth_method: "password" | "passkey" | "oidc";
+      ip: string;
+      user_agent: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      last_seen_at: string;
+    };
+    User: {
+      id: string;
+      username: string;
+      display_name: string;
+      email: string;
+      disabled: boolean;
+      roles: components["schemas"]["Assignment"][];
+      has_password: boolean;
+      has_totp: boolean;
+      passkeys: number;
+      oidc: boolean;
+      /** Format: date-time */
+      created_at: string;
+    };
+    UserCreate: {
+      username: string;
+      display_name: string;
+      email: string;
+      roles: components["schemas"]["RoleInput"][];
+    };
+    UserUpdate: {
+      display_name?: string;
+      email?: string;
+      disabled?: boolean;
+    };
+    Invite: {
+      user: components["schemas"]["User"];
+      invite_url: string;
+      /** Format: date-time */
+      expires_at: string;
+    };
+    /** @enum {string} */
+    Engine: "postgres" | "mariadb";
+    Connection: {
+      id: string;
+      name: string;
+      engine: components["schemas"]["Engine"];
+      host: string;
+      port: number;
+      database: string;
+      /** @enum {string} */
+      tls_mode: "verify-full" | "require" | "disable";
+      has_ca_cert: boolean;
+      /** @enum {string} */
+      environment: "test" | "production";
+      /** @enum {string} */
+      credential_mode: "stored" | "per_user";
+      username: string;
+      has_password: boolean;
+      has_own_account: boolean;
+      own_username?: string;
+      /** @enum {string} */
+      level: "none" | "read" | "write" | "structure";
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    ConnectionInput: {
+      name?: string;
+      engine?: components["schemas"]["Engine"];
+      host?: string;
+      port?: number;
+      database?: string;
+      /** @enum {string} */
+      tls_mode?: "verify-full" | "require" | "disable";
+      ca_cert?: string;
+      /** @enum {string} */
+      environment?: "test" | "production";
+      /** @enum {string} */
+      credential_mode?: "stored" | "per_user";
+      username?: string;
+      /** @description Leave out to keep the stored password, send an empty string to remove it. */
+      password?: string;
+    };
+    OwnCredentials: {
+      username: string;
+      password: string;
+    };
+    ServerInfo: {
+      engine: components["schemas"]["Engine"];
+      version: string;
+      major: number;
+      minor: number;
+      supported: boolean;
+      user: string;
+      database: string;
+      tls: boolean;
+      capabilities: string[];
+    };
+    TestResult: {
+      ok: boolean;
+      info?: components["schemas"]["ServerInfo"];
+      /** @enum {string} */
+      code?: "connection_failed" | "host_not_allowed" | "unsupported_server";
+      message?: string;
+    };
+    AuditEntry: {
+      seq: number;
+      /** Format: date-time */
+      time: string;
+      user_id: string;
+      username: string;
+      ip: string;
+      connection_id: string;
+      action: string;
+      target: string;
+      statement: string;
+      /** @enum {string} */
+      result: "success" | "denied" | "error";
+      /** @description JSON object with details */
+      detail: string;
+      hash: string;
+    };
+    VerifyResult: {
+      ok: boolean;
+      checked: number;
+      broken_at: number;
+    };
+  };
+  responses: {
+    /** @description Error */
+    Error: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["ErrorResponse"];
+      };
+    };
+    /** @description Done */
+    NoContent: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content?: never;
+    };
+    /** @description Done */
+    Status: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["Status"];
+      };
+    };
+    /** @description Options for navigator.credentials */
+    WebAuthnOptions: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["WebAuthnOptions"];
+      };
+    };
+  };
+  parameters: {
+    id: string;
+  };
   requestBodies: never;
   headers: never;
   pathItems: never;
 }
 export type $defs = Record<string, never>;
-export type operations = Record<string, never>;
+export interface operations {
+  getMeta: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Build information */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Meta"];
+        };
+      };
+    };
+  };
+  getSession: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Session */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Session"];
+        };
+      };
+    };
+  };
+  postSetup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Setup"];
+      };
+    };
+    responses: {
+      201: components["responses"]["Status"];
+      default: components["responses"]["Error"];
+    };
+  };
+  postLogin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Login"];
+      };
+    };
+    responses: {
+      200: components["responses"]["Status"];
+      default: components["responses"]["Error"];
+    };
+  };
+  postLoginTotp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Code"];
+      };
+    };
+    responses: {
+      200: components["responses"]["Status"];
+      default: components["responses"]["Error"];
+    };
+  };
+  postPasskeyLoginBegin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: components["responses"]["WebAuthnOptions"];
+      default: components["responses"]["Error"];
+    };
+  };
+  postPasskeyLoginFinish: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      200: components["responses"]["Status"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getOidcStart: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Redirect to the provider */
+      302: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getOidcCallback: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Redirect into the app or to the sign-in page with an error code */
+      302: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postInviteAccept: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InviteAccept"];
+      };
+    };
+    responses: {
+      200: components["responses"]["Status"];
+      default: components["responses"]["Error"];
+    };
+  };
+  postLogout: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  postReauthTotp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Code"];
+      };
+    };
+    responses: {
+      200: components["responses"]["Status"];
+      default: components["responses"]["Error"];
+    };
+  };
+  postReauthPasskeyBegin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: components["responses"]["WebAuthnOptions"];
+      default: components["responses"]["Error"];
+    };
+  };
+  postReauthPasskeyFinish: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          [key: string]: unknown;
+        };
+      };
+    };
+    responses: {
+      200: components["responses"]["Status"];
+      default: components["responses"]["Error"];
+    };
+  };
+  patchAccount: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccountUpdate"];
+      };
+    };
+    responses: {
+      204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  postAccountPassword: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PasswordChange"];
+      };
+    };
+    responses: {
+      204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getPasskeys: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Passkeys */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Passkey"][];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postPasskeyRegisterBegin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: components["responses"]["WebAuthnOptions"];
+      default: components["responses"]["Error"];
+    };
+  };
+  postPasskeyRegisterFinish: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PasskeyFinish"];
+      };
+    };
+    responses: {
+      /** @description Registered */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Passkey"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  deletePasskey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  postTotpBegin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Secret and otpauth URL */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TOTPBegin"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postTotpEnable: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Code"];
+      };
+    };
+    responses: {
+      /** @description Recovery codes, shown once */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecoveryCodes"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteTotp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  postRecoveryCodes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description New recovery codes, shown once */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecoveryCodes"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getSessions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Sessions */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionInfo"][];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteSession: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getUsers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Users */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["User"][];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postUser: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UserCreate"];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Invite"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteUser: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  patchUser: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UserUpdate"];
+      };
+    };
+    responses: {
+      /** @description Updated user */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["User"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  putUserRoles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          roles: components["schemas"]["RoleInput"][];
+        };
+      };
+    };
+    responses: {
+      /** @description All roles of the user */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Assignment"][];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postUserInvite: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Invite */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Invite"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postResetSecondFactor: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getConnections: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Connections */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Connection"][];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postConnection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConnectionInput"];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Connection"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postConnectionTestUnsaved: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConnectionInput"];
+      };
+    };
+    responses: {
+      /** @description Result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TestResult"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getConnection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Connection */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Connection"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteConnection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  patchConnection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConnectionInput"];
+      };
+    };
+    responses: {
+      /** @description Updated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Connection"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postConnectionTest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TestResult"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  putOwnCredentials: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OwnCredentials"];
+      };
+    };
+    responses: {
+      204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteOwnCredentials: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getAudit: {
+    parameters: {
+      query?: {
+        before?: number;
+        limit?: number;
+        user_id?: string;
+        /** @description Prefix of the action */
+        action?: string;
+        result?: "success" | "denied" | "error";
+        since?: string;
+        until?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Entries */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuditEntry"][];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getAuditVerify: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VerifyResult"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getAuditExport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One entry per line */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/x-ndjson": string;
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+}

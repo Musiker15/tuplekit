@@ -8,3 +8,4 @@ decision replaces an earlier one with a new record that links back.
 | --- | --- | --- |
 | [0001](0001-record-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-typescript-7-and-oxlint.md) | TypeScript 7 with oxlint, OpenAPI generator on TypeScript 5 | Accepted |
+| [0003](0003-roles-and-second-factor.md) | Roles, scopes and the second factor | Accepted |

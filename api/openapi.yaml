@@ -1,10 +1,773 @@
 openapi: 3.1.0
 info:
   title: Tuplekit API
-  version: 0.0.0
+  version: 0.1.0
+  description: |
+    REST API of Tuplekit. Every request needs a session cookie except the
+    routes marked as public. Changing requests also need the header
+    X-CSRF-Token with the token from GET /session, and an Origin header that
+    matches the public URL. Errors carry a stable code that the interface
+    translates.
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
 servers:
   - url: /api/v1
-paths: {}
+security:
+  - session: []
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-tuplekit_session
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    NoContent:
+      description: Done
+    Status:
+      description: Done
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Status" }
+    WebAuthnOptions:
+      description: Options for navigator.credentials
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/WebAuthnOptions" }
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            field: { type: string }
+    Status:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, totp_required] }
+    WebAuthnOptions:
+      type: object
+      required: [publicKey]
+      properties:
+        publicKey: { type: object, additionalProperties: true }
+        mediation: { type: string }
+    Role:
+      type: string
+      enum: [owner, admin, developer, editor, viewer, auditor]
+    Assignment:
+      type: object
+      required: [id, role, source]
+      properties:
+        id: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        connection_id: { type: string }
+        database: { type: string }
+        schema: { type: string }
+        source: { type: string, enum: [local, oidc] }
+    RoleInput:
+      type: object
+      required: [role]
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+        connection_id: { type: string }
+        database: { type: string }
+        schema: { type: string }
+    Meta:
+      type: object
+      required: [version, commit, source_url]
+      properties:
+        version: { type: string }
+        commit: { type: string }
+        source_url: { type: string }
+    SessionUser:
+      type: object
+      required: [id, username, display_name, email, locale, roles, has_password, has_totp, passkeys, oidc]
+      properties:
+        id: { type: string }
+        username: { type: string }
+        display_name: { type: string }
+        email: { type: string }
+        locale: { type: string, enum: ["", en, de] }
+        roles: { type: array, items: { $ref: "#/components/schemas/Assignment" } }
+        has_password: { type: boolean }
+        has_totp: { type: boolean }
+        passkeys: { type: integer }
+        oidc: { type: boolean }
+    Session:
+      type: object
+      required: [authenticated, setup_required, oidc, permissions]
+      properties:
+        authenticated: { type: boolean }
+        setup_required: { type: boolean }
+        oidc:
+          type: object
+          required: [enabled]
+          properties:
+            enabled: { type: boolean }
+            display_name: { type: string }
+        state: { type: string, enum: [active, mfa_required, mfa_setup_required] }
+        csrf_token: { type: string }
+        user: { $ref: "#/components/schemas/SessionUser" }
+        permissions:
+          type: array
+          items: { type: string, enum: [users.manage, connections.manage, audit.read] }
+        reauth_until: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    Setup:
+      type: object
+      required: [token, username, display_name, password]
+      properties:
+        token: { type: string }
+        username: { type: string }
+        display_name: { type: string }
+        password: { type: string }
+    Login:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string }
+    Code:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, description: TOTP code or recovery code }
+    InviteAccept:
+      type: object
+      required: [token, password]
+      properties:
+        token: { type: string }
+        password: { type: string }
+    AccountUpdate:
+      type: object
+      required: [display_name, email, locale]
+      properties:
+        display_name: { type: string }
+        email: { type: string }
+        locale: { type: string, enum: ["", en, de] }
+    PasswordChange:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password: { type: string }
+        new_password: { type: string }
+    Passkey:
+      type: object
+      required: [id, name, created_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time }
+    PasskeyFinish:
+      type: object
+      required: [name, credential]
+      properties:
+        name: { type: string }
+        credential: { type: object, additionalProperties: true }
+    TOTPBegin:
+      type: object
+      required: [secret, otpauth_url]
+      properties:
+        secret: { type: string }
+        otpauth_url: { type: string }
+    RecoveryCodes:
+      type: object
+      required: [recovery_codes]
+      properties:
+        recovery_codes: { type: array, items: { type: string } }
+    SessionInfo:
+      type: object
+      required: [id, current, auth_method, ip, user_agent, created_at, last_seen_at]
+      properties:
+        id: { type: string }
+        current: { type: boolean }
+        auth_method: { type: string, enum: [password, passkey, oidc] }
+        ip: { type: string }
+        user_agent: { type: string }
+        created_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+    User:
+      type: object
+      required: [id, username, display_name, email, disabled, roles, has_password, has_totp, passkeys, oidc, created_at]
+      properties:
+        id: { type: string }
+        username: { type: string }
+        display_name: { type: string }
+        email: { type: string }
+        disabled: { type: boolean }
+        roles: { type: array, items: { $ref: "#/components/schemas/Assignment" } }
+        has_password: { type: boolean }
+        has_totp: { type: boolean }
+        passkeys: { type: integer }
+        oidc: { type: boolean }
+        created_at: { type: string, format: date-time }
+    UserCreate:
+      type: object
+      required: [username, display_name, email, roles]
+      properties:
+        username: { type: string }
+        display_name: { type: string }
+        email: { type: string }
+        roles: { type: array, items: { $ref: "#/components/schemas/RoleInput" } }
+    UserUpdate:
+      type: object
+      properties:
+        display_name: { type: string }
+        email: { type: string }
+        disabled: { type: boolean }
+    Invite:
+      type: object
+      required: [user, invite_url, expires_at]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        invite_url: { type: string }
+        expires_at: { type: string, format: date-time }
+    Engine:
+      type: string
+      enum: [postgres, mariadb]
+    Connection:
+      type: object
+      required: [id, name, engine, host, port, database, tls_mode, has_ca_cert, environment, credential_mode, username, has_password, has_own_account, level, created_at, updated_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        engine: { $ref: "#/components/schemas/Engine" }
+        host: { type: string }
+        port: { type: integer }
+        database: { type: string }
+        tls_mode: { type: string, enum: [verify-full, require, disable] }
+        has_ca_cert: { type: boolean }
+        environment: { type: string, enum: [test, production] }
+        credential_mode: { type: string, enum: [stored, per_user] }
+        username: { type: string }
+        has_password: { type: boolean }
+        has_own_account: { type: boolean }
+        own_username: { type: string }
+        level: { type: string, enum: [none, read, write, structure] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ConnectionInput:
+      type: object
+      properties:
+        name: { type: string }
+        engine: { $ref: "#/components/schemas/Engine" }
+        host: { type: string }
+        port: { type: integer }
+        database: { type: string }
+        tls_mode: { type: string, enum: [verify-full, require, disable] }
+        ca_cert: { type: string }
+        environment: { type: string, enum: [test, production] }
+        credential_mode: { type: string, enum: [stored, per_user] }
+        username: { type: string }
+        password:
+          type: string
+          description: Leave out to keep the stored password, send an empty string to remove it.
+    OwnCredentials:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string }
+    ServerInfo:
+      type: object
+      required: [engine, version, major, minor, supported, user, database, tls, capabilities]
+      properties:
+        engine: { $ref: "#/components/schemas/Engine" }
+        version: { type: string }
+        major: { type: integer }
+        minor: { type: integer }
+        supported: { type: boolean }
+        user: { type: string }
+        database: { type: string }
+        tls: { type: boolean }
+        capabilities: { type: array, items: { type: string } }
+    TestResult:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+        info: { $ref: "#/components/schemas/ServerInfo" }
+        code: { type: string, enum: [connection_failed, host_not_allowed, unsupported_server] }
+        message: { type: string }
+    AuditEntry:
+      type: object
+      required: [seq, time, user_id, username, ip, connection_id, action, target, statement, result, detail, hash]
+      properties:
+        seq: { type: integer }
+        time: { type: string, format: date-time }
+        user_id: { type: string }
+        username: { type: string }
+        ip: { type: string }
+        connection_id: { type: string }
+        action: { type: string }
+        target: { type: string }
+        statement: { type: string }
+        result: { type: string, enum: [success, denied, error] }
+        detail: { type: string, description: JSON object with details }
+        hash: { type: string }
+    VerifyResult:
+      type: object
+      required: [ok, checked, broken_at]
+      properties:
+        ok: { type: boolean }
+        checked: { type: integer }
+        broken_at: { type: integer }
+
+paths:
+  /meta:
+    get:
+      operationId: getMeta
+      summary: Version and source code link of the running build (public)
+      security: []
+      responses:
+        "200":
+          description: Build information
+          content: { application/json: { schema: { $ref: "#/components/schemas/Meta" } } }
+  /session:
+    get:
+      operationId: getSession
+      summary: Current session, or what the sign-in page needs (public)
+      security: []
+      responses:
+        "200":
+          description: Session
+          content: { application/json: { schema: { $ref: "#/components/schemas/Session" } } }
+  /setup:
+    post:
+      operationId: postSetup
+      summary: Create the first owner with the one-time token from the server log (public)
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Setup" } } }
+      responses:
+        "201": { $ref: "#/components/responses/Status" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/login:
+    post:
+      operationId: postLogin
+      summary: Sign in with user name and password (public)
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Login" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Status" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/login/totp:
+    post:
+      operationId: postLoginTotp
+      summary: Second step of a password sign-in (public)
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Code" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Status" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/passkey/begin:
+    post:
+      operationId: postPasskeyLoginBegin
+      summary: Start a passkey sign-in (public)
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/WebAuthnOptions" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/passkey/finish:
+    post:
+      operationId: postPasskeyLoginFinish
+      summary: Finish a passkey sign-in with the credential from the browser (public)
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: true } } }
+      responses:
+        "200": { $ref: "#/components/responses/Status" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/oidc/start:
+    get:
+      operationId: getOidcStart
+      summary: Redirect to the identity provider (public)
+      security: []
+      responses:
+        "302": { description: Redirect to the provider }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/oidc/callback:
+    get:
+      operationId: getOidcCallback
+      summary: Return from the identity provider (public)
+      security: []
+      responses:
+        "302": { description: Redirect into the app or to the sign-in page with an error code }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/invite/accept:
+    post:
+      operationId: postInviteAccept
+      summary: Set a password with an invite link (public)
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/InviteAccept" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Status" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/logout:
+    post:
+      operationId: postLogout
+      summary: End the current session
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/reauth/totp:
+    post:
+      operationId: postReauthTotp
+      summary: Confirm with a TOTP or recovery code
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Code" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Status" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/reauth/passkey/begin:
+    post:
+      operationId: postReauthPasskeyBegin
+      summary: Start a confirmation with a passkey
+      responses:
+        "200": { $ref: "#/components/responses/WebAuthnOptions" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/reauth/passkey/finish:
+    post:
+      operationId: postReauthPasskeyFinish
+      summary: Finish a confirmation with a passkey
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: true } } }
+      responses:
+        "200": { $ref: "#/components/responses/Status" }
+        default: { $ref: "#/components/responses/Error" }
+  /account:
+    patch:
+      operationId: patchAccount
+      summary: Change the own profile
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AccountUpdate" } } }
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /account/password:
+    post:
+      operationId: postAccountPassword
+      summary: Change the own password; ends all other sessions
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PasswordChange" } } }
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /account/passkeys:
+    get:
+      operationId: getPasskeys
+      summary: List the own passkeys
+      responses:
+        "200":
+          description: Passkeys
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Passkey" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /account/passkeys/begin:
+    post:
+      operationId: postPasskeyRegisterBegin
+      summary: Start registering a passkey
+      responses:
+        "200": { $ref: "#/components/responses/WebAuthnOptions" }
+        default: { $ref: "#/components/responses/Error" }
+  /account/passkeys/finish:
+    post:
+      operationId: postPasskeyRegisterFinish
+      summary: Finish registering a passkey
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PasskeyFinish" } } }
+      responses:
+        "201":
+          description: Registered
+          content: { application/json: { schema: { $ref: "#/components/schemas/Passkey" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /account/passkeys/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    delete:
+      operationId: deletePasskey
+      summary: Remove a passkey (needs a fresh confirmation)
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /account/totp/begin:
+    post:
+      operationId: postTotpBegin
+      summary: Create a TOTP secret to scan
+      responses:
+        "200":
+          description: Secret and otpauth URL
+          content: { application/json: { schema: { $ref: "#/components/schemas/TOTPBegin" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /account/totp/enable:
+    post:
+      operationId: postTotpEnable
+      summary: Turn on TOTP with a first code; returns recovery codes
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Code" } } }
+      responses:
+        "200":
+          description: Recovery codes, shown once
+          content: { application/json: { schema: { $ref: "#/components/schemas/RecoveryCodes" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /account/totp:
+    delete:
+      operationId: deleteTotp
+      summary: Turn off TOTP (needs a fresh confirmation)
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /account/recovery-codes:
+    post:
+      operationId: postRecoveryCodes
+      summary: Replace the recovery codes (needs a fresh confirmation)
+      responses:
+        "200":
+          description: New recovery codes, shown once
+          content: { application/json: { schema: { $ref: "#/components/schemas/RecoveryCodes" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /account/sessions:
+    get:
+      operationId: getSessions
+      summary: List the own sessions
+      responses:
+        "200":
+          description: Sessions
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/SessionInfo" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /account/sessions/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    delete:
+      operationId: deleteSession
+      summary: End one of the own sessions
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /users:
+    get:
+      operationId: getUsers
+      summary: List users (Owner, Admin)
+      responses:
+        "200":
+          description: Users
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/User" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: postUser
+      summary: Create a user and an invite link (Owner, Admin; needs a fresh confirmation)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UserCreate" } } }
+      responses:
+        "201":
+          description: Created
+          content: { application/json: { schema: { $ref: "#/components/schemas/Invite" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /users/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch:
+      operationId: patchUser
+      summary: Change name, email or disable a user (Owner, Admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/UserUpdate" } } }
+      responses:
+        "200":
+          description: Updated user
+          content: { application/json: { schema: { $ref: "#/components/schemas/User" } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteUser
+      summary: Delete a user (Owner, Admin; needs a fresh confirmation)
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /users/{id}/roles:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put:
+      operationId: putUserRoles
+      summary: Replace the local roles of a user (Owner, Admin; needs a fresh confirmation)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roles]
+              properties:
+                roles: { type: array, items: { $ref: "#/components/schemas/RoleInput" } }
+      responses:
+        "200":
+          description: All roles of the user
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Assignment" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /users/{id}/invite:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postUserInvite
+      summary: Create a new invite link, for example to reset a password (needs a fresh confirmation)
+      responses:
+        "200":
+          description: Invite
+          content: { application/json: { schema: { $ref: "#/components/schemas/Invite" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /users/{id}/reset-second-factor:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postResetSecondFactor
+      summary: Remove passkeys, TOTP and recovery codes of a user (needs a fresh confirmation)
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /connections:
+    get:
+      operationId: getConnections
+      summary: List the connections the user may see
+      responses:
+        "200":
+          description: Connections
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Connection" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: postConnection
+      summary: Create a connection (Owner, Admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ConnectionInput" } } }
+      responses:
+        "201":
+          description: Created
+          content: { application/json: { schema: { $ref: "#/components/schemas/Connection" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/test:
+    post:
+      operationId: postConnectionTestUnsaved
+      summary: Test connection settings before saving (Owner, Admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ConnectionInput" } } }
+      responses:
+        "200":
+          description: Result
+          content: { application/json: { schema: { $ref: "#/components/schemas/TestResult" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getConnection
+      summary: One connection
+      responses:
+        "200":
+          description: Connection
+          content: { application/json: { schema: { $ref: "#/components/schemas/Connection" } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: patchConnection
+      summary: Change a connection (Owner, Admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ConnectionInput" } } }
+      responses:
+        "200":
+          description: Updated
+          content: { application/json: { schema: { $ref: "#/components/schemas/Connection" } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteConnection
+      summary: Delete a connection (Owner, Admin; needs a fresh confirmation)
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/test:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postConnectionTest
+      summary: Test a saved connection with the stored or the own account
+      responses:
+        "200":
+          description: Result
+          content: { application/json: { schema: { $ref: "#/components/schemas/TestResult" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/credentials:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put:
+      operationId: putOwnCredentials
+      summary: Store the own database account for a per-user connection
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/OwnCredentials" } } }
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteOwnCredentials
+      summary: Remove the own database account
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /audit:
+    get:
+      operationId: getAudit
+      summary: Audit log entries, newest first (Owner, Admin, Auditor)
+      parameters:
+        - { name: before, in: query, schema: { type: integer } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500 } }
+        - { name: user_id, in: query, schema: { type: string } }
+        - { name: action, in: query, schema: { type: string }, description: Prefix of the action }
+        - { name: result, in: query, schema: { type: string, enum: [success, denied, error] } }
+        - { name: since, in: query, schema: { type: string, format: date-time } }
+        - { name: until, in: query, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: Entries
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AuditEntry" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /audit/verify:
+    get:
+      operationId: getAuditVerify
+      summary: Check the hash chain (Owner, Admin, Auditor)
+      responses:
+        "200":
+          description: Result
+          content: { application/json: { schema: { $ref: "#/components/schemas/VerifyResult" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /audit/export:
+    get:
+      operationId: getAuditExport
+      summary: Download the whole log as JSON lines (Owner, Admin, Auditor)
+      responses:
+        "200":
+          description: One entry per line
+          content: { application/x-ndjson: { schema: { type: string } } }
+        default: { $ref: "#/components/responses/Error" }
