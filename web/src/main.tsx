@@ -2,10 +2,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { detectLocale } from "./i18n";
+import { applyTheme, storedTheme } from "./lib/theme";
 import "./index.css";
 
-document.documentElement.lang = detectLocale();
+applyTheme(storedTheme());
 
 const root = document.getElementById("root");
 if (root) {

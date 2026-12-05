@@ -22,3 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Append-only audit log with a hash chain, export, retention and forwarding to
   syslog.
 - Commands `doctor`, `rotate-key` and `audit-verify`.
+- Web interface with sign-in, setup, second factor, connections, users,
+  audit log and account pages, in English and German, with light, dark and
+  high contrast themes.
+- Browser tests in Chromium and Firefox with axe-core on every page, keyboard
+  only flows and passkey sign-in through a virtual authenticator.

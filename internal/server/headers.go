@@ -4,8 +4,15 @@ package server
 
 import "net/http"
 
-// contentSecurityPolicy allows no inline scripts or styles and no framing.
-const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+// reactAriaPressableStyle is the hash of the one <style> element React Aria
+// injects (touch-action for pressable elements). Allowing exactly this content
+// keeps inline styles blocked otherwise. The same rule is in web/src/index.css,
+// so nothing breaks if a React Aria update changes the text; the e2e tests then
+// report the CSP error.
+const reactAriaPressableStyle = "'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='"
+
+// contentSecurityPolicy allows no inline scripts, no other inline styles and no framing.
+const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self' " + reactAriaPressableStyle + "; img-src 'self' data:; " +
 	"font-src 'self'; connect-src 'self'; manifest-src 'self'; form-action 'self'; " +
 	"frame-ancestors 'none'; base-uri 'self'"
 

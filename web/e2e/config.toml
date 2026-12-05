@@ -1,0 +1,19 @@
+# Configuration for the end-to-end tests. The server runs under a sub path to
+# cover reverse proxy setups like https://example.com/db.
+listen = "127.0.0.1:8081"
+public_url = "http://localhost:8081/db"
+log_level = "info"
+
+[connections]
+allowed_hosts = ["localhost", "127.0.0.1", "::1"]
+
+[oidc]
+enabled = true
+issuer = "http://localhost:5556/dex"
+client_id = "tuplekit"
+client_secret_file = "../dev/dex/client-secret.txt"
+display_name = "Dex"
+
+[[oidc.role_mapping]]
+group = "authors"
+role = "viewer"

@@ -28,3 +28,7 @@ Thumbs.db
 
 # Tools
 graphify-out/
+web/e2e/.state/
+
+# Conflict copies of the file sync client
+*Edit conflict*
