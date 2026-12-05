@@ -1,0 +1,102 @@
+# Threat model
+
+Tuplekit holds credentials for database servers and is reachable over the web.
+A compromised instance can read, change or delete every database it knows.
+This document lists what we protect, who might attack it, and the measures
+against each threat, ordered by the STRIDE categories.
+
+It covers the server, the web interface, the internal storage and the
+installation. It is reviewed whenever a feature adds a new way in or out, and
+before every release.
+
+## Assets
+
+| Asset | Why it matters |
+| --- | --- |
+| Database credentials | Full access to the managed databases |
+| Master key | Decrypts all stored credentials and TOTP secrets |
+| Data in the managed databases | The reason the tool exists |
+| Sessions | A stolen session acts as its user |
+| Audit log | Evidence of who did what |
+| User accounts, passkeys, TOTP secrets | Lead to sessions |
+
+## Trust boundaries
+
+1. Browser to reverse proxy (internet or internal network, TLS).
+2. Reverse proxy to Tuplekit (`127.0.0.1` or Unix socket).
+3. Tuplekit to the database servers (network, TLS with certificate check by default).
+4. Tuplekit to the OIDC provider (network, TLS).
+5. Tuplekit to its files: configuration, master key, SQLite database.
+
+## Attackers
+
+- Someone on the internet without an account.
+- A signed-in user who tries to exceed their role.
+- A database user who controls object names or cell contents that an
+  administrator will later look at.
+- Someone with read access to backups or the data directory, but not to the
+  master key.
+- A compromised dependency or build pipeline.
+
+## Threats and measures
+
+### Spoofing
+
+| Threat | Measure |
+| --- | --- |
+| Guessing or stuffing passwords | Argon2id hashes, rate limits per account and per IP, passkeys preferred, second factor required for Owner and Admin |
+| Taking over a fresh installation | No default password; the first account needs a one-time token that only appears in the server log |
+| Phishing of passwords and TOTP codes | Passkeys are bound to the origin; TOTP codes cannot be reused within their time window |
+| Forged OIDC responses | Signature, issuer, audience, nonce and PKCE are verified; the state is bound to the browser |
+| Forged client IP through headers | `X-Forwarded-For` counts only from proxies listed in `trusted_proxies` |
+
+### Tampering
+
+| Threat | Measure |
+| --- | --- |
+| SQL injection through forms or object names | SQL is built on the server only; identifiers are quoted by driver functions, values are parameters; fuzz tests for quoting |
+| Cross-site request forgery | `SameSite=Strict` cookies, CSRF token on every changing request, Origin check |
+| Changing the audit log afterwards | Append-only table with triggers, hash chain over all entries, verify command |
+| Changing stored credentials on disk | Authenticated encryption (XChaCha20-Poly1305) with the record id as associated data |
+
+### Repudiation
+
+| Threat | Measure |
+| --- | --- |
+| A user denies an action | Every request is logged with user, time, IP, connection, statement and result; the log can be forwarded to syslog |
+
+### Information disclosure
+
+| Threat | Measure |
+| --- | --- |
+| Stored XSS through object names or cell values | Names and values are always rendered as text, never as HTML; strict Content Security Policy without inline scripts |
+| Credentials reaching the browser | The API never returns passwords; responses only say whether a password is set |
+| Reading the SQLite file or a backup of it | Credentials and TOTP secrets are encrypted; the master key lives outside the database (file with mode 0600, environment variable or systemd-creds) |
+| Sniffing traffic to the database | TLS with certificate verification is the default for new connections |
+| Data visible to the wrong role | Server-side permission check on every request; read-only access is also enforced in the database |
+| Tuplekit used to reach internal hosts (SSRF) | Connections only to hosts on an allow list; the resolved IP is checked and dialled directly |
+
+### Denial of service
+
+| Threat | Measure |
+| --- | --- |
+| Huge results exhausting memory | Paged results, streamed exports, row and time limits per statement |
+| Login floods | Rate limits; Argon2id cost is bounded |
+| Slow clients holding connections | Header and idle timeouts on the HTTP server |
+
+### Elevation of privilege
+
+| Threat | Measure |
+| --- | --- |
+| An endpoint without a permission check | Every route declares its permission; a test calls every endpoint with every role and fails on unexpected access |
+| Command execution through export or backup | External programs get argument lists, never a shell; no `COPY ... PROGRAM`, no `LOAD DATA LOCAL`, no free server paths |
+| A stolen session used for destructive actions | Passkey or TOTP confirmation before dangerous actions such as changing permissions |
+| A compromised process gaining the host | Unprivileged system user, systemd sandboxing, container without root and with a read-only file system |
+| A compromised dependency | Pinned versions, Dependabot, govulncheck, CodeQL, dependency review, signed releases with an SBOM |
+
+## Known gaps
+
+- Tuplekit has not had an external security review yet. One is planned before
+  version 1.0.
+- Anyone with root on the host can read the master key and the memory of the
+  process. The host has to be trusted.

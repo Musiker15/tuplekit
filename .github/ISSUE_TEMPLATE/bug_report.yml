@@ -1,0 +1,50 @@
+name: Bug report
+description: Something does not work as described.
+labels: ["type: bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Tuplekit version
+      description: Shown in the footer of the interface and by `tuplekit version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installation
+      options: [".deb package", Docker, Built from source]
+    validations:
+      required: true
+  - type: input
+    id: database
+    attributes:
+      label: Database server and version
+      placeholder: PostgreSQL 18.1, MariaDB 11.4.5, ...
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and assistive technology
+      placeholder: Firefox 150 with NVDA, ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log output
+      description: Remove passwords, host names and other private data first.
+      render: text

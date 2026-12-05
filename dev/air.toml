@@ -1,0 +1,14 @@
+# Rebuilds and restarts the server when Go files change.
+root = "."
+tmp_dir = "/tmp/air"
+
+[build]
+cmd = "go build -o /tmp/air/tuplekit ./cmd/tuplekit"
+entrypoint = ["/tmp/air/tuplekit", "serve", "-config", "dev/config.toml"]
+include_ext = ["go", "sql", "toml", "yaml"]
+exclude_dir = ["web", "node_modules", "dist", ".git", "docs", "deploy"]
+delay = 500
+poll = true
+
+[log]
+time = false

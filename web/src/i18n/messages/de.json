@@ -1,0 +1,6 @@
+{
+  "app.name": "Tuplekit",
+  "app.tagline": "Daten und Serververwaltung für PostgreSQL und MariaDB",
+  "footer.source": "Quellcode dieser Version",
+  "footer.license": "Lizenziert unter AGPL-3.0"
+}
