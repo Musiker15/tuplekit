@@ -254,7 +254,7 @@ components:
         host: { type: string }
         port: { type: integer }
         database: { type: string }
-        tls_mode: { type: string, enum: [verify-full, require, disable] }
+        tls_mode: { type: string, enum: [verify-full, disable] }
         has_ca_cert: { type: boolean }
         environment: { type: string, enum: [test, production] }
         credential_mode: { type: string, enum: [stored, per_user] }
@@ -273,7 +273,7 @@ components:
         host: { type: string }
         port: { type: integer }
         database: { type: string }
-        tls_mode: { type: string, enum: [verify-full, require, disable] }
+        tls_mode: { type: string, enum: [verify-full, disable] }
         ca_cert: { type: string }
         environment: { type: string, enum: [test, production] }
         credential_mode: { type: string, enum: [stored, per_user] }

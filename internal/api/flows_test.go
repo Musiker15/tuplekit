@@ -361,3 +361,13 @@ func TestAuditRecordsDenials(t *testing.T) {
 		t.Fatalf("audit entry %s %s %s", action, result, user)
 	}
 }
+
+func TestTLSWithoutVerificationIsRejected(t *testing.T) {
+	e := newEnv(t)
+	admin := e.session(e.user("tls", authz.Admin), true, true)
+	r := e.do("POST", "/connections", map[string]any{"name": "x", "engine": "postgres", "host": "db.example.com",
+		"username": "a", "tls_mode": "require"}, admin)
+	if r.code() != "validation_failed" {
+		t.Fatalf("a TLS mode without certificate checks must be rejected: %s", r.Body.String())
+	}
+}

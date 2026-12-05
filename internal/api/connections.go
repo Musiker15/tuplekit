@@ -182,7 +182,7 @@ func (a *API) applyConnection(c *data.Connection, in connectionInput) (*string, 
 		c.TLSMode = string(driver.TLSVerifyFull)
 	}
 	if !driver.TLSMode(c.TLSMode).Valid() {
-		return nil, invalid("tls_mode", "TLS mode must be verify-full, require or disable")
+		return nil, invalid("tls_mode", "TLS mode must be verify-full or disable")
 	}
 	if len(c.CACert) > 64*1024 {
 		return nil, invalid("ca_cert", "CA certificate is too large")

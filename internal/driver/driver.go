@@ -27,15 +27,16 @@ const (
 // TLSMode controls encryption of the connection to the database server.
 type TLSMode string
 
-// TLS modes. VerifyFull is the default for new connections.
+// TLS modes. VerifyFull is the default for new connections. There is no
+// mode that encrypts without checking the certificate: for a self-signed
+// server certificate, store that certificate as the CA certificate.
 const (
 	TLSVerifyFull TLSMode = "verify-full" // encrypt and check certificate and host name
-	TLSRequire    TLSMode = "require"     // encrypt without checking the certificate
 	TLSDisable    TLSMode = "disable"     // no encryption, for local servers only
 )
 
 // Valid reports whether m is a known mode.
-func (m TLSMode) Valid() bool { return m == TLSVerifyFull || m == TLSRequire || m == TLSDisable }
+func (m TLSMode) Valid() bool { return m == TLSVerifyFull || m == TLSDisable }
 
 // DialFunc opens the network connection; the allow list is enforced here.
 type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -59,8 +60,6 @@ func (p Params) TLSConfig() (*tls.Config, error) {
 	switch p.TLS {
 	case TLSDisable:
 		return nil, nil
-	case TLSRequire:
-		return &tls.Config{ServerName: p.Host, MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}, nil //nolint:gosec // the operator chose "require" explicitly
 	case TLSVerifyFull, "":
 		cfg := &tls.Config{ServerName: p.Host, MinVersion: tls.VersionTLS12}
 		if p.CACert != "" {

@@ -866,7 +866,7 @@ export interface components {
       port: number;
       database: string;
       /** @enum {string} */
-      tls_mode: "verify-full" | "require" | "disable";
+      tls_mode: "verify-full" | "disable";
       has_ca_cert: boolean;
       /** @enum {string} */
       environment: "test" | "production";
@@ -890,7 +890,7 @@ export interface components {
       port?: number;
       database?: string;
       /** @enum {string} */
-      tls_mode?: "verify-full" | "require" | "disable";
+      tls_mode?: "verify-full" | "disable";
       ca_cert?: string;
       /** @enum {string} */
       environment?: "test" | "production";
