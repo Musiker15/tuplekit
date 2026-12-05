@@ -1,2 +1,12 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Normalize line endings to LF in the repository.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+
+# Generated files: collapse in diffs.
+web/src/api/schema.d.ts linguist-generated=true
+go.sum linguist-generated=true
+web/package-lock.json linguist-generated=true

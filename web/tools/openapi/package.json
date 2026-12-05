@@ -1,0 +1,13 @@
+{
+  "name": "tuplekit-openapi-tools",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "Generates the TypeScript API types. Kept separate because openapi-typescript still needs TypeScript 5.",
+  "scripts": {
+    "gen": "openapi-typescript ../../../api/openapi.yaml -o ../../src/api/schema.d.ts"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,27 @@
+# Dex OIDC provider for development and end-to-end tests. Not for production.
+issuer: http://localhost:5556/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+staticClients:
+  - id: tuplekit
+    name: Tuplekit
+    secretEnv: TUPLEKIT_DEX_CLIENT_SECRET
+    redirectURIs:
+      - http://localhost:8080/api/v1/auth/oidc/callback
+      - http://localhost:8081/db/api/v1/auth/oidc/callback
+# The mock connector logs in "Kilgore Trout" with the group "authors" without a password.
+connectors:
+  - type: mockCallback
+    id: mock
+    name: Mock login
+enablePasswordDB: true
+staticPasswords:
+  - email: dev@example.com
+    # Password: tuplekit-dev
+    hash: "$2y$10$oUeE7BdSUol5uDvzvj5TTuF0km3frflfm0oM0d.E1P7D73esmLdp."
+    username: dev
+    userID: 2c9a0a5e-7c4b-4b0e-9a0e-1f6b2c3d4e5f

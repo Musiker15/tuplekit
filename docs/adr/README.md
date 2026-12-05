@@ -1,0 +1,10 @@
+# Architecture decision records
+
+Each record describes one decision: the situation, what was decided and what
+follows from it. Records are not edited after they are accepted. A later
+decision replaces an earlier one with a new record that links back.
+
+| No. | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-record-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-typescript-7-and-oxlint.md) | TypeScript 7 with oxlint, OpenAPI generator on TypeScript 5 | Accepted |

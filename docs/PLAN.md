@@ -50,7 +50,44 @@ SQLite ist hier nur der interne Speicher der Anwendung. Verwaltet werden SQLite-
 
 Der Browser spricht nie direkt mit einer Datenbank. Jede Aktion läuft durch den Server, der sie prüft, das SQL erzeugt und den Vorgang protokolliert.
 
-&#91;embedded content: Architektur · Browser, Proxy, Server mit sieben Bausteinen, Datenbanken, späterer Host-Agent\]
+```mermaid
+flowchart LR
+    browser["Browser<br/>Oberfläche in React"]
+    proxy["Reverse Proxy<br/>Apache2 oder nginx, TLS"]
+
+    subgraph server["Tuplekit-Server: eine Go-Binärdatei"]
+        direction TB
+        api["API<br/>REST mit OpenAPI, Server-Sent Events"]
+        auth["Anmeldung und Sitzungen<br/>Passkeys, Passwort mit TOTP, OIDC"]
+        authz["Rechteprüfung<br/>Rollen pro Verbindung, Datenbank, Schema"]
+        sqlgen["SQL-Erzeuger<br/>Bezeichner maskiert, Werte als Parameter"]
+        drivers["Treiber mit Fähigkeiten<br/>PostgreSQL, MariaDB"]
+        tasks["Aufgaben<br/>Export, Import, Backup"]
+        audit["Audit-Log<br/>nur anhängbar, Hash-Kette"]
+        store[("Interner Speicher<br/>SQLite, Zugangsdaten verschlüsselt")]
+
+        api --> auth --> authz
+        authz --> sqlgen --> drivers
+        authz --> tasks --> drivers
+        api -.-> audit
+        auth --- store
+        audit --- store
+    end
+
+    pg[("PostgreSQL 17+")]
+    maria[("MariaDB 10.6+")]
+    agent["Host-Agent<br/>Phase 4, eigener Prozess"]
+
+    browser -- HTTPS --> proxy -- "127.0.0.1 oder Unix-Socket" --> api
+    drivers --> pg
+    drivers --> maria
+    tasks -. "gegenseitiges TLS, feste Befehlsliste" .-> agent
+    agent -.-> pg
+    agent -.-> maria
+
+    classDef later stroke-dasharray: 5 5
+    class agent later
+```
 
 Der gestrichelte Host-Agent kommt erst in Phase 4 und läuft dann als eigener Prozess mit eigenen Rechten.
 

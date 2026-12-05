@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Development environment. Start everything with: docker compose up
+# The app runs at http://localhost:8080, Dex at http://localhost:5556/dex.
+# For a production example see deploy/docker/compose.yaml.
+
+x-postgres: &postgres
+  environment:
+    POSTGRES_USER: tuplekit
+    POSTGRES_PASSWORD: tuplekit-dev
+    POSTGRES_DB: sample
+  volumes:
+    - ./dev/seed/postgres/01-sample.sql:/docker-entrypoint-initdb.d/01-sample.sql:ro
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U tuplekit -d sample"]
+    interval: 5s
+    retries: 30
+
+x-mariadb: &mariadb
+  environment:
+    MARIADB_ROOT_PASSWORD: tuplekit-dev-root
+    MARIADB_USER: tuplekit
+    MARIADB_PASSWORD: tuplekit-dev
+  volumes:
+    - ./dev/seed/mariadb/01-sample.sql:/docker-entrypoint-initdb.d/01-sample.sql:ro
+  healthcheck:
+    test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+    interval: 5s
+    retries: 30
+
+services:
+  web:
+    build: { context: ., dockerfile: dev/toolbox.Dockerfile }
+    image: tuplekit-toolbox
+    working_dir: /src/web
+    command: sh -c "npm ci && npm run dev"
+    volumes:
+      - .:/src
+      - web-node-modules:/src/web/node_modules
+
+  app:
+    image: tuplekit-toolbox
+    depends_on: [web, dex]
+    command: air -c dev/air.toml
+    # Shares the network of the dex service, so the app reaches the OIDC
+    # issuer under the same address as the browser: http://localhost:5556.
+    network_mode: service:dex
+    volumes:
+      - .:/src
+      - go-mod:/go/pkg/mod
+      - go-cache:/root/.cache/go-build
+      - app-data:/data
+
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.1
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    environment:
+      TUPLEKIT_DEX_CLIENT_SECRET: tuplekit-dev-secret-not-for-production
+    volumes:
+      - ./dev/dex/config.yaml:/etc/dex/config.yaml:ro
+    ports:
+      - "127.0.0.1:5556:5556"
+      - "127.0.0.1:8080:8080"
+
+  pg17:
+    <<: *postgres
+    image: postgres:17-alpine
+    ports: ["127.0.0.1:5417:5432"]
+  pg18:
+    <<: *postgres
+    image: postgres:18-alpine
+    ports: ["127.0.0.1:5418:5432"]
+    volumes:
+      - ./dev/seed/postgres/01-sample.sql:/docker-entrypoint-initdb.d/01-sample.sql:ro
+      - ./dev/seed/postgres/02-big.sql:/docker-entrypoint-initdb.d/02-big.sql:ro
+  pg19:
+    <<: *postgres
+    image: postgres:19-alpine
+    ports: ["127.0.0.1:5419:5432"]
+
+  mariadb106:
+    <<: *mariadb
+    image: mariadb:10.6
+    ports: ["127.0.0.1:33106:3306"]
+  mariadb1011:
+    <<: *mariadb
+    image: mariadb:10.11
+    ports: ["127.0.0.1:33111:3306"]
+  mariadb114:
+    <<: *mariadb
+    image: mariadb:11.4
+    ports: ["127.0.0.1:33114:3306"]
+  mariadb118:
+    <<: *mariadb
+    image: mariadb:11.8
+    ports: ["127.0.0.1:33118:3306"]
+    volumes:
+      - ./dev/seed/mariadb/01-sample.sql:/docker-entrypoint-initdb.d/01-sample.sql:ro
+      - ./dev/seed/mariadb/02-big.sql:/docker-entrypoint-initdb.d/02-big.sql:ro
+
+volumes:
+  web-node-modules:
+  go-mod:
+  go-cache:
+  app-data:

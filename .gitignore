@@ -1,0 +1,30 @@
+# Build output
+/dist/
+/bin/
+/tmp/
+web/dist/*
+!web/dist/.gitkeep
+node_modules/
+web/test-results/
+web/playwright-report/
+web/blob-report/
+coverage.out
+*.test
+
+# Local data and secrets
+/data/
+*.key
+*.key.new
+.env
+.env.*
+!.env.example
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Tools
+graphify-out/

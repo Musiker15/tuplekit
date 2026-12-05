@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest a new feature or a change.
+labels: ["type: feature"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: Describe the task, not the solution. Which database and which workflow?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Tuplekit help?
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you solve it today?
+      description: For example with phpMyAdmin, pgAdmin or the command line.

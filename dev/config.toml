@@ -1,0 +1,31 @@
+# Configuration for the development environment (compose.yaml).
+listen = "0.0.0.0:8080"
+public_url = "http://localhost:8080"
+data_dir = "/data"
+log_level = "debug"
+trusted_proxies = ["127.0.0.1", "::1"]
+
+[master_key]
+file = "/data/master.key"
+
+[connections]
+allowed_hosts = ["pg17", "pg18", "pg19", "mariadb106", "mariadb1011", "mariadb114", "mariadb118"]
+
+[oidc]
+enabled = true
+issuer = "http://localhost:5556/dex"
+client_id = "tuplekit"
+client_secret_file = "/src/dev/dex/client-secret.txt"
+display_name = "Dex (development)"
+groups_claim = "groups"
+
+[[oidc.role_mapping]]
+group = "tuplekit-admins"
+role = "admin"
+
+[[oidc.role_mapping]]
+group = "tuplekit-developers"
+role = "developer"
+
+[dev]
+web_dir = "/src/web/dist"
