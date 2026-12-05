@@ -9,6 +9,11 @@ updates:
   - package-ecosystem: npm
     directories: [/web, /web/tools/openapi]
     schedule: { interval: weekly }
+    ignore:
+      # openapi-typescript needs TypeScript 5 (ADR 0002). This only affects
+      # web/tools/openapi, because /web already uses TypeScript 7.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
     groups:
       npm-minor:
         update-types: [minor, patch]
