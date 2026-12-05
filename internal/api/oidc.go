@@ -55,8 +55,10 @@ type oidcFlow struct {
 
 func (a *API) oidcFail(w http.ResponseWriter, r *http.Request, rc *Req, code string, err error) error {
 	if err != nil {
-		a.log.Warn("oidc sign-in failed", "error", err)
-		rc.note("detail", truncate(err.Error(), 300))
+		// The message can contain text from the identity provider; keep it on one line.
+		msg := strings.ReplaceAll(strings.ReplaceAll(truncate(err.Error(), 300), "\n", " "), "\r", " ")
+		a.log.Warn("oidc sign-in failed", "error", msg)
+		rc.note("detail", msg)
 	}
 	rc.note("error", code)
 	http.Redirect(w, r, a.appURL("/login?error="+queryEscape(code)), http.StatusFound)
