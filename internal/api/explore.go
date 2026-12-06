@@ -45,8 +45,10 @@ func (a *API) openDB(ctx context.Context, rc *Req, c *data.Connection, database 
 		}
 		key.Database = dbName
 	}
+	// The password is left out on purpose: changing it updates the connection
+	// (UpdatedAt), and changing an own account drops its pools right away.
 	sum := sha256.Sum256([]byte(strings.Join([]string{c.Host, strconv.Itoa(c.Port), c.Database, c.TLSMode, c.CACert,
-		creds.username, creds.password, c.UpdatedAt.Format(time.RFC3339Nano)}, "\x00")))
+		creds.username, c.UpdatedAt.Format(time.RFC3339Nano)}, "\x00")))
 	key.Fingerprint = hex.EncodeToString(sum[:])
 	p := driver.Params{Host: c.Host, Port: c.Port, Database: dbName, Username: creds.username, Password: creds.password,
 		TLS: driver.TLSMode(c.TLSMode), CACert: c.CACert, Timeout: a.cfg.Connections.ConnectTimeout.Duration, Dial: a.allow.Dialer(nil)}
