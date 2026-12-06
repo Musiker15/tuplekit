@@ -165,6 +165,10 @@ jobs:
           name: tuplekit-linux-amd64
           path: bin
       - run: chmod +x bin/tuplekit
+      - name: Load the sample data
+        env:
+          PGPASSWORD: tuplekit-e2e
+        run: psql -h localhost -U tuplekit -d postgres -v ON_ERROR_STOP=1 -q -f dev/seed/postgres/01-sample.sql
       - name: Start Dex (OIDC)
         run: |
           docker run -d --name dex -p 5556:5556 \

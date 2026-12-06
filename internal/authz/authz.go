@@ -164,3 +164,22 @@ func (p Principal) CanSeeConnection(connectionID string) bool {
 	}
 	return false
 }
+
+// CanSeeDatabase reports whether any data role covers database (or a schema in it).
+func (p Principal) CanSeeDatabase(connectionID, database string) bool {
+	for _, a := range p.Assignments {
+		if a.Role == Auditor {
+			continue
+		}
+		if (a.ConnectionID == "" || a.ConnectionID == connectionID) && (a.Database == "" || a.Database == database) {
+			return true
+		}
+	}
+	return false
+}
+
+// CanSeeSchema reports whether any data role covers the schema. For engines
+// without schemas, pass "" as schema.
+func (p Principal) CanSeeSchema(connectionID, database, schema string) bool {
+	return p.DataLevel(connectionID, database, schema) >= Read
+}

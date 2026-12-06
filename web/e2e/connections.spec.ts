@@ -34,7 +34,8 @@ test("owner adds, tests and deletes a production connection", async ({ page, bro
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("status").first()).toContainText("Connection saved.");
 
-  const row = page.getByRole("row", {
+  // The name also shows up in the object tree; look only at the connections table.
+  const row = page.getByRole("table", { name: "Connections" }).getByRole("row", {
     name: new RegExp(name.replace(/[.*+?^${}()|[\]\\<>]/g, "\\$&")),
   });
   await expect(row.getByRole("rowheader")).toHaveText(name);

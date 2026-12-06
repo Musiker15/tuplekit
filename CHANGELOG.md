@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Object tree in the sidebar with databases, schemas (PostgreSQL), tables and
+  views, loaded on demand and filtered by role, with a search for tables and
+  views and a page for each object.
 - Repository scaffold, CI, and a Docker development environment with
   PostgreSQL 17, 18 and 19 and MariaDB 10.6, 10.11, 11.4 and 11.8.
 - Sign-in with passkeys, password plus TOTP and OpenID Connect, with recovery

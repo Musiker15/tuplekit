@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Every page passes axe and logs no console errors (CSP violations included).
 import { expect, test } from "@playwright/test";
-import { expectAccessible, ownerState, watchConsole } from "./helpers";
+import { expectAccessible, ownerState, reloadForAxeInFirefox, watchConsole } from "./helpers";
 
 test.describe("signed in as owner", () => {
   test.use({ storageState: ownerState });
@@ -49,12 +49,15 @@ test.describe("signed in as owner", () => {
     await expect(page.locator("main")).toBeFocused();
   });
 
-  test("German is complete and switchable", async ({ page }) => {
+  test("German is complete and switchable", async ({ page, browserName }) => {
     await page.goto("./");
     await page.getByLabel("Language").selectOption("de");
     await expect(page.getByRole("link", { name: "Verbindungen", exact: true })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "de");
+    await reloadForAxeInFirefox(page, browserName);
+    await expect(page.locator("html")).toHaveAttribute("lang", "de");
     await expectAccessible(page, "German home page");
+    await reloadForAxeInFirefox(page, browserName);
     await page.getByLabel("Sprache").selectOption("en");
     await expect(page.getByRole("link", { name: "Connections", exact: true })).toBeVisible();
   });

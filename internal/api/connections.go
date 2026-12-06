@@ -285,6 +285,7 @@ func (a *API) patchConnection(w http.ResponseWriter, r *http.Request, rc *Req) e
 		}
 		return err
 	}
+	a.pools.Forget(c.ID)
 	rc.note("password_changed", pw != nil)
 	v, err := a.viewConnection(r.Context(), rc, c)
 	if err != nil {
@@ -302,6 +303,7 @@ func (a *API) deleteConnection(w http.ResponseWriter, r *http.Request, rc *Req) 
 	if err := a.data.DeleteConnection(r.Context(), c.ID); err != nil {
 		return err
 	}
+	a.pools.Forget(c.ID)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -325,25 +327,19 @@ func (a *API) runTest(ctx context.Context, rc *Req, c *data.Connection, username
 	p := driver.Params{Host: c.Host, Port: c.Port, Database: c.Database, Username: username, Password: password,
 		TLS: driver.TLSMode(c.TLSMode), CACert: c.CACert, Timeout: a.cfg.Connections.ConnectTimeout.Duration, Dial: a.allow.Dialer(nil)}
 	rc.Statement = "connect; read server version"
-	conn, err := d.Connect(ctx, p)
+	db, info, err := driver.Connect(ctx, d, p)
 	if err != nil {
 		code := "connection_failed"
-		if errors.Is(err, driver.ErrHostNotAllowed) {
+		switch {
+		case errors.Is(err, driver.ErrHostNotAllowed):
 			code = "host_not_allowed"
-		}
-		rc.note("detail", truncate(err.Error(), 300))
-		return testResult{Code: code, Message: err.Error()}
-	}
-	defer conn.Close()
-	info, err := conn.ServerInfo(ctx)
-	if err != nil {
-		code := "connection_failed"
-		if errors.Is(err, driver.ErrUnsupportedServer) {
+		case errors.Is(err, driver.ErrUnsupportedServer):
 			code = "unsupported_server"
 		}
 		rc.note("detail", truncate(err.Error(), 300))
 		return testResult{Code: code, Message: err.Error()}
 	}
+	defer db.Close()
 	rc.note("server_version", info.Version)
 	if !info.Supported {
 		return testResult{Info: &info, Code: "unsupported_server", Message: fmt.Sprintf("version %s is older than Tuplekit supports", info.Version)}
@@ -379,31 +375,11 @@ func (a *API) postConnectionTest(w http.ResponseWriter, r *http.Request, rc *Req
 	if err != nil {
 		return err
 	}
-	username, password := c.Username, ""
-	switch c.CredentialMode {
-	case data.CredentialStored:
-		if len(c.Secret) > 0 {
-			p, err := a.keys.Decrypt(data.AADConnection(c.ID), c.Secret)
-			if err != nil {
-				return err
-			}
-			password = string(p)
-		}
-	case data.CredentialPerUser:
-		own, err := a.data.UserCredential(r.Context(), rc.User.ID, c.ID)
-		if errors.Is(err, store.ErrNotFound) {
-			return errorf(http.StatusConflict, "own_account_missing", "store your own database account for this connection first")
-		}
-		if err != nil {
-			return err
-		}
-		p, err := a.keys.Decrypt(data.AADUserCredential(rc.User.ID, c.ID), own.Secret)
-		if err != nil {
-			return err
-		}
-		username, password = own.Username, string(p)
+	creds, err := a.credentials(r.Context(), rc, c)
+	if err != nil {
+		return err
 	}
-	writeJSON(w, http.StatusOK, a.runTest(r.Context(), rc, c, username, password))
+	writeJSON(w, http.StatusOK, a.runTest(r.Context(), rc, c, creds.username, creds.password))
 	return nil
 }
 
@@ -438,6 +414,7 @@ func (a *API) putOwnCredentials(w http.ResponseWriter, r *http.Request, rc *Req)
 	if err := a.data.SetUserCredential(r.Context(), rc.User.ID, c.ID, in.Username, blob); err != nil {
 		return err
 	}
+	a.pools.ForgetAccount(c.ID, rc.User.ID)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -450,6 +427,44 @@ func (a *API) deleteOwnCredentials(w http.ResponseWriter, r *http.Request, rc *R
 	if err := a.data.DeleteUserCredential(r.Context(), rc.User.ID, c.ID); err != nil {
 		return err
 	}
+	a.pools.ForgetAccount(c.ID, rc.User.ID)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// accountCredentials is the database account a request uses.
+type accountCredentials struct {
+	username, password string
+	// account is the user id for per-user credentials, "" for the stored account.
+	account string
+}
+
+// credentials returns the account to use for c: the stored one, or the
+// user's own one for per-user connections.
+func (a *API) credentials(ctx context.Context, rc *Req, c *data.Connection) (accountCredentials, error) {
+	switch c.CredentialMode {
+	case data.CredentialPerUser:
+		own, err := a.data.UserCredential(ctx, rc.User.ID, c.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			return accountCredentials{}, errorf(http.StatusConflict, "own_account_missing", "store your own database account for this connection first")
+		}
+		if err != nil {
+			return accountCredentials{}, err
+		}
+		p, err := a.keys.Decrypt(data.AADUserCredential(rc.User.ID, c.ID), own.Secret)
+		if err != nil {
+			return accountCredentials{}, err
+		}
+		return accountCredentials{username: own.Username, password: string(p), account: rc.User.ID}, nil
+	default:
+		creds := accountCredentials{username: c.Username}
+		if len(c.Secret) > 0 {
+			p, err := a.keys.Decrypt(data.AADConnection(c.ID), c.Secret)
+			if err != nil {
+				return accountCredentials{}, err
+			}
+			creds.password = string(p)
+		}
+		return creds, nil
+	}
 }

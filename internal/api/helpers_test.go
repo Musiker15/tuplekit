@@ -186,7 +186,7 @@ func (e *env) do(method, path string, body any, s sess, opts ...reqOpt) resp {
 
 func (e *env) connection(name string) *data.Connection {
 	e.t.Helper()
-	c := &data.Connection{ID: auth.NewID(), Name: name, Engine: "postgres", Host: "db.example.com", Port: 5432,
+	c := &data.Connection{ID: auth.NewID(), Name: name, Engine: "postgres", Host: "127.0.0.1", Port: 1,
 		TLSMode: "verify-full", Environment: data.EnvTest, CredentialMode: data.CredentialStored, Username: "app"}
 	if err := e.st.CreateConnection(context.Background(), c); err != nil {
 		e.t.Fatal(err)

@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net"
@@ -88,20 +89,74 @@ type ServerInfo struct {
 	Capabilities []string `json:"capabilities"`
 }
 
-// Conn is an open connection to a database server.
-type Conn interface {
-	ServerInfo(ctx context.Context) (ServerInfo, error)
-	Close() error
+// Database is a database on a server.
+type Database struct {
+	Name string `json:"name"`
+	// System marks databases of the server itself, such as mysql or postgres.
+	System bool `json:"system"`
 }
 
-// Driver is implemented by every engine.
+// Schema is a namespace inside a PostgreSQL database.
+type Schema struct {
+	Name   string `json:"name"`
+	System bool   `json:"system"`
+}
+
+// Object types in the object tree.
+const (
+	ObjectTable            = "table"
+	ObjectView             = "view"
+	ObjectMaterializedView = "materialized_view"
+	ObjectForeignTable     = "foreign_table"
+)
+
+// Object is a table or view.
+type Object struct {
+	Schema  string `json:"schema"`
+	Name    string `json:"name"`
+	Type    string `json:"type"`
+	Comment string `json:"comment"`
+	// EstimatedRows comes from the server's statistics; -1 when unknown.
+	EstimatedRows int64 `json:"estimated_rows"`
+}
+
+// Driver is implemented by every engine. Queries go through database/sql;
+// Open returns a pool that connects lazily.
 type Driver interface {
 	Engine() Engine
 	DefaultPort() int
 	// QuoteIdentifier returns name as a quoted identifier, or an error if the
 	// engine cannot represent it.
 	QuoteIdentifier(name string) (string, error)
-	Connect(ctx context.Context, p Params) (Conn, error)
+	// HasSchemas reports whether databases contain schemas (PostgreSQL) or
+	// are schemas themselves (MariaDB).
+	HasSchemas() bool
+	// PerDatabasePool reports whether a pool is bound to one database.
+	PerDatabasePool() bool
+	Open(p Params) (*sql.DB, error)
+	ServerInfo(ctx context.Context, db *sql.DB) (ServerInfo, error)
+	Databases(ctx context.Context, db *sql.DB) ([]Database, error)
+	// Schemas lists the schemas of the database db is connected to.
+	Schemas(ctx context.Context, db *sql.DB) ([]Schema, error)
+	// Objects lists tables and views. For PostgreSQL, db must be connected to
+	// database and schema names the namespace; for MariaDB, schema is ignored.
+	// A non-empty query keeps only names that contain it, ignoring case.
+	Objects(ctx context.Context, db *sql.DB, database, schema, query string) ([]Object, error)
+}
+
+// Connect opens a pool, checks that the server answers and returns its
+// information; the caller closes the pool.
+func Connect(ctx context.Context, d Driver, p Params) (*sql.DB, ServerInfo, error) {
+	db, err := d.Open(p)
+	if err != nil {
+		return nil, ServerInfo{}, err
+	}
+	info, err := d.ServerInfo(ctx, db)
+	if err != nil {
+		_ = db.Close()
+		return nil, info, err
+	}
+	return db, info, nil
 }
 
 var registry = map[Engine]Driver{}

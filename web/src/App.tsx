@@ -17,6 +17,7 @@ import {
   SetupPage,
 } from "./pages/Auth";
 import { ConnectionsPage } from "./pages/Connections";
+import { ExplorePage } from "./pages/Explore";
 import { HomePage, NotFoundPage } from "./pages/Home";
 import { UsersPage } from "./pages/Users";
 import { can, SessionContext, type SessionContextValue } from "./session";
@@ -47,6 +48,7 @@ function Pages({ session }: { session: Session }) {
           />
           {can(session, "users.manage") && <Route path="/users" element={<UsersPage />} />}
           {can(session, "audit.read") && <Route path="/audit" element={<AuditPage />} />}
+          <Route path="/explore" element={<ExplorePage />} />
           <Route path="/account" element={<AccountPage />} />
           {/* Sign-in pages lead to the overview once the session exists. */}
           <Route path="/login" element={<Navigate to="/" replace />} />

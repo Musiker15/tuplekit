@@ -67,6 +67,19 @@ export async function expectAccessible(page: Page, context: string) {
   expect(summary, `axe violations on ${context}`).toEqual([]);
 }
 
+/**
+ * Firefox 159 crashes when axe runs on a page where React Aria's Tree was
+ * rendered again (after a language switch or a reload of the tree). Without
+ * axe the tree is stable, so this only affects the checks. In Firefox the page
+ * is reloaded before axe, so axe sees a freshly rendered tree, and after axe,
+ * before the page changes again. Chromium checks the page as it is.
+ */
+export async function reloadForAxeInFirefox(page: Page, browserName: string) {
+  if (browserName !== "firefox") return;
+  await page.reload();
+  await page.getByRole("heading", { level: 1 }).waitFor();
+}
+
 /** Collects console errors, for example CSP violations, while a test runs. */
 export function watchConsole(page: Page): string[] {
   const errors: string[] = [];

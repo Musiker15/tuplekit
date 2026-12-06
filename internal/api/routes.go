@@ -93,6 +93,9 @@ func (a *API) Routes() []Route {
 		{post, "/connections/{id}/test", "connections.test", Active, "", false, a.postConnectionTest},
 		{put, "/connections/{id}/credentials", "connections.credentials_set", Active, "", false, a.putOwnCredentials},
 		{del, "/connections/{id}/credentials", "connections.credentials_delete", Active, "", false, a.deleteOwnCredentials},
+		{get, "/connections/{id}/databases", "explore.databases", Active, "", false, a.getDatabases},
+		{get, "/connections/{id}/schemas", "explore.schemas", Active, "", false, a.getSchemas},
+		{get, "/connections/{id}/objects", "explore.objects", Active, "", false, a.getObjects},
 
 		{get, "/audit", "audit.list", Active, authz.ReadAudit, false, a.getAudit},
 		{get, "/audit/verify", "audit.verify", Active, authz.ReadAudit, false, a.getAuditVerify},

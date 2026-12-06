@@ -2,13 +2,12 @@
 // The frame around every signed-in page: skip link, header, navigation with
 // the connection list, main area and the footer with the source link (AGPL).
 import type { ReactNode } from "react";
-import { useCallback } from "react";
 import { NavLink, useNavigate } from "react-router";
-import { api, call, type Connection } from "../api/client";
+import { api, call } from "../api/client";
 import { useT } from "../i18n";
-import { useLoad } from "../lib/useLoad";
 import { can, useSession } from "../session";
 import { LanguageSwitch } from "./LanguageSwitch";
+import { ObjectTree } from "./ObjectTree";
 import { Badge, Button } from "./ui";
 
 export function EnvironmentBadge({ env }: { env: string }) {
@@ -22,28 +21,6 @@ export function EnvironmentBadge({ env }: { env: string }) {
 
 function navClass({ isActive }: { isActive: boolean }) {
   return `block rounded-md px-3 py-2 ${isActive ? "bg-accent-soft font-semibold text-fg" : "text-fg hover:bg-surface"}`;
-}
-
-function ConnectionList() {
-  const t = useT();
-  const fetchList = useCallback(() => call(api.GET("/connections")), []);
-  const { data } = useLoad(fetchList);
-  const connections: Connection[] = data ?? [];
-  if (connections.length === 0) {
-    return <p className="px-3 text-sm text-muted">{t("nav.no_connections")}</p>;
-  }
-  return (
-    <ul aria-label={t("nav.connections_tree")} className="flex flex-col gap-1">
-      {connections.map((c) => (
-        <li key={c.id} className="flex items-center justify-between gap-2 px-3 py-1">
-          <span className="truncate" title={c.name}>
-            {c.name}
-          </span>
-          <EnvironmentBadge env={c.environment} />
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 export function Shell({
@@ -83,7 +60,7 @@ export function Shell({
       <div className="flex flex-1 flex-col md:flex-row">
         <nav
           aria-label={t("nav.main")}
-          className="border-b border-line bg-surface p-4 md:w-64 md:border-r md:border-b-0"
+          className="border-b border-line bg-surface p-4 md:w-72 md:border-r md:border-b-0"
         >
           <ul className="flex flex-col gap-1">
             <li>
@@ -119,8 +96,8 @@ export function Shell({
           <h2 className="mt-6 mb-2 px-3 text-sm font-semibold text-muted">
             {t("nav.connections_tree")}
           </h2>
-          {/* A new key remounts the list, so it loads again after a change. */}
-          <ConnectionList key={connectionsVersion} />
+          {/* A new key remounts the tree, so it reloads after a connection changed. */}
+          <ObjectTree key={connectionsVersion} />
         </nav>
         <main id="main" tabIndex={-1} className="flex-1 p-6 outline-none">
           {children}
