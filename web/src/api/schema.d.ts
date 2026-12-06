@@ -1355,8 +1355,13 @@ export interface components {
       columns?: string[];
       unique?: boolean;
       foreign_key?: components["schemas"]["ForeignKeySpec"];
-      /** @description Check expression */
-      expression?: string;
+      /** @description Conditions of a new CHECK constraint, joined with AND */
+      conditions?: {
+        column: string;
+        /** @enum {string} */
+        op: "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "not_null";
+        value?: string;
+      }[];
       new_name?: string;
       comment?: string;
     };

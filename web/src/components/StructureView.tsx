@@ -520,7 +520,7 @@ export function StructureView({ target, engine }: { target: ObjectRef; engine: E
           }
         />
       )}
-      {dialog?.kind === "add_check" && <CheckDialog {...props} />}
+      {dialog?.kind === "add_check" && <CheckDialog {...props} columns={names} />}
       {dialog?.kind === "add_foreign_key" && (
         <ForeignKeyDialog {...props} columns={names} engine={engine} />
       )}
@@ -733,16 +733,33 @@ function ColumnsDialog({
   );
 }
 
-function CheckDialog(props: DialogProps) {
+type Condition = { column: string; op: string; value: string };
+const checkOps = ["eq", "ne", "lt", "le", "gt", "ge", "not_null"] as const;
+
+function CheckDialog({ columns, ...props }: DialogProps & { columns: string[] }) {
   const t = useT();
   const [name, setName] = useState("");
-  const [expr, setExpr] = useState("");
+  const [conds, setConds] = useState<Condition[]>([
+    { column: columns[0] ?? "", op: "ge", value: "" },
+  ]);
+  const set = (i: number, patch: Partial<Condition>) =>
+    setConds((list) => list.map((c, j) => (j === i ? { ...c, ...patch } : c)));
   return (
     <DesignDialog
       isOpen
       title={t("design.add_check")}
       makeChange={() => ({
-        actions: [{ kind: "add_check", name: name || undefined, expression: expr }],
+        actions: [
+          {
+            kind: "add_check",
+            name: name || undefined,
+            conditions: conds.map((c) => ({
+              column: c.column,
+              op: c.op as Condition["op"] as never,
+              value: c.op === "not_null" ? undefined : c.value,
+            })),
+          },
+        ],
       })}
       {...props}
     >
@@ -753,15 +770,51 @@ function CheckDialog(props: DialogProps) {
         value={name}
         onChange={setName}
       />
-      <Field
-        label={t("design.check_expression")}
-        description={t("design.check_expression_hint")}
-        name="expression"
-        value={expr}
-        onChange={setExpr}
-        required
-        multiline
-      />
+      <p className="text-sm text-muted">{t("design.check_hint")}</p>
+      {conds.map((c, i) => (
+        <fieldset key={i} className="flex flex-col gap-2 rounded-md border border-line p-3">
+          <legend className="px-1 text-sm font-medium">
+            {t("design.check_condition_n", { n: i + 1 })}
+          </legend>
+          <SelectField
+            id={`check-col-${i}`}
+            label={t("design.check_column")}
+            value={c.column}
+            onChange={(v) => set(i, { column: v })}
+            options={columns.map((x) => ({ value: x, label: x }))}
+          />
+          <SelectField
+            id={`check-op-${i}`}
+            label={t("design.check_op")}
+            value={c.op}
+            onChange={(v) => set(i, { op: v })}
+            options={checkOps.map((o) => ({ value: o, label: t(`design.check_op_${o}`) }))}
+          />
+          {c.op !== "not_null" && (
+            <Field
+              label={t("design.check_value")}
+              name={`check-value-${i}`}
+              value={c.value}
+              onChange={(v) => set(i, { value: v })}
+            />
+          )}
+          {conds.length > 1 && (
+            <Button
+              variant="quiet"
+              onPress={() => setConds((list) => list.filter((_, j) => j !== i))}
+            >
+              {t("design.remove_condition")}
+            </Button>
+          )}
+        </fieldset>
+      ))}
+      <Button
+        onPress={() =>
+          setConds((list) => [...list, { column: columns[0] ?? "", op: "eq", value: "" }])
+        }
+      >
+        {t("design.add_condition")}
+      </Button>
     </DesignDialog>
   );
 }

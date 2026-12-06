@@ -446,7 +446,16 @@ components:
         columns: { type: array, items: { type: string } }
         unique: { type: boolean }
         foreign_key: { $ref: "#/components/schemas/ForeignKeySpec" }
-        expression: { type: string, description: Check expression }
+        conditions:
+          type: array
+          description: Conditions of a new CHECK constraint, joined with AND
+          items:
+            type: object
+            required: [column, op]
+            properties:
+              column: { type: string }
+              op: { type: string, enum: [eq, ne, lt, le, gt, ge, not_null] }
+              value: { type: string }
         new_name: { type: string }
         comment: { type: string }
     CreateTable:
