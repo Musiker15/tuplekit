@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/Musiker15/tuplekit/internal/accounts"
 	"github.com/Musiker15/tuplekit/internal/authz"
 	"github.com/Musiker15/tuplekit/internal/driver"
+	"github.com/Musiker15/tuplekit/internal/sqlgen"
 )
 
 // TestAccountsNeedTheWholeConnection checks who may manage database
@@ -68,5 +70,38 @@ func TestRedactHidesPasswordHashes(t *testing.T) {
 	err := p.redact(errors.New("syntax error near 'IDENTIFIED BY PASSWORD '*2470C0C06DEE'' for app"))
 	if strings.Contains(err.Error(), "2470C0C06DEE") || !strings.Contains(err.Error(), "for app") {
 		t.Fatalf("message %q", err.Error())
+	}
+}
+
+func TestRedactCutHashes(t *testing.T) {
+	p := &accountPlan{}
+	msg := p.redact(errors.New("near '*2470C0C06DEE42FD' and 'SCRAM-SHA-256$4096:abc$def:ghi' at line 1")).Error()
+	if strings.Contains(msg, "2470C0C0") || strings.Contains(msg, "abc$def") {
+		t.Fatalf("message %q", msg)
+	}
+}
+
+func TestPowerfulRightsWalksRoleChains(t *testing.T) {
+	d, _ := driver.Get(driver.Postgres)
+	tg := &target{drv: d}
+	list := []driver.Account{
+		{AccountName: driver.AccountName{Name: "pg_execute_server_program"}, System: true},
+		{AccountName: driver.AccountName{Name: "inner"}, MemberOf: []driver.Membership{{Role: "pg_execute_server_program"}}},
+		{AccountName: driver.AccountName{Name: "outer"}, MemberOf: []driver.Membership{{Role: "inner"}}},
+		{AccountName: driver.AccountName{Name: "loop"}, MemberOf: []driver.Membership{{Role: "loop2"}}},
+		{AccountName: driver.AccountName{Name: "loop2"}, MemberOf: []driver.Membership{{Role: "loop"}}},
+	}
+	for name, want := range map[string]bool{"outer": true, "inner": true, "loop": false} {
+		got, err := powerfulRights(context.Background(), tg, nil, list, *findAccount(list, driver.AccountName{Name: name}))
+		if err != nil || got != want {
+			t.Errorf("%s: got %v %v", name, got, err)
+		}
+	}
+}
+
+func TestAccountFingerprintCoversTheDatabase(t *testing.T) {
+	st := []sqlgen.Statement{{SQL: `GRANT SELECT ON TABLE "public"."items" TO "app"`, Params: []any{}}}
+	if accountFingerprint("shop", st) == accountFingerprint("other", st) {
+		t.Fatal("a preview in one database applies in another")
 	}
 }

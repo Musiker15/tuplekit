@@ -306,3 +306,71 @@ func TestCatalogPrivilegesArePlainWords(t *testing.T) {
 		}
 	}
 }
+
+func TestSignInToPowerfulOrOwnAccountNeedsConfirmation(t *testing.T) {
+	boss := &driver.Account{AccountName: driver.AccountName{Name: "boss"}, Role: true}
+	own := &driver.Account{AccountName: driver.AccountName{Name: "app"}, Current: true}
+	maria := &driver.Account{AccountName: driver.AccountName{Name: "root", Host: "localhost"}, AuthPlugins: []string{"mysql_native_password", "unix_socket"}}
+	kinds := func(res Result) string {
+		var out []string
+		for _, p := range res.Powerful {
+			out = append(out, p.Kind)
+		}
+		return strings.Join(out, ",")
+	}
+	cases := []struct {
+		name     string
+		engine   driver.Engine
+		target   *driver.Account
+		powerful bool
+		action   Action
+		drop     bool
+		want     string
+	}{
+		{"password for a powerful role", driver.Postgres, boss, true, Action{Kind: SetPassword, Password: "p"}, false, "takeover"},
+		{"login for a powerful role", driver.Postgres, boss, true, Action{Kind: SetAttributes, Attributes: map[string]bool{"login": true}}, false, "takeover"},
+		{"login for a plain role", driver.Postgres, boss, false, Action{Kind: SetAttributes, Attributes: map[string]bool{"login": true}}, false, ""},
+		{"own password", driver.Postgres, own, false, Action{Kind: SetPassword, Password: "p"}, false, "current"},
+		{"own login off", driver.Postgres, own, false, Action{Kind: SetAttributes, Attributes: map[string]bool{"login": false}}, false, "current"},
+		{"own account dropped", driver.Postgres, own, false, Action{}, true, "current"},
+		{"unlock a powerful user", driver.MariaDB, maria, true, Action{Kind: SetAttributes, Attributes: map[string]bool{"locked": false}}, false, "takeover"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ch := Change{Account: c.target.AccountName, Drop: c.drop}
+			if !c.drop {
+				ch.Actions = []Action{c.action}
+			}
+			res, err := Build(Input{Engine: c.engine, Target: c.target, TargetPowerful: c.powerful}, ch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := kinds(res); got != c.want {
+				t.Fatalf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestMariaDBPasswordKeepsOtherSignInMethods(t *testing.T) {
+	for plugins, want := range map[string]string{
+		"unix_socket,mysql_native_password": `ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING '*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19'`,
+		"mysql_native_password":             `ALTER USER 'root'@'localhost' IDENTIFIED VIA mysql_native_password USING '*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19'`,
+		"unix_socket":                       `ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING '*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19'`,
+	} {
+		root := &driver.Account{AccountName: driver.AccountName{Name: "root", Host: "localhost"}, AuthPlugins: strings.Split(plugins, ",")}
+		res, err := Build(Input{Engine: driver.MariaDB, Target: root}, Change{Account: root.AccountName, Actions: []Action{{Kind: SetPassword, Password: "password"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fill(t, driver.MariaDB, res, false)[0]; got != want {
+			t.Fatalf("%s: got %s", plugins, got)
+		}
+	}
+	ed := &driver.Account{AccountName: driver.AccountName{Name: "u", Host: "%"}, AuthPlugins: []string{"ed25519"}}
+	_, err := Build(Input{Engine: driver.MariaDB, Target: ed}, Change{Account: ed.AccountName, Actions: []Action{{Kind: SetPassword, Password: "p"}}})
+	var e *Error
+	if !errors.As(err, &e) || e.Code != "unsupported_auth" {
+		t.Fatalf("ed25519: %v", err)
+	}
+}

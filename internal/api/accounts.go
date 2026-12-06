@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -157,6 +158,10 @@ type accountPlan struct {
 	confirm bool
 }
 
+// hashPattern matches parts of password hashes: mysql_native_password
+// (*HEX) and SCRAM verifiers.
+var hashPattern = regexp.MustCompile(`\*[0-9A-F]{8,}|SCRAM-SHA-256\$[^'\s]*`)
+
 // redactedError hides password hashes in a server message, which may quote
 // the statement that failed.
 type redactedError struct {
@@ -174,6 +179,8 @@ func (p *accountPlan) redact(err error) error {
 			msg = strings.ReplaceAll(msg, it.Value, "********")
 		}
 	}
+	// A server message may quote only part of a statement and cut a hash.
+	msg = hashPattern.ReplaceAllString(msg, "********")
 	return &redactedError{err: err, msg: msg}
 }
 
@@ -201,19 +208,78 @@ func roleInfos(ctx context.Context, rc *Req, t *target, db *sql.DB, list []drive
 		}
 		info := accounts.RoleInfo{Account: *role}
 		if act.Kind == accounts.GrantRole {
-			var grants []driver.Grant
-			if t.drv.Engine() == driver.MariaDB {
-				g, _, err := t.drv.AccountGrants(ctx, db, role.AccountName)
-				if err != nil {
-					return nil, dbError(rc, err)
-				}
-				grants = g
+			p, err := powerfulRights(ctx, t, db, list, *role)
+			if err != nil {
+				return nil, dbError(rc, err)
 			}
-			info.Powerful = accounts.PowerfulRole(t.drv.Engine(), *role, grants)
+			info.Powerful = p
 		}
 		out[act.Role] = info
 	}
 	return out, nil
+}
+
+// maxRoleWalk limits how many roles powerfulRights looks at.
+const maxRoleWalk = 500
+
+// powerfulRights reports whether an account holds powerful rights itself or
+// through any role it is a member of, at any depth: a member can switch to
+// every role of that chain.
+func powerfulRights(ctx context.Context, t *target, db *sql.DB, list []driver.Account, acct driver.Account) (bool, error) {
+	e := t.drv.Engine()
+	seen := map[string]bool{}
+	queue := []driver.Account{acct}
+	for walked := 0; len(queue) > 0 && walked < maxRoleWalk; walked++ {
+		a := queue[0]
+		queue = queue[1:]
+		var grants []driver.Grant
+		if e == driver.MariaDB {
+			g, _, err := t.drv.AccountGrants(ctx, db, a.AccountName)
+			if err != nil {
+				return false, err
+			}
+			grants = g
+		}
+		if accounts.PowerfulRole(e, a, grants) {
+			return true, nil
+		}
+		for _, m := range a.MemberOf {
+			if seen[m.Role] {
+				continue
+			}
+			seen[m.Role] = true
+			if r := findAccount(list, driver.AccountName{Name: m.Role}); r != nil {
+				queue = append(queue, *r)
+			}
+		}
+	}
+	// A chain longer than the limit counts as powerful, so it is confirmed.
+	return len(queue) > 0, nil
+}
+
+// opensSignIn reports whether a change gives a way to sign in as the
+// account: a new password, LOGIN or unlocking it.
+func opensSignIn(actions []accounts.Action) bool {
+	for _, a := range actions {
+		if a.Kind == accounts.SetPassword {
+			return true
+		}
+		if a.Kind == accounts.SetAttributes && (a.Attributes[driver.AttrLogin] || (hasKey(a.Attributes, driver.AttrLocked) && !a.Attributes[driver.AttrLocked])) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasKey(m map[string]bool, k string) bool {
+	_, ok := m[k]
+	return ok
+}
+
+// accountFingerprint binds a preview to its statements and to the
+// database they run in.
+func accountFingerprint(database string, shown []sqlgen.Statement) string {
+	return sqlgen.Fingerprint(append([]sqlgen.Statement{{SQL: "-- database " + database, Params: []any{}}}, shown...))
 }
 
 // planAccount checks access and builds the statements of an account change.
@@ -236,7 +302,13 @@ func (a *API) planAccount(ctx context.Context, r *http.Request, rc *Req, in *acc
 	if err != nil {
 		return nil, err
 	}
-	res, err := accounts.Build(accounts.Input{Engine: t.drv.Engine(), Database: t.database, Target: current, Roles: roles}, ch)
+	input := accounts.Input{Engine: t.drv.Engine(), Database: t.database, Target: current, Roles: roles}
+	if current != nil && opensSignIn(ch.Actions) {
+		if input.TargetPowerful, err = powerfulRights(ctx, t, db, list, *current); err != nil {
+			return nil, dbError(rc, err)
+		}
+	}
+	res, err := accounts.Build(input, ch)
 	if err != nil {
 		return nil, accountError(err)
 	}
@@ -281,7 +353,7 @@ func (a *API) postAccountPreview(w http.ResponseWriter, r *http.Request, rc *Req
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"statements":       p.shown,
-		"fingerprint":      sqlgen.Fingerprint(p.shown),
+		"fingerprint":      accountFingerprint(p.t.database, p.shown),
 		"confirm_required": p.confirm,
 		"powerful":         powerful,
 		"transactional":    !p.t.drv.DDLCommits(),
@@ -301,7 +373,7 @@ func (a *API) postAccountApply(w http.ResponseWriter, r *http.Request, rc *Req) 
 		return err
 	}
 	defer p.close()
-	if in.Fingerprint != sqlgen.Fingerprint(p.shown) {
+	if in.Fingerprint != accountFingerprint(p.t.database, p.shown) {
 		return errorf(http.StatusConflict, "preview_outdated", "the statements differ from the preview; show the preview again")
 	}
 	if p.confirm && in.Confirm != p.name {

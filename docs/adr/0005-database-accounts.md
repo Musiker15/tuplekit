@@ -29,13 +29,20 @@ statement log.
   (`SHOW DATABASES`, `CREATE TEMPORARY TABLES`, `LOCK TABLES`, `SHOW VIEW`,
   `BINLOG MONITOR`, `SLAVE MONITOR`), a grant option on `*.*`, every privilege
   on a database pattern that matches `mysql`, and membership in a MariaDB role
-  that holds any of these. Dropping an account on a production connection also
-  needs the name.
+  that holds any of these. Roles count through every level of membership,
+  because a member can switch to each role of the chain. Dropping an account
+  on a production connection also needs the name.
+- The name is also needed for a way to sign in as an account that already
+  holds such rights (a new password, `LOGIN`, unlocking it) and for changes
+  that can lock the connection out of its own account (a new password,
+  switching `LOGIN` off, locking or dropping it).
 - Passwords are hashed by Tuplekit before anything is sent: a SCRAM-SHA-256
   verifier for PostgreSQL (SASLprep, 4096 iterations, random salt, as the
-  server does it) and a `mysql_native_password` hash for MariaDB
-  (`IDENTIFIED BY PASSWORD`). The hash is quoted by the server like every
-  other value and masked as `'********'` in the preview, the audit log and
+  server does it) and a `mysql_native_password` hash for MariaDB. On MariaDB a
+  new password rewrites the account's chain of sign-in methods in its order
+  with the new hash, so `unix_socket` (root on Debian) stays; accounts that use
+  another plugin such as `ed25519` are refused. The hash is quoted by the
+  server like every other value and masked as `'********'` in the preview, the audit log and
   error messages.
 - The form sends intents, not SQL. Privilege names come from a fixed list per
   engine and object kind; names, hosts and literals are quoted by the database
@@ -47,11 +54,11 @@ statement log.
 
 ## Consequences
 
-MariaDB users created or changed here use `mysql_native_password`. Accounts
-that need `ed25519` or `parsec` have to be set up in the SQL editor. On
-PostgreSQL, the list of privileges shows explicit grants only: an owner's
-rights over its own objects and rights received through a role are not
-repeated there.
+MariaDB users created here use `mysql_native_password`. Accounts that need
+`ed25519` or `parsec` have to be set up, and their passwords changed, in the
+SQL editor. On PostgreSQL, the list of privileges shows explicit grants only:
+an owner's rights over its own objects and rights received through a role are
+not repeated there.
 
 The grants of the database account behind the connection still decide what
 works: without `CREATEROLE` on PostgreSQL, or without `CREATE USER` and access

@@ -771,5 +771,10 @@
   "acc.priv.mariadb.slave_monitor": "See the state of replication.",
   "acc.priv.mariadb.all_privileges": "Every privilege on this object, except passing privileges on.",
   "acc.priv.mariadb.usage": "No privilege; only the grant option is set.",
-  "acc.priv.unknown": "This privilege has no explanation in Tuplekit yet."
+  "acc.priv.unknown": "This privilege has no explanation in Tuplekit yet.",
+  "acc.powerful.takeover": "A way to sign in as {name}, which already holds powerful rights",
+  "acc.powerful.current": "A change that can lock this connection out of its own account {name}",
+  "acc.connection_limit_invalid": "Enter a whole number, or leave the field empty for no limit.",
+  "acc.nothing_changed": "Nothing has changed yet.",
+  "error.unsupported_auth": "This account signs in with another method than a password hash Tuplekit can set. Change its password in the SQL editor."
 }

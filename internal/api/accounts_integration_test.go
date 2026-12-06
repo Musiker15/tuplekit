@@ -218,6 +218,35 @@ func TestDatabaseAccountsAgainstRealServers(t *testing.T) {
 				t.Fatalf("cannot read through the role: %v", err)
 			}
 
+			// Membership in a role that reaches powerful rights through another
+			// role needs the account name as well.
+			inner := map[string]any{"name": "inner", "host": ""}
+			outer := map[string]any{"name": "outer", "host": ""}
+			innerGrant := map[string]any{"kind": "grant_role", "role": "pg_read_server_files"}
+			if !pg {
+				innerGrant = map[string]any{"kind": "grant", "privileges": []string{"FILE"}, "object": map[string]any{"kind": "global"}}
+			}
+			must(change(admin, map[string]any{"account": inner, "create": map[string]any{"role": true}, "actions": []any{innerGrant}}, "inner"))
+			if !pg {
+				var gotFile bool
+				for _, g := range grants("inner", "") {
+					gotFile = gotFile || (g.Privilege == "FILE" && g.Object.Kind == driver.ObjGlobal)
+				}
+				if !gotFile {
+					t.Fatalf("role grants: %+v", grants("inner", ""))
+				}
+			}
+			must(change(admin, map[string]any{"account": outer, "create": map[string]any{"role": true}, "actions": []any{
+				map[string]any{"kind": "grant_role", "role": "inner"}}}, "outer"))
+			viaChain := map[string]any{"account": acct, "actions": []any{map[string]any{"kind": "grant_role", "role": "outer"}}}
+			if r := change(admin, viaChain, ""); r.code() != "confirm_account" {
+				t.Fatalf("membership through a chain without confirmation: %d %s", r.Code, r.Body.String())
+			}
+			must(change(admin, viaChain, user))
+			must(change(admin, map[string]any{"account": acct, "actions": []any{map[string]any{"kind": "revoke_role", "role": "outer"}}}, ""))
+			must(change(admin, map[string]any{"account": outer, "drop": true}, "outer"))
+			must(change(admin, map[string]any{"account": inner, "drop": true}, "inner"))
+
 			// Powerful rights need the account name.
 			powerful := map[string]any{"account": acct, "actions": []any{
 				map[string]any{"kind": "set_attributes", "attributes": map[string]bool{"superuser": true}}}}
@@ -246,18 +275,51 @@ func TestDatabaseAccountsAgainstRealServers(t *testing.T) {
 				if err := s.signIn(t, user, password, "SELECT 1"); err == nil {
 					t.Fatal("a locked account signs in")
 				}
-				must(change(admin, map[string]any{"account": acct, "actions": []any{
-					map[string]any{"kind": "set_attributes", "attributes": map[string]bool{"locked": false}}}}, ""))
+				// The user holds FILE now: unlocking it is a takeover.
+				unlock := map[string]any{"account": acct, "actions": []any{
+					map[string]any{"kind": "set_attributes", "attributes": map[string]bool{"locked": false}}}}
+				if r := change(admin, unlock, ""); r.code() != "confirm_account" {
+					t.Fatalf("unlocking a powerful account without confirmation: %d %s", r.Code, r.Body.String())
+				}
+				must(change(admin, unlock, user))
 			}
 
-			// A new password replaces the old one.
-			must(change(admin, map[string]any{"account": acct, "actions": []any{
-				map[string]any{"kind": "set_password", "password": "neu"}}}, ""))
+			// A new password replaces the old one. The user holds powerful
+			// rights, so this needs the account name too.
+			newPassword := map[string]any{"account": acct, "actions": []any{
+				map[string]any{"kind": "set_password", "password": "neu"}}}
+			if r := change(admin, newPassword, ""); r.code() != "confirm_account" {
+				t.Fatalf("password for a powerful account without confirmation: %d %s", r.Code, r.Body.String())
+			}
+			must(change(admin, newPassword, user))
 			if err := s.signIn(t, user, "neu", "SELECT 1"); err != nil {
 				t.Fatalf("new password: %v", err)
 			}
 			if err := s.signIn(t, user, password, "SELECT 1"); err == nil {
 				t.Fatal("the old password still works")
+			}
+
+			// On MariaDB a new password keeps other ways to sign in, such as
+			// unix_socket for root on Debian.
+			if !pg {
+				addr := net.JoinHostPort(s.host, strconv.Itoa(s.port))
+				root, err := sql.Open("mysql", "root:app-pw@tcp("+addr+")/")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer root.Close()
+				if _, err := root.ExecContext(ctx, "CREATE USER 'sock'@'%' IDENTIFIED VIA unix_socket OR mysql_native_password USING PASSWORD('old')"); err != nil {
+					t.Fatal(err)
+				}
+				must(change(admin, map[string]any{"account": map[string]any{"name": "sock", "host": "%"}, "actions": []any{
+					map[string]any{"kind": "set_password", "password": "new"}}}, ""))
+				if err := s.signIn(t, "sock", "new", "SELECT 1"); err != nil {
+					t.Fatalf("sock with the new password: %v", err)
+				}
+				var priv string
+				if err := root.QueryRowContext(ctx, "SELECT Priv FROM mysql.global_priv WHERE User = 'sock'").Scan(&priv); err != nil || !strings.Contains(priv, "unix_socket") {
+					t.Fatalf("unix_socket was dropped: %s %v", priv, err)
+				}
 			}
 
 			// The statements must match the preview.

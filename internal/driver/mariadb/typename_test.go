@@ -63,3 +63,16 @@ func TestGlobalPrivileges(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+func TestAuthPlugins(t *testing.T) {
+	for _, c := range []struct{ plugin, alt, want string }{
+		{"", "", "mysql_native_password"},
+		{"mysql_native_password", `[{"plugin":"unix_socket"},{}]`, "unix_socket,mysql_native_password"},
+		{"ed25519", "", "ed25519"},
+		{"mysql_native_password", "not json", "mysql_native_password"},
+	} {
+		if got := strings.Join(AuthPlugins(c.plugin, c.alt), ","); got != c.want {
+			t.Errorf("%q %q: got %s", c.plugin, c.alt, got)
+		}
+	}
+}

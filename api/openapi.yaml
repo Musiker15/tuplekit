@@ -499,6 +499,7 @@ components:
         connection_limit: { type: integer, description: "-1 for no limit" }
         valid_until: { type: string, description: "End of the password's validity (PostgreSQL, RFC 3339)" }
         default_role: { type: string, description: "MariaDB users" }
+        auth_plugins: { type: array, items: { type: string }, description: "Authentication plugins of a MariaDB user" }
         member_of:
           type: array
           items:
@@ -1401,7 +1402,7 @@ paths:
                       type: object
                       required: [kind, name]
                       properties:
-                        kind: { type: string, enum: [attribute, privilege, role] }
+                        kind: { type: string, enum: [attribute, privilege, role, takeover, current] }
                         name: { type: string }
                         object: { $ref: "#/components/schemas/ObjectRef" }
                   transactional: { type: boolean }

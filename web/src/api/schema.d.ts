@@ -1551,6 +1551,8 @@ export interface components {
       valid_until?: string;
       /** @description MariaDB users */
       default_role?: string;
+      /** @description Authentication plugins of a MariaDB user */
+      auth_plugins?: string[];
       member_of: {
         role: string;
         admin_option: boolean;
@@ -3024,7 +3026,7 @@ export interface operations {
             confirm_required: boolean;
             powerful: {
               /** @enum {string} */
-              kind: "attribute" | "privilege" | "role";
+              kind: "attribute" | "privilege" | "role" | "takeover" | "current";
               name: string;
               object?: components["schemas"]["ObjectRef"];
             }[];

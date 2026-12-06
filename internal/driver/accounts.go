@@ -47,6 +47,9 @@ type Account struct {
 	// DefaultRole is the role a MariaDB user starts with.
 	DefaultRole string       `json:"default_role,omitempty"`
 	MemberOf    []Membership `json:"member_of"`
+	// AuthPlugins are the authentication plugins of a MariaDB user, such as
+	// mysql_native_password or unix_socket.
+	AuthPlugins []string `json:"auth_plugins,omitempty"`
 }
 
 // Has reports whether the account has an attribute.

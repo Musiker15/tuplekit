@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	sqldriver "database/sql/driver"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -22,7 +23,9 @@ func (Driver) Accounts(ctx context.Context, db *sql.DB) ([]driver.Account, error
 	}
 	rows, err := db.QueryContext(ctx, `
 SELECT u.User, u.Host, u.is_role, COALESCE(u.default_role, ''), u.password_expired, u.max_user_connections,
-       COALESCE(JSON_VALUE(p.Priv, '$.account_locked'), '')
+       COALESCE(JSON_VALUE(p.Priv, '$.account_locked'), ''),
+       COALESCE(JSON_VALUE(p.Priv, '$.plugin'), ''),
+       COALESCE(JSON_EXTRACT(p.Priv, '$.auth_or'), '')
 FROM mysql.user u
 JOIN mysql.global_priv p ON p.User = u.User AND p.Host = u.Host
 ORDER BY u.User, u.Host`)
@@ -34,10 +37,13 @@ ORDER BY u.User, u.Host`)
 	at := map[driver.AccountName]int{}
 	for rows.Next() {
 		var a driver.Account
-		var isRole, expired, locked string
+		var isRole, expired, locked, plugin, alternatives string
 		var maxConn int64
-		if err := rows.Scan(&a.Name, &a.Host, &isRole, &a.DefaultRole, &expired, &maxConn, &locked); err != nil {
+		if err := rows.Scan(&a.Name, &a.Host, &isRole, &a.DefaultRole, &expired, &maxConn, &locked, &plugin, &alternatives); err != nil {
 			return nil, err
+		}
+		if isRole != "Y" {
+			a.AuthPlugins = AuthPlugins(plugin, alternatives)
 		}
 		a.Role = isRole == "Y"
 		a.System = (a.Name == "mariadb.sys" && a.Host == "localhost") || (a.Name == "PUBLIC" && a.Host == "")
@@ -79,6 +85,31 @@ ORDER BY u.User, u.Host`)
 		}
 	}
 	return out, mrows.Err()
+}
+
+// AuthPlugins lists the authentication plugins of an account from
+// global_priv, in the order MariaDB tries them. An account with an OR chain
+// has the list in auth_or, where an empty object stands for the main plugin;
+// otherwise the main plugin is the only one. An empty main plugin means
+// mysql_native_password.
+func AuthPlugins(plugin, authOr string) []string {
+	if plugin == "" {
+		plugin = "mysql_native_password"
+	}
+	var chain []struct {
+		Plugin string `json:"plugin"`
+	}
+	if authOr == "" || json.Unmarshal([]byte(authOr), &chain) != nil || len(chain) == 0 {
+		return []string{plugin}
+	}
+	out := make([]string, len(chain))
+	for i, c := range chain {
+		out[i] = c.Plugin
+		if out[i] == "" {
+			out[i] = plugin
+		}
+	}
+	return out
 }
 
 // privilegeName matches one privilege in a SHOW GRANTS line, such as

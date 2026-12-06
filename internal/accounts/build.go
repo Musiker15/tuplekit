@@ -99,11 +99,19 @@ type Input struct {
 	Target *driver.Account
 	// Roles holds every existing role by name (on MariaDB: roles only).
 	Roles map[string]RoleInfo
+	// TargetPowerful is true when the existing account already holds
+	// powerful rights, directly or through its roles. Giving it a password,
+	// LOGIN or unlocking it then hands those rights to whoever signs in.
+	TargetPowerful bool
 }
 
 // Powerful names something in a change that needs confirmation.
 type Powerful struct {
-	Kind   string            `json:"kind"` // attribute, privilege or role
+	// Kind is attribute, privilege or role for rights being granted,
+	// takeover for a way to sign in as an account that already holds
+	// powerful rights, and current for changes that can lock the
+	// connection's own account out.
+	Kind   string            `json:"kind"`
 	Name   string            `json:"name"`
 	Object *driver.ObjectRef `json:"object,omitempty"`
 }
@@ -419,6 +427,7 @@ func mariaOptions(limit int, set map[string]bool) string {
 
 func (b *builder) drop() {
 	b.res.Destructive = true
+	b.current()
 	switch {
 	case b.in.Engine == driver.Postgres:
 		b.add("DROP ROLE " + b.acct)
@@ -439,14 +448,43 @@ func (b *builder) action(a Action) error {
 		if mariaRole {
 			return bad("invalid_value", "password", "a MariaDB role has no password")
 		}
+		var chain []string
+		if b.in.Engine == driver.MariaDB {
+			for _, p := range t.AuthPlugins {
+				switch p {
+				case "mysql_native_password":
+					chain = append(chain, "mysql_native_password USING ")
+				case "unix_socket":
+					chain = append(chain, "unix_socket")
+				default:
+					return bad("unsupported_auth", "password", "the account signs in with %s; change its password in the SQL editor", p)
+				}
+			}
+			if len(chain) == 0 {
+				chain = []string{"mysql_native_password USING "}
+			}
+		}
 		pw, err := b.password(a.Password)
 		if err != nil {
 			return err
 		}
+		b.takeover()
+		b.current()
 		if b.in.Engine == driver.Postgres {
 			b.add("ALTER ROLE " + b.acct + " PASSWORD " + pw)
 		} else {
-			b.add("ALTER USER " + b.acct + " IDENTIFIED BY PASSWORD " + pw)
+			// ALTER USER IDENTIFIED replaces the whole chain of sign-in
+			// methods, so the chain is written again as it is, with the new
+			// hash. That keeps unix_socket for root on Debian.
+			for i, c := range chain {
+				if strings.HasSuffix(c, "USING ") {
+					chain[i] = c + pw
+				}
+			}
+			if !strings.Contains(strings.Join(chain, " OR "), pw) {
+				chain = append(chain, "mysql_native_password USING "+pw)
+			}
+			b.add("ALTER USER " + b.acct + " IDENTIFIED VIA " + strings.Join(chain, " OR "))
 		}
 		return nil
 	case GrantPrivs, RevokePrivs:
@@ -474,6 +512,20 @@ func (b *builder) action(a Action) error {
 	return bad("invalid_value", "kind", "unknown change %q", a.Kind)
 }
 
+// takeover marks a way to sign in as an account with powerful rights.
+func (b *builder) takeover() {
+	if b.in.TargetPowerful {
+		b.powerful("takeover", b.in.Target.Name, nil)
+	}
+}
+
+// current marks a change that can lock the connection out of its own account.
+func (b *builder) current() {
+	if b.in.Target != nil && b.in.Target.Current {
+		b.powerful("current", b.in.Target.Name, nil)
+	}
+}
+
 func (b *builder) setAttributes(a Action, mariaRole bool) error {
 	if len(a.Attributes) == 0 && a.ConnectionLimit == nil && a.ValidUntil == nil {
 		return bad("invalid_value", "attributes", "nothing to change")
@@ -488,6 +540,20 @@ func (b *builder) setAttributes(a Action, mariaRole bool) error {
 		var err error
 		if limit, err = b.connLimit(*a.ConnectionLimit); err != nil {
 			return err
+		}
+	}
+	if login, ok := a.Attributes[driver.AttrLogin]; ok && b.in.Engine == driver.Postgres {
+		if login {
+			b.takeover()
+		} else {
+			b.current()
+		}
+	}
+	if locked, ok := a.Attributes[driver.AttrLocked]; ok && b.in.Engine == driver.MariaDB {
+		if locked {
+			b.current()
+		} else {
+			b.takeover()
 		}
 	}
 	if b.in.Engine == driver.Postgres {

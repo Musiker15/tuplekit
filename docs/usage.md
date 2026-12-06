@@ -115,15 +115,19 @@ whole server.
 - Powerful rights need the account name typed in: superuser, replication
   and bypassing row-level security on PostgreSQL, privileges on the whole
   server (`*.*`) or on the `mysql` database on MariaDB, and memberships in
-  roles that carry such rights. So does dropping an account on a production
-  connection.
+  roles that carry such rights, also through other roles. So do a new
+  password, `LOGIN` or unlocking for an account that already holds such
+  rights, changes that can lock the connection out of its own account, and
+  dropping an account on a production connection.
 - On PostgreSQL, privileges on schemas, tables and sequences are kept per
   database. Choose the database at the top of the page. "All tables in a
   schema" covers the tables that exist now, not those created later. The
   list shows privileges granted to the account itself; an owner's rights and
   rights received through a role are not repeated there.
 - On MariaDB, a role's privileges count once the user turns the role on with
-  `SET ROLE` or has it as default role, which you can set on the page. In
+  `SET ROLE` or has it as default role, which you can set on the page. A new
+  password keeps other sign-in methods of the account such as `unix_socket`;
+  for accounts with `ed25519` or `parsec`, change it in the SQL editor. In
   database names of a grant, `_` and `%` are wildcards; write `\_` for an
   underscore.
 - Accounts of the server itself (`pg_` roles, `mariadb.sys`) are shown but

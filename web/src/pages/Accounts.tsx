@@ -85,7 +85,11 @@ type Preview = {
   statements: Schemas["Statement"][];
   fingerprint: string;
   confirm_required: boolean;
-  powerful: { kind: "attribute" | "privilege" | "role"; name: string; object?: ObjectRef }[];
+  powerful: {
+    kind: "attribute" | "privilege" | "role" | "takeover" | "current";
+    name: string;
+    object?: ObjectRef;
+  }[];
   transactional: boolean;
 };
 
@@ -173,9 +177,7 @@ function ChangeDialog({
                             name: p.name,
                             object: p.object ? objectText(engine, p.object) : "",
                           })
-                        : t(p.kind === "role" ? "acc.powerful.role" : "acc.powerful.attribute", {
-                            name: p.name,
-                          })}
+                        : t(`acc.powerful.${p.kind}`, { name: p.name })}
                     </li>
                   ))}
                 </ul>
@@ -367,13 +369,18 @@ function Properties({
     // An expired password ends with a new one; it cannot be switched off.
     (a) => !(a.name === "password_expired" && account.attributes.includes(a.name)),
   );
+  const changed: Record<string, boolean> = {};
+  for (const a of offered) {
+    const on = attrs.includes(a.name);
+    if (on !== account.attributes.includes(a.name)) changed[a.name] = on;
+  }
+  const limitValid = /^\s*\d*\s*$/.test(limit);
+  const newLimit = limit.trim() === "" ? -1 : Number(limit);
+  const validChanged = engine === "postgres" && validUntil !== (account.valid_until ?? "");
+  const dirty =
+    Object.keys(changed).length > 0 || newLimit !== account.connection_limit || validChanged;
   const submit = () => {
-    const changed: Record<string, boolean> = {};
-    for (const a of offered) {
-      const on = attrs.includes(a.name);
-      if (on !== account.attributes.includes(a.name)) changed[a.name] = on;
-    }
-    const newLimit = limit.trim() === "" ? -1 : Math.trunc(Number(limit));
+    if (!limitValid || !dirty) return;
     open(t("acc.properties"), {
       account: { name: account.name, host: account.host },
       actions: [
@@ -381,10 +388,7 @@ function Properties({
           kind: "set_attributes",
           attributes: changed,
           connection_limit: newLimit !== account.connection_limit ? newLimit : undefined,
-          valid_until:
-            engine === "postgres" && validUntil !== (account.valid_until ?? "")
-              ? validUntil
-              : undefined,
+          valid_until: validChanged ? validUntil : undefined,
         },
       ],
     });
@@ -420,6 +424,7 @@ function Properties({
           inputMode="numeric"
           value={limit}
           onChange={setLimit}
+          error={limitValid ? undefined : t("acc.connection_limit_invalid")}
         />
         {engine === "postgres" && (
           <Field
@@ -430,8 +435,11 @@ function Properties({
             onChange={setValidUntil}
           />
         )}
-        <div>
-          <Button type="submit">{t("acc.save_properties")}</Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" isDisabled={!limitValid || !dirty}>
+            {t("acc.save_properties")}
+          </Button>
+          {!dirty && <span className="text-sm text-muted">{t("acc.nothing_changed")}</span>}
         </div>
       </Form>
     </Section>
@@ -1007,7 +1015,7 @@ export function AccountsPage() {
             {!account ? (
               <EmptyState title={t("acc.select_hint")} />
             ) : (
-              <div key={`${accountLabel(account)}:${version}`}>
+              <div key={`${JSON.stringify(account)}:${version}`}>
                 <h2 className="mb-4 text-xl font-semibold">
                   <span className="font-mono">{accountLabel(account)}</span>{" "}
                   <Badge>{account.role ? t("acc.kind_role") : t("acc.kind_user")}</Badge>
