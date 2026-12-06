@@ -28,8 +28,9 @@ type Server struct {
 	handler http.Handler
 }
 
-// New builds the handler tree for cfg. web holds the built frontend.
-func New(cfg *config.Config, log *slog.Logger, web fs.FS) *Server {
+// New builds the handler tree for cfg. web holds the built frontend and api
+// serves /api/v1; api may be nil in tests of the static part.
+func New(cfg *config.Config, log *slog.Logger, web fs.FS, api http.Handler) *Server {
 	s := &Server{cfg: cfg, log: log}
 
 	app := chi.NewRouter()
@@ -39,6 +40,9 @@ func New(cfg *config.Config, log *slog.Logger, web fs.FS) *Server {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte("ok\n"))
 	})
+	if api != nil {
+		app.Mount("/api/v1", api)
+	}
 	app.Handle("/*", staticHandler(web, cfg.BasePath()))
 
 	var h http.Handler = app

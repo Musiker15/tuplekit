@@ -26,7 +26,7 @@ func testServer(t *testing.T, publicURL string) http.Handler {
 		"assets/app-1.js": {Data: []byte("console.log(1)")},
 		"favicon.svg":     {Data: []byte("<svg/>")},
 	}
-	return New(&cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), files).Handler()
+	return New(&cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), files, nil).Handler()
 }
 
 func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {

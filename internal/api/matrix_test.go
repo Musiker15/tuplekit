@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package api
+
+import (
+	"net/http"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Musiker15/tuplekit/internal/authz"
+)
+
+// Personas of the role matrix. "nobody" is signed in but holds no role.
+var personas = []string{"anonymous", "owner", "admin", "developer", "editor", "viewer", "auditor", "nobody"}
+
+var (
+	everyone      = personas
+	signedIn      = []string{"owner", "admin", "developer", "editor", "viewer", "auditor", "nobody"}
+	managers      = []string{"owner", "admin"}
+	auditReaders  = []string{"owner", "admin", "auditor"}
+	dataRoleUsers = []string{"owner", "admin", "developer", "editor", "viewer"}
+)
+
+// expected lists, for every operation, the personas that must get through
+// authorization. It is written by hand on purpose and does not read the
+// route table, so a wrong entry in the route table makes this test fail.
+var expected = map[string][]string{
+	"meta.get":                        everyone,
+	"session.get":                     everyone,
+	"setup.complete":                  everyone,
+	"auth.login":                      everyone,
+	"auth.login_totp":                 everyone,
+	"auth.passkey_begin":              everyone,
+	"auth.passkey_finish":             everyone,
+	"auth.oidc_start":                 everyone,
+	"auth.oidc_callback":              everyone,
+	"auth.invite_accept":              everyone,
+	"auth.logout":                     signedIn,
+	"auth.reauth_totp":                signedIn,
+	"auth.reauth_passkey_begin":       signedIn,
+	"auth.reauth_passkey_finish":      signedIn,
+	"account.update":                  signedIn,
+	"account.password":                signedIn,
+	"account.passkeys_list":           signedIn,
+	"account.passkey_register_begin":  signedIn,
+	"account.passkey_register_finish": signedIn,
+	"account.passkey_delete":          signedIn,
+	"account.totp_begin":              signedIn,
+	"account.totp_enable":             signedIn,
+	"account.totp_disable":            signedIn,
+	"account.recovery_codes":          signedIn,
+	"account.sessions_list":           signedIn,
+	"account.session_revoke":          signedIn,
+	"users.list":                      managers,
+	"users.create":                    managers,
+	"users.update":                    managers,
+	"users.delete":                    managers,
+	"users.roles":                     managers,
+	"users.invite":                    managers,
+	"users.reset_second_factor":       managers,
+	"connections.list":                signedIn,
+	"connections.create":              managers,
+	"connections.test_unsaved":        managers,
+	"connections.get":                 dataRoleUsers,
+	"connections.update":              managers,
+	"connections.delete":              managers,
+	"connections.test":                dataRoleUsers,
+	"connections.credentials_set":     dataRoleUsers,
+	"connections.credentials_delete":  dataRoleUsers,
+	"audit.list":                      auditReaders,
+	"audit.verify":                    auditReaders,
+	"audit.export":                    auditReaders,
+}
+
+// hiddenAs404 are routes that answer "not found" instead of "forbidden",
+// so they do not reveal that a connection exists.
+var hiddenAs404 = map[string]bool{
+	"connections.get": true, "connections.test": true,
+	"connections.credentials_set": true, "connections.credentials_delete": true,
+}
+
+var denialCodes = map[string]bool{
+	"unauthorized": true, "forbidden": true, "csrf_failed": true,
+	"mfa_required": true, "mfa_setup_required": true, "reauth_required": true,
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRoleMatrix(t *testing.T) {
+	probe := newEnv(t)
+	routes := probe.a.Routes()
+
+	// Every route has an expectation and every expectation a route.
+	seen := map[string]bool{}
+	for _, rt := range routes {
+		if _, ok := expected[rt.Op]; !ok {
+			t.Errorf("route %s %s (%s) has no entry in the role matrix", rt.Method, rt.Path, rt.Op)
+		}
+		if seen[rt.Op] {
+			t.Errorf("operation %s is used twice", rt.Op)
+		}
+		seen[rt.Op] = true
+	}
+	for op := range expected {
+		if !seen[op] {
+			t.Errorf("matrix entry %s has no route", op)
+		}
+	}
+
+	// The router serves exactly the routes of the table.
+	var served []string
+	_ = chi.Walk(probe.h.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		served = append(served, method+" "+route)
+		return nil
+	})
+	var declared []string
+	for _, rt := range routes {
+		declared = append(declared, rt.Method+" "+rt.Path)
+	}
+	sort.Strings(served)
+	sort.Strings(declared)
+	if strings.Join(served, "\n") != strings.Join(declared, "\n") {
+		t.Errorf("router and route table differ:\nrouter:\n%s\ntable:\n%s", strings.Join(served, "\n"), strings.Join(declared, "\n"))
+	}
+
+	for _, rt := range routes {
+		for _, persona := range personas {
+			t.Run(rt.Op+"/"+persona, func(t *testing.T) {
+				e := newEnv(t)
+				target := e.user("target", authz.Viewer)
+				conn := e.connection("main")
+				path := strings.NewReplacer("{id}", "x").Replace(rt.Path)
+				if strings.HasPrefix(rt.Path, "/users/{id}") {
+					path = strings.Replace(rt.Path, "{id}", target.ID, 1)
+				}
+				if strings.HasPrefix(rt.Path, "/connections/{id}") {
+					path = strings.Replace(rt.Path, "{id}", conn.ID, 1)
+				}
+				var s sess
+				if persona != "anonymous" {
+					var roles []authz.Role
+					if persona != "nobody" {
+						roles = append(roles, authz.Role(persona))
+					}
+					u := e.user("me-"+persona, roles...)
+					s = e.session(u, true, true)
+				}
+				var body any
+				if isUnsafe(rt.Method) {
+					body = map[string]any{}
+				}
+				r := e.do(rt.Method, path, body, s)
+				code := r.code()
+				denied := denialCodes[code] || (hiddenAs404[rt.Op] && r.Code == http.StatusNotFound)
+				want := contains(expected[rt.Op], persona)
+				if want && denied {
+					t.Errorf("%s must be allowed for %s, got %d %s", rt.Op, persona, r.Code, r.Body.String())
+				}
+				if !want && !denied {
+					t.Errorf("%s must be denied for %s, got %d %s", rt.Op, persona, r.Code, r.Body.String())
+				}
+				if r.Code >= 500 {
+					t.Errorf("%s as %s: server error %s", rt.Op, persona, r.Body.String())
+				}
+				if e.auditCount() != 1 {
+					t.Errorf("%s as %s: expected exactly one audit entry, got %d", rt.Op, persona, e.auditCount())
+				}
+			})
+		}
+	}
+}

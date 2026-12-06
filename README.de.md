@@ -41,6 +41,7 @@ Danach ist die Anwendung unter <http://localhost:8080> erreichbar.
 
 | Thema | Link |
 | --- | --- |
+| Konfiguration | [docs/configuration.md](docs/configuration.md) (englisch) |
 | Entwicklungsumgebung | [docs/development.md](docs/development.md) (englisch) |
 | Architektur | [docs/architecture.md](docs/architecture.md) (englisch) |
 | Bedrohungsmodell | [docs/threat-model.md](docs/threat-model.md) (englisch) |

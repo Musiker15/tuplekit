@@ -26,9 +26,12 @@ import (
 const usage = `Usage: tuplekit [command] [flags]
 
 Commands:
-  serve         Start the web server (default)
-  healthcheck   Exit 0 if the local server answers on /healthz
-  version       Print version information
+  serve          Start the web server (default)
+  doctor         Check configuration, key, database, audit log and identity provider
+  rotate-key     Re-encrypt stored credentials with a new master key
+  audit-verify   Check the hash chain of the audit log
+  healthcheck    Exit 0 if the local server answers on /healthz
+  version        Print version information
 
 Flags:
   -config path  Configuration file (default %s, env TUPLEKIT_CONFIG)
@@ -51,6 +54,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		defaultPath = env
 	}
 	cfgPath := fset.String("config", defaultPath, "configuration file")
+	newKey := fset.String("new-key", "", "rotate-key: file for the new master key (created if missing)")
 	if err := fset.Parse(args); err != nil {
 		return 2
 	}
@@ -76,6 +80,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return serve(&cfg, log)
 	case "healthcheck":
 		return healthcheck(&cfg, stderr)
+	case "doctor":
+		return doctor(&cfg, stdout)
+	case "rotate-key":
+		return rotateKey(&cfg, *newKey, stdout, stderr)
+	case "audit-verify":
+		return auditVerify(&cfg, stdout, stderr)
 	default:
 		_, _ = fmt.Fprintf(stderr, "tuplekit: unknown command %q\n", cmd)
 		fset.Usage()
@@ -96,11 +106,18 @@ func serve(cfg *config.Config, log *slog.Logger) int {
 	if !cfg.ListenIsLocal() {
 		log.Warn("listening on a non-local address; put a reverse proxy in front and restrict access", "address", cfg.Listen)
 	}
+	svc, err := openServices(ctx, cfg, log)
+	if err != nil {
+		log.Error("startup failed", "error", err)
+		return 1
+	}
+	defer svc.db.Close()
+	go housekeeping(ctx, cfg, svc, log)
 	files := web.Dist()
 	if cfg.Dev.WebDir != "" {
 		files = os.DirFS(cfg.Dev.WebDir)
 	}
-	if err := server.New(cfg, log, files).Run(ctx); err != nil {
+	if err := server.New(cfg, log, files, svc.api.Handler()).Run(ctx); err != nil {
 		log.Error("server stopped", "error", err)
 		return 1
 	}

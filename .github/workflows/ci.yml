@@ -55,6 +55,8 @@ jobs:
       - run: npm ci
       - run: npm ci
         working-directory: web/tools/openapi
+      - name: OpenAPI description is valid
+        run: npx --yes @redocly/cli@2.87.0 lint ../api/openapi.yaml --config ../redocly.yaml
       - name: Generated API types are current
         run: |
           npm run gen:api
@@ -94,6 +96,10 @@ jobs:
       - run: go vet ./...
       - name: Tests
         run: go test -race -coverprofile=coverage.out ./...
+      - name: Fuzz identifier quoting
+        run: |
+          go test -run '^$' -fuzz FuzzQuotePostgres -fuzztime 30s ./internal/driver/
+          go test -run '^$' -fuzz FuzzQuoteMariaDB -fuzztime 30s ./internal/driver/
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
       - name: Build
@@ -103,3 +109,34 @@ jobs:
           name: tuplekit-linux-amd64
           path: bin/tuplekit
           retention-days: 3
+
+  integration:
+    name: Integration (${{ matrix.image }})
+    needs: web
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - postgres:17-alpine
+          - postgres:18-alpine
+          - postgres:19-alpine
+          - mariadb:10.6
+          - mariadb:10.11
+          - mariadb:11.4
+          - mariadb:11.8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Tests against ${{ matrix.image }}
+        env:
+          TUPLEKIT_TEST_IMAGES: ${{ matrix.image }}
+        run: go test -tags integration -count=1 -run 'TestDrivers|TestConnectionTestAgainstRealServers' ./internal/...
