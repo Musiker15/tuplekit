@@ -328,3 +328,52 @@ func (Driver) OrderExpr(quotedCol string, desc bool) string {
 	}
 	return quotedCol + " ASC NULLS FIRST"
 }
+
+// SessionID implements driver.Inspector.
+func (Driver) SessionID(ctx context.Context, conn *sql.Conn) (string, error) {
+	var pid int64
+	err := conn.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&pid)
+	return strconv.FormatInt(pid, 10), err
+}
+
+// CancelSession implements driver.Inspector.
+func (Driver) CancelSession(ctx context.Context, db *sql.DB, sessionID string) error {
+	pid, err := strconv.ParseInt(sessionID, 10, 64)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `SELECT pg_cancel_backend($1)`, pid)
+	return err
+}
+
+// DDLCommits implements driver.Inspector: PostgreSQL rolls back structure changes.
+func (Driver) DDLCommits() bool { return false }
+
+// TableColumns implements driver.Inspector.
+func (Driver) TableColumns(ctx context.Context, db *sql.DB, _, schema string) ([]driver.TableColumns, error) {
+	return driver.QueryTableColumns(ctx, db, `SELECT c.relname, a.attname
+		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+		WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+		ORDER BY c.relname, a.attnum
+		LIMIT 50000`, schema)
+}
+
+// SessionTimeout implements driver.Inspector.
+func (Driver) SessionTimeout(ctx context.Context, conn *sql.Conn, d time.Duration) error {
+	_, err := conn.ExecContext(ctx, fmt.Sprintf("SET statement_timeout = %d", d.Milliseconds()))
+	return err
+}
+
+// UseDatabase implements driver.Inspector; the pool is bound to the database.
+func (Driver) UseDatabase(context.Context, *sql.Conn, string) error { return nil }
+
+// SearchPath implements driver.Inspector. The schema name is a parameter;
+// quote_ident on the server turns it into the identifier.
+func (Driver) SearchPath(ctx context.Context, conn *sql.Conn, schema string) error {
+	if schema == "" {
+		return nil
+	}
+	_, err := conn.ExecContext(ctx, "SELECT set_config('search_path', quote_ident($1) || ', public', false)", schema)
+	return err
+}

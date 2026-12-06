@@ -43,6 +43,7 @@ Danach ist die Anwendung unter <http://localhost:8080> erreichbar.
 | --- | --- |
 | Installation | [docs/install.de.md](docs/install.de.md) |
 | Konfiguration | [docs/configuration.md](docs/configuration.md) (englisch) |
+| Bedienung: Objektbaum, Datentabelle, SQL-Editor | [docs/usage.md](docs/usage.md) (englisch) |
 | Entwicklungsumgebung | [docs/development.md](docs/development.md) (englisch) |
 | Architektur | [docs/architecture.md](docs/architecture.md) (englisch) |
 | Bedrohungsmodell | [docs/threat-model.md](docs/threat-model.md) (englisch) |

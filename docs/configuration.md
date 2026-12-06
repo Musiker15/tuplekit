@@ -95,7 +95,7 @@ is not listed itself, every address it resolves to must be in a listed range.
 | --- | --- | --- | --- |
 | `audit.retention_days` | `TUPLEKIT_AUDIT_RETENTION_DAYS` | `0` | Delete entries older than this; `0` keeps everything |
 | `audit.forward` | `TUPLEKIT_AUDIT_FORWARD` | empty | Copy each entry as JSON to `stdout` or `syslog` |
-| `audit.mask_values` | `TUPLEKIT_AUDIT_MASK_VALUES` | `true` | Replace statement parameters with `***` |
+| `audit.mask_values` | `TUPLEKIT_AUDIT_MASK_VALUES` | `true` | Replace statement parameters with `***`. Statements from the SQL editor are logged as typed, values included |
 
 Every API request is logged with user, time, IP, connection, statement and
 result. Each entry contains the hash of the previous one;

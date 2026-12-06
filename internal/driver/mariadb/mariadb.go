@@ -328,3 +328,59 @@ func (Driver) OrderExpr(quotedCol string, desc bool) string {
 	}
 	return quotedCol + " ASC"
 }
+
+// SessionID implements driver.Inspector.
+func (Driver) SessionID(ctx context.Context, conn *sql.Conn) (string, error) {
+	var id int64
+	err := conn.QueryRowContext(ctx, `SELECT CONNECTION_ID()`).Scan(&id)
+	return strconv.FormatInt(id, 10), err
+}
+
+// CancelSession implements driver.Inspector. Cancelling the context only
+// drops the client connection; KILL QUERY stops the statement on the server.
+func (Driver) CancelSession(ctx context.Context, db *sql.DB, sessionID string) error {
+	id, err := strconv.ParseInt(sessionID, 10, 64)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, "KILL QUERY "+strconv.FormatInt(id, 10))
+	return err
+}
+
+// DDLCommits implements driver.Inspector: MariaDB commits structure changes at once.
+func (Driver) DDLCommits() bool { return true }
+
+// TableColumns implements driver.Inspector.
+func (Driver) TableColumns(ctx context.Context, db *sql.DB, database, _ string) ([]driver.TableColumns, error) {
+	return driver.QueryTableColumns(ctx, db, `SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS
+		WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME, ORDINAL_POSITION LIMIT 50000`, database)
+}
+
+// SessionTimeout implements driver.Inspector.
+func (Driver) SessionTimeout(ctx context.Context, conn *sql.Conn, d time.Duration) error {
+	_, err := conn.ExecContext(ctx, fmt.Sprintf("SET SESSION max_statement_time = %.3f", d.Seconds()))
+	return err
+}
+
+// UseDatabase implements driver.Inspector. USE takes no parameter, so the
+// name comes from the server: only a database that exists under exactly
+// this name is selected, and nothing from the request reaches the SQL text.
+func (d Driver) UseDatabase(ctx context.Context, conn *sql.Conn, database string) error {
+	var name string
+	err := conn.QueryRowContext(ctx, `SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?`, database).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && name != database) {
+		return driver.ErrUnknownDatabase
+	}
+	if err != nil {
+		return err
+	}
+	q, err := d.QuoteIdentifier(name)
+	if err != nil {
+		return err
+	}
+	_, err = conn.ExecContext(ctx, "USE "+q)
+	return err
+}
+
+// SearchPath implements driver.Inspector; MariaDB has no schemas inside databases.
+func (Driver) SearchPath(context.Context, *sql.Conn, string) error { return nil }

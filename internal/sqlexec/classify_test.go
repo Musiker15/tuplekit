@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package sqlexec
+
+import "testing"
+
+type classifyCase struct {
+	sql        string
+	kind       Kind
+	unbounded  bool
+	statements int
+}
+
+func checkCases(t *testing.T, syn Syntax, cases []classifyCase) {
+	t.Helper()
+	for _, c := range cases {
+		got := Classify(c.sql, syn)
+		if got.Kind != c.kind || got.Unbounded != c.unbounded || got.Statements != c.statements {
+			t.Errorf("%q: got kind %s unbounded %v statements %d, want %s %v %d",
+				c.sql, got.Kind, got.Unbounded, got.Statements, c.kind, c.unbounded, c.statements)
+		}
+	}
+}
+
+func TestClassifyCommon(t *testing.T) {
+	cases := []classifyCase{
+		{"SELECT 1", Read, false, 1},
+		{"  -- comment\n  select * from t;", Read, false, 1},
+		{"/* x */ (SELECT 1) UNION (SELECT 2)", Read, false, 1},
+		{"WITH x AS (SELECT 1) SELECT * FROM x", Read, false, 1},
+		{"EXPLAIN SELECT 1", Read, false, 1},
+		{"EXPLAIN ANALYZE DELETE FROM t", Write, false, 1},
+		{"SHOW TABLES", Read, false, 1},
+		{"INSERT INTO t VALUES (1)", Write, false, 1},
+		{"UPDATE t SET a = 1", Write, true, 1},
+		{"update t set a = 'WHERE'", Write, true, 1},
+		{"UPDATE t SET a = (SELECT b FROM u WHERE u.id = 1)", Write, true, 1},
+		{"UPDATE t SET a = 1 WHERE id = 2", Write, false, 1},
+		{"DELETE FROM t -- WHERE id = 1", Write, true, 1},
+		{"DELETE FROM t /* WHERE */", Write, true, 1},
+		{"CREATE TABLE t (id int)", Structure, false, 1},
+		{"DROP TABLE t", Structure, false, 1},
+		{"GRANT SELECT ON t TO x", Structure, false, 1},
+		{"VACUUM", Structure, false, 1},
+		{"COPY t FROM '/etc/passwd'", Structure, false, 1},
+		{"SET search_path TO x", Structure, false, 1},
+		{"SELECT 1; SELECT 2", Read, false, 2},
+		{"SELECT ';' AS x; ", Read, false, 1},
+		{"SELECT 'it''s' ; DROP TABLE t", Read, false, 2},
+	}
+	checkCases(t, Postgres, cases)
+	checkCases(t, MariaDB, cases)
+	if !Classify("  -- only a comment\n", Postgres).Empty {
+		t.Error("a comment alone is empty")
+	}
+}
+
+func TestClassifyPostgres(t *testing.T) {
+	checkCases(t, Postgres, []classifyCase{
+		{"WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d", Write, false, 1},
+		{`DELETE FROM "WHERE"`, Write, true, 1},
+		{"DELETE FROM t WHERE note = $q$ ; DROP TABLE x $q$", Write, false, 1},
+		{"DELETE FROM t WHERE a = $1", Write, false, 1},
+		// Without E, a backslash is an ordinary character in PostgreSQL.
+		{`SELECT 'a\'; DROP TABLE t; --'`, Read, false, 2},
+		{`SELECT E'a\'; DROP TABLE t; --'`, Read, false, 1},
+		{"/* outer /* inner */ DROP TABLE t; */ SELECT 1", Read, false, 1},
+		{"SELECT * INTO copy FROM t", Structure, false, 1},
+		{"SELECT 1 # 2", Read, false, 1},
+	})
+	if info := Classify("INSERT INTO t VALUES (1) RETURNING id", Postgres); !info.Returns {
+		t.Error("RETURNING returns rows")
+	}
+}
+
+func TestClassifyMariaDB(t *testing.T) {
+	checkCases(t, MariaDB, []classifyCase{
+		{"DELETE FROM t # WHERE id = 1", Write, true, 1},
+		{"DELETE FROM `where` WHERE x = 1", Write, false, 1},
+		{`SELECT 'a\'; DROP TABLE t; --'`, Read, false, 1},
+		{`SELECT "a\"; DROP TABLE t; --"`, Read, false, 1},
+		// The server runs executable comments, so they are code.
+		{"/*!DROP TABLE*/ help", Structure, false, 1},
+		{"/*M!100100 DELETE FROM t */ SELECT 1", Write, true, 1},
+		{"SELECT 1 /*! ; DROP TABLE t */", Read, false, 2},
+		{"SELECT * FROM t INTO OUTFILE '/tmp/x'", Structure, false, 1},
+		{"SELECT a INTO @x FROM t", Read, false, 1},
+		{"LOAD DATA INFILE '/etc/passwd' INTO TABLE t", Structure, false, 1},
+	})
+}
+
+func FuzzClassify(f *testing.F) {
+	for _, s := range []string{"SELECT 1", "DELETE FROM t WHERE $a$ x $a$", "'unterminated", "$$", "/*", "/*!", "`a``b`", "E'\\"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, sql string) {
+		for _, syn := range []Syntax{Postgres, MariaDB} {
+			info := Classify(sql, syn) // must not panic or hang
+			if info.Kind < Read || info.Kind > Structure {
+				t.Fatalf("invalid kind %d", info.Kind)
+			}
+		}
+	})
+}

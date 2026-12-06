@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- SQL editor with syntax highlighting, completion from the schema, tabs,
+  history and saved queries. Statements can be stopped while they run, also on
+  the database server. Your role decides what may run: reads need Viewer,
+  data changes Editor, everything else Developer, and the editor needs a role
+  on the whole database. Reads run in a read-only transaction, `UPDATE` and
+  `DELETE` without `WHERE` ask first, and a dry run rolls the change back.
 - Data table for tables and views: paging, sorting, filters, and adding,
   changing and deleting rows. Every change shows its SQL first, and only the
   previewed statements run, in one transaction that must hit exactly one row

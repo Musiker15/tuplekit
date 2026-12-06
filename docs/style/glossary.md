@@ -48,3 +48,8 @@ German texts avoid addressing the user directly: "Tabelle löschen", not
 | primary key | Primärschlüssel | |
 | filter | Filter | |
 | default value | Standardwert | |
+| SQL editor | SQL-Editor | |
+| query (saved) | Abfrage | A named statement in the SQL editor |
+| history | Verlauf | Statements run in the SQL editor |
+| roll back | zurückrollen | |
+| dry run | Nur testen (zurückrollen) | Runs a statement and rolls it back |

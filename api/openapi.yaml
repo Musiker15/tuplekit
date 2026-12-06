@@ -442,6 +442,82 @@ components:
         statements: { type: array, items: { $ref: "#/components/schemas/Statement" } }
         fingerprint: { type: string }
         confirm_required: { type: boolean }
+    SQLRun:
+      type: object
+      required: [database, sql]
+      properties:
+        database: { type: string }
+        schema: { type: string, description: Default schema for unqualified names (PostgreSQL) }
+        sql: { type: string, maxLength: 262144, description: Exactly one statement }
+        limit: { type: integer, minimum: 1, maximum: 10000, default: 1000, description: Rows to return }
+        timeout_seconds: { type: integer, minimum: 1, maximum: 300, default: 30 }
+        dry_run: { type: boolean, description: Run in a transaction that is rolled back. Not for structure changes on MariaDB. }
+        confirm_unbounded: { type: boolean, description: Required for UPDATE or DELETE without WHERE }
+        query_id: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$", description: Chosen by the client; needed to cancel the statement }
+    SQLResult:
+      type: object
+      required: [kind, keyword, columns, rows, truncated, has_more, affected, duration_ms, dry_run]
+      properties:
+        kind: { type: string, enum: [read, write, structure] }
+        keyword: { type: string }
+        columns:
+          type: array
+          items:
+            type: object
+            required: [name, type]
+            properties:
+              name: { type: string }
+              type: { type: string }
+        rows:
+          type: array
+          description: Every value as text, null for NULL
+          items: { type: array, items: { type: [string, "null"] } }
+        truncated:
+          type: array
+          description: "[row, column] of values cut after 10000 characters"
+          items: { type: array, items: { type: integer }, minItems: 2, maxItems: 2 }
+        has_more: { type: boolean }
+        affected: { type: [integer, "null"], description: "Rows changed, when the server reports it" }
+        duration_ms: { type: integer }
+        dry_run: { type: boolean }
+    TableColumns:
+      type: object
+      required: [name, columns]
+      properties:
+        name: { type: string }
+        columns: { type: array, items: { type: string } }
+    HistoryEntry:
+      type: object
+      required: [id, connection_id, database, schema, sql, status, row_count, duration_ms, executed_at]
+      properties:
+        id: { type: integer }
+        connection_id: { type: string }
+        database: { type: string }
+        schema: { type: string }
+        sql: { type: string }
+        status: { type: string, enum: [success, error, cancelled, dry_run] }
+        row_count: { type: integer }
+        duration_ms: { type: integer }
+        executed_at: { type: string, format: date-time }
+    SavedQueryInput:
+      type: object
+      required: [name, sql]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        sql: { type: string, maxLength: 262144 }
+        connection_id: { type: string }
+        database: { type: string }
+    SavedQuery:
+      type: object
+      required: [id, name, sql, connection_id, database, created_at, updated_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        sql: { type: string }
+        connection_id: { type: string }
+        database: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     AuditEntry:
       type: object
       required: [seq, time, user_id, username, ip, connection_id, action, target, statement, result, detail, hash]
@@ -963,6 +1039,115 @@ paths:
                 required: [affected]
                 properties:
                   affected: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/sql:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postSQL
+      summary: Run one statement from the SQL editor; needs a role on the whole database
+      description: >
+        The statement is classified as read, write or structure change by its first keyword, and the
+        role must allow that kind. Reads run in a read-only transaction. Unknown statements count as
+        structure changes.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SQLRun" } } }
+      responses:
+        "200":
+          description: Result
+          content: { application/json: { schema: { $ref: "#/components/schemas/SQLResult" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/completion:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getCompletion
+      summary: Tables and columns for completion in the SQL editor
+      parameters:
+        - { name: database, in: query, required: true, schema: { type: string } }
+        - { name: schema, in: query, schema: { type: string }, description: Required for PostgreSQL }
+      responses:
+        "200":
+          description: Tables
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tables]
+                properties:
+                  tables: { type: array, items: { $ref: "#/components/schemas/TableColumns" } }
+        default: { $ref: "#/components/responses/Error" }
+  /sql/cancel:
+    post:
+      operationId: postSQLCancel
+      summary: Stop a running statement of the current user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query_id]
+              properties:
+                query_id: { type: string }
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /sql/history:
+    get:
+      operationId: getSQLHistory
+      summary: The current user's statements, newest first (the last 500 are kept)
+      parameters:
+        - { name: connection_id, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200":
+          description: Entries
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/HistoryEntry" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteSQLHistory
+      summary: Clear the current user's history
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /sql/saved:
+    get:
+      operationId: getSavedQueries
+      summary: The current user's saved queries by name
+      responses:
+        "200":
+          description: Saved queries
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/SavedQuery" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: postSavedQuery
+      summary: Save a query
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SavedQueryInput" } } }
+      responses:
+        "201":
+          description: Saved
+          content: { application/json: { schema: { $ref: "#/components/schemas/SavedQuery" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /sql/saved/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put:
+      operationId: putSavedQuery
+      summary: Replace a saved query
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SavedQueryInput" } } }
+      responses:
+        "200":
+          description: Saved
+          content: { application/json: { schema: { $ref: "#/components/schemas/SavedQuery" } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteSavedQuery
+      summary: Delete a saved query
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
         default: { $ref: "#/components/responses/Error" }
   /audit:
     get:

@@ -77,6 +77,7 @@ with its own permissions.
 | `internal/driver` | Driver interface, host allow list, PostgreSQL and MariaDB drivers |
 | `internal/secrets` | Master key and encryption of stored credentials |
 | `internal/server` | HTTP server, security headers, static files |
+| `internal/sqlexec` | SQL editor: classifies statements by engine, finds `UPDATE` and `DELETE` without `WHERE`, tracks running statements for cancelling |
 | `internal/sqlgen` | SQL builder for reading and changing rows; quoted identifiers, values as parameters |
 | `internal/store` | SQLite storage and migrations |
 | `internal/version` | Build information and the source link required by the AGPL |

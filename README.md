@@ -42,6 +42,7 @@ The app is then available at <http://localhost:8080>.
 | --- | --- |
 | Installation | [docs/install.md](docs/install.md) |
 | Configuration | [docs/configuration.md](docs/configuration.md) |
+| Using Tuplekit: object tree, data table, SQL editor | [docs/usage.md](docs/usage.md) |
 | Development environment | [docs/development.md](docs/development.md) |
 | Architecture | [docs/architecture.md](docs/architecture.md) |
 | Threat model | [docs/threat-model.md](docs/threat-model.md) |

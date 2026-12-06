@@ -1,0 +1,55 @@
+# 4. Rights in the SQL editor
+
+Date: 2026-12-06
+Status: Accepted
+
+## Context
+
+The SQL editor runs statements that users type. Roles apply per connection,
+database and schema (ADR 0003), and read-only access must also be enforced by
+the database, not only by the interface. Free SQL cannot be checked the way a
+form can: a statement can name any schema, call functions with side effects,
+and MariaDB runs code inside `/*! ... */` comments.
+
+## Decision
+
+- The editor needs a role on the whole database. A role on one schema is not
+  enough, because a statement can reach every schema of the database. The
+  object tree and the data table still work with a schema role.
+- The server classifies each statement by its first keyword, after skipping
+  comments, strings and quoted names with the rules of the engine. MariaDB's
+  executable comments count as code. Reads (`SELECT`, `SHOW`, `EXPLAIN`, ...)
+  need Viewer, data changes (`INSERT`, `UPDATE`, `DELETE`, `CALL`, ...) need
+  Editor, everything else needs Developer. That includes unknown statements,
+  `COPY`, `LOAD DATA`, `SELECT ... INTO` and `SET`.
+- Reads run in a read-only transaction, so the server rejects writes hidden in
+  functions. `EXPLAIN ANALYZE` and `WITH` count as writes when they contain one.
+- One statement per request. The classifier counts statements, and the drivers
+  refuse a second one as well (PostgreSQL uses the extended protocol, MariaDB
+  runs without multi-statements).
+- `UPDATE` and `DELETE` without `WHERE` run only after a confirmation.
+- A dry run executes the statement in a transaction that is rolled back. It is
+  refused for structure changes on MariaDB, which commits them at once.
+- Each statement runs on its own connection, which is closed afterwards and
+  never returns to the pool. Settings, temporary tables and `USE` from one
+  statement cannot leak into the next request.
+- A running statement can be cancelled by the user who started it, by an id
+  the browser picks. The server stops it on the database server too
+  (`pg_cancel_backend`, `KILL QUERY`), not only on the client side.
+- History (the last 500 statements) and saved queries belong to one user and
+  are stored in the internal database.
+
+## Consequences
+
+The role check is a second line of defence. The grants of the database account
+behind a connection remain the first: a Viewer whose connection uses a
+superuser account can still call server functions that a read-only transaction
+does not stop, such as reading server files. Administrators should use an
+account with matching grants for connections that viewers use.
+
+The audit log records the statement as typed, values included. The setting
+`audit.mask_values` only masks parameters of statements that Tuplekit builds
+itself.
+
+Opening a new connection per statement costs a little time, mostly with TLS.
+In return, pooled connections never carry state from a user's statement.
