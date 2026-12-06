@@ -17,6 +17,7 @@ import (
 	"github.com/Musiker15/tuplekit/internal/driver"
 	"github.com/Musiker15/tuplekit/internal/sqlexec"
 	"github.com/Musiker15/tuplekit/internal/sqlgen"
+	"github.com/Musiker15/tuplekit/internal/transfer"
 )
 
 // Error is a rejected change; the API answers 422 with its code.
@@ -196,18 +197,15 @@ func (b *builder) quoteAll(names []string, field string) (string, error) {
 	return strings.Join(parts, ", "), nil
 }
 
-// literal quotes a string for the engine. PostgreSQL gets an E” string and
+// literal quotes a string for the engine. PostgreSQL gets an escape string (E'...') and
 // MariaDB a string with backslashes doubled, so neither
 // standard_conforming_strings nor NO_BACKSLASH_ESCAPES can end it early.
 func (b *builder) literal(s, field string) (string, error) {
-	if strings.ContainsRune(s, 0) || !utf8.ValidString(s) {
-		return "", bad("invalid_value", field, "%s contains a NUL character or invalid UTF-8", field)
+	lit, err := transfer.Literal(b.engine, s)
+	if err != nil {
+		return "", bad("invalid_value", field, "%s: %v", field, err)
 	}
-	esc := strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `'`, `''`)
-	if b.engine == driver.Postgres {
-		return "E'" + esc + "'", nil
-	}
-	return "'" + esc + "'", nil
+	return lit, nil
 }
 
 // column returns the existing column with this name.

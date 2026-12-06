@@ -223,11 +223,20 @@ func (d Driver) QualifiedName(database, _, table string) (string, error) {
 
 // ReadExpr implements driver.Dialect. Binary values are shown as hex.
 func (Driver) ReadExpr(quotedCol string, col driver.Column, maxChars int) string {
+	if maxChars <= 0 {
+		if col.Kind == driver.KindBinary {
+			return fmt.Sprintf("CONCAT('0x', HEX(%s))", quotedCol)
+		}
+		return fmt.Sprintf("CAST(%s AS CHAR)", quotedCol)
+	}
 	if col.Kind == driver.KindBinary {
 		return fmt.Sprintf("CONCAT('0x', HEX(SUBSTRING(%s, 1, %d)))", quotedCol, maxChars/2+1)
 	}
 	return fmt.Sprintf("LEFT(CAST(%s AS CHAR), %d)", quotedCol, maxChars+1)
 }
+
+// BinaryValueExpr implements driver.Dialect: the value is 0x followed by hex.
+func (Driver) BinaryValueExpr(int, driver.Column) string { return "UNHEX(SUBSTRING(?, 3))" }
 
 // ValueExpr implements driver.Dialect; MariaDB converts text parameters itself.
 func (Driver) ValueExpr(int, driver.Column) string { return "?" }

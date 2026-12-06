@@ -280,8 +280,12 @@ type Dialect interface {
 	Placeholder(n int) string
 	// QualifiedName returns the quoted name of a table.
 	QualifiedName(database, schema, table string) (string, error)
-	// ReadExpr returns an expression that reads col as text, cut to maxChars.
+	// ReadExpr returns an expression that reads col as text, cut to maxChars;
+	// 0 reads the whole value.
 	ReadExpr(quotedCol string, col Column, maxChars int) string
+	// BinaryValueExpr returns the expression for parameter n written to a
+	// binary column; the value is hex as ReadExpr prints it (\x... or 0x...).
+	BinaryValueExpr(n int, col Column) string
 	// ValueExpr returns the expression for parameter n written to or compared with col.
 	ValueExpr(n int, col Column) string
 	// ContainsExpr returns a case-insensitive "contains" test of col against

@@ -81,6 +81,7 @@ with its own permissions.
 | `internal/sqlexec` | SQL editor: classifies statements by engine, finds `UPDATE` and `DELETE` without `WHERE`, tracks running statements for cancelling |
 | `internal/sqlgen` | SQL builder for reading and changing rows; quoted identifiers, values as parameters |
 | `internal/store` | SQLite storage and migrations |
+| `internal/transfer` | Formats of import and export: CSV (NULL apart from empty text), JSON and SQL, all streamed |
 | `internal/version` | Build information and the source link required by the AGPL |
 | `web/` | React frontend, embedded into the binary from `web/dist` |
 | `api/openapi.yaml` | API description; the TypeScript types are generated from it |

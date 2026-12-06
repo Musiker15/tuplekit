@@ -510,7 +510,7 @@ components:
         offset: { type: integer, minimum: 0 }
     RowsResult:
       type: object
-      required: [columns, rows, truncated, has_more, statement, editable, writable]
+      required: [columns, rows, truncated, has_more, statement, editable, writable, insertable]
       properties:
         columns: { type: array, items: { $ref: "#/components/schemas/Column" } }
         rows:
@@ -525,6 +525,7 @@ components:
         statement: { $ref: "#/components/schemas/Statement" }
         editable: { type: boolean }
         writable: { type: boolean }
+        insertable: { type: boolean, description: The user may add rows }
     RowChange:
       type: object
       required: [kind]
@@ -1216,6 +1217,88 @@ paths:
                 properties:
                   applied: { type: integer }
                   table: { type: string, description: "The table's name afterwards; empty after it was dropped" }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/export:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getExport
+      summary: Download all rows of a table as CSV, JSON or SQL, streamed
+      description: >
+        CSV has a header row; NULL is an empty field without quotes and empty text is "". JSON is an
+        array of objects whose values are text or null. SQL is one INSERT per row. If reading fails
+        after the download started, the connection is closed, so the file is visibly incomplete.
+      parameters:
+        - { name: database, in: query, required: true, schema: { type: string } }
+        - { name: schema, in: query, schema: { type: string } }
+        - { name: table, in: query, required: true, schema: { type: string } }
+        - { name: format, in: query, required: true, schema: { type: string, enum: [csv, json, sql] } }
+        - { name: delimiter, in: query, schema: { type: string, enum: [comma, semicolon, tab], default: comma } }
+      responses:
+        "200":
+          description: The file
+          content:
+            text/csv: { schema: { type: string } }
+            application/json: { schema: { type: string } }
+            application/sql: { schema: { type: string } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/import:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postImport
+      summary: Insert the rows of a CSV or JSON file (at most 1 GiB) in one transaction
+      description: >
+        CSV maps columns by its header row, or takes the columns in table order without one. An empty
+        field without quotes and \N are NULL. JSON is an array of objects or one object per line;
+        keys are column names. Binary columns take hex as the export writes it.
+      parameters:
+        - { name: database, in: query, required: true, schema: { type: string } }
+        - { name: schema, in: query, schema: { type: string } }
+        - { name: table, in: query, required: true, schema: { type: string } }
+        - { name: format, in: query, required: true, schema: { type: string, enum: [csv, json] } }
+        - { name: delimiter, in: query, schema: { type: string, enum: [comma, semicolon, tab], default: comma } }
+        - { name: header, in: query, schema: { type: string, enum: ["true", "false"], default: "true" } }
+        - { name: empty, in: query, schema: { type: string, enum: ["null", text], default: "null" }, description: What an empty unquoted CSV field means }
+      requestBody:
+        required: true
+        content: { application/octet-stream: { schema: { type: string, format: binary } } }
+      responses:
+        "200":
+          description: Imported
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rows]
+                properties:
+                  rows: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/sql/script:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postScript
+      summary: Run an SQL file (at most 1 GiB)
+      description: >
+        Every statement is checked against the role before the first one runs. PostgreSQL runs the
+        file in one transaction; MariaDB runs it statement by statement.
+      parameters:
+        - { name: database, in: query, required: true, schema: { type: string } }
+        - { name: schema, in: query, schema: { type: string } }
+        - { name: confirm_unbounded, in: query, schema: { type: string, enum: ["true", "false"] } }
+        - { name: query_id, in: query, schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }, description: Needed to stop the file }
+      requestBody:
+        required: true
+        content: { application/octet-stream: { schema: { type: string, format: binary } } }
+      responses:
+        "200":
+          description: Done
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statements, executed]
+                properties:
+                  statements: { type: integer }
+                  executed: { type: integer }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/sql:
     parameters: [{ $ref: "#/components/parameters/id" }]

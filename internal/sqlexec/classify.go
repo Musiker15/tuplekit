@@ -109,12 +109,21 @@ func Tokens(sql string, syn Syntax) []Token {
 			i = skipQuoted(r, i, backslash)
 			out = append(out, Token{Text: "<literal>", Depth: depth})
 		case c == '$' && syn == Postgres:
-			// Dollar quoting: $tag$ ... $tag$; $1 is a parameter.
+			// Dollar quoting: $tag$ ... $tag$. $1 is a parameter: only its
+			// digits belong to it, so "$0A$$" is $0 followed by the name A$$.
 			j := i + 1
+			if j < len(r) && unicode.IsDigit(r[j]) {
+				for j < len(r) && unicode.IsDigit(r[j]) {
+					j++
+				}
+				out = append(out, Token{Text: "$", Depth: depth})
+				i = j
+				continue
+			}
 			for j < len(r) && (isWordStart(r[j]) || unicode.IsDigit(r[j])) {
 				j++
 			}
-			if j < len(r) && r[j] == '$' && (j == i+1 || !unicode.IsDigit(r[i+1])) {
+			if j < len(r) && r[j] == '$' {
 				tag := r[i : j+1]
 				if end := indexRunes(r[j+1:], tag); end < 0 {
 					i = len(r)
@@ -124,8 +133,8 @@ func Tokens(sql string, syn Syntax) []Token {
 				out = append(out, Token{Text: "<literal>", Depth: depth})
 				continue
 			}
-			i = j
 			out = append(out, Token{Text: "$", Depth: depth})
+			i++
 		case isWordStart(c):
 			j := i
 			for j < len(r) && isWordPart(r[j]) {
@@ -156,10 +165,10 @@ func Tokens(sql string, syn Syntax) []Token {
 func skipBlockComment(r []rune, i int, nested bool) int {
 	level := 0
 	for i < len(r) {
-		if i+1 < len(r) && r[i] == '/' && r[i+1] == '*' {
-			if level == 0 || nested {
-				level++
-			}
+		// Inside a comment, "/*" opens another one only where comments nest
+		// (PostgreSQL); in MariaDB the "*" may be the start of the closing "*/".
+		if i+1 < len(r) && r[i] == '/' && r[i+1] == '*' && (level == 0 || nested) {
+			level++
 			i += 2
 			continue
 		}

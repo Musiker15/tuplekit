@@ -124,6 +124,8 @@ type rowsResult struct {
 	Statement sqlgen.Statement `json:"statement"`
 	Editable  bool             `json:"editable"`
 	Writable  bool             `json:"writable"`
+	// Insertable: the user may add rows, for example by importing a file.
+	Insertable bool `json:"insertable"`
 }
 
 func (a *API) postRowsQuery(w http.ResponseWriter, r *http.Request, rc *Req) error {
@@ -165,7 +167,8 @@ func (a *API) postRowsQuery(w http.ResponseWriter, r *http.Request, rc *Req) err
 	}
 	defer rows.Close()
 	res := rowsResult{Columns: tb.Columns, Rows: [][]*string{}, Truncated: [][2]int{}, Editable: tb.Editable()}
-	res.Writable = res.Editable && rc.Principal.DataLevel(t.conn.ID, t.database, t.schema) >= authz.Write
+	res.Insertable = rc.Principal.DataLevel(t.conn.ID, t.database, t.schema) >= authz.Write
+	res.Writable = res.Editable && res.Insertable
 	n := len(tb.Columns)
 	for rows.Next() {
 		if len(res.Rows) == in.Limit {

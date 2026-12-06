@@ -212,8 +212,14 @@ func (d Driver) QualifiedName(_, schema, table string) (string, error) {
 
 // ReadExpr implements driver.Dialect.
 func (Driver) ReadExpr(quotedCol string, _ driver.Column, maxChars int) string {
+	if maxChars <= 0 {
+		return quotedCol + "::text"
+	}
 	return fmt.Sprintf("left(%s::text, %d)", quotedCol, maxChars+1)
 }
+
+// BinaryValueExpr implements driver.Dialect; bytea reads \x... as hex.
+func (d Driver) BinaryValueExpr(n int, col driver.Column) string { return d.ValueExpr(n, col) }
 
 // ValueExpr implements driver.Dialect. The value travels as text and is cast
 // to the column type, which works for every type with a text input.

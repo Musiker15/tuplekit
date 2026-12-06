@@ -1,7 +1,7 @@
 # Using Tuplekit
 
-This guide covers the data features: object tree, data table, table
-designer and SQL editor. Installing and configuring the server is
+This guide covers the data features: object tree, data table, import and
+export, table designer and SQL editor. Installing and configuring the server is
 in [install.md](install.md) and [configuration.md](configuration.md).
 
 ## Object tree
@@ -28,6 +28,40 @@ The Data tab shows the rows of a table or view, 100 per page by default.
 
 Reading always runs in a read-only transaction. Values longer than 10,000
 characters are cut and marked.
+
+## Import and export
+
+"Export" in the Data tab downloads every row of a table, not only the
+current page, as CSV, JSON or SQL. The server streams the file while it reads
+the table, so large tables work. If reading fails halfway, the download
+breaks off instead of ending as a file that looks complete.
+
+- CSV has a header row. NULL is an empty field without quotes; empty text is
+  `""`. Comma, semicolon or tab can separate the fields.
+- JSON is an array of objects. Every value is text or `null`.
+- SQL is one `INSERT` per row, for the same table.
+- Binary values are hex: `\x...` on PostgreSQL, `0x...` on MariaDB.
+
+"Import" adds the rows of a CSV or JSON file (at most 1 GiB) with the Editor
+role or higher. All rows go in one transaction, so a file either goes in
+completely or not at all. The progress bar shows the upload, and "Stop" ends
+it without saving anything.
+
+- CSV maps the columns by the header row. Without one, the fields go to the
+  columns in table order. An empty field without quotes and `\N` are NULL,
+  unless you switch that off; then an empty field is empty text.
+- JSON is an array of objects or one object per line. Keys are column names;
+  a missing key leaves the column to its default.
+- Columns the server calculates cannot be imported.
+
+"Run SQL file" on the SQL editor page runs a script of at most 1 GiB, such as
+an SQL export. Tuplekit first stores the file and checks every statement
+against your role, as the SQL editor does; nothing runs if one of them is not
+allowed. `UPDATE` and `DELETE` without `WHERE` need the confirmation box.
+PostgreSQL runs the whole file in one transaction; MariaDB runs it statement
+by statement and reports which statements are saved if one fails.
+`COPY ... FROM stdin` and psql commands such as `\connect` are not supported;
+create PostgreSQL dumps for Tuplekit with `pg_dump --inserts`.
 
 ## Table designer
 

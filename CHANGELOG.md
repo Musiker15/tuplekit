@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Import and export: download a table as CSV, JSON or SQL, streamed while
+  the server reads it, and import CSV or JSON files of up to 1 GiB in one
+  transaction, with progress and a stop button. SQL files run from the SQL
+  editor page after every statement was checked against the role.
 - Table designer: create tables, add, change and drop columns, and manage
   primary keys, foreign keys, `UNIQUE` and `CHECK` constraints, indexes and
   comments. Every change shows its SQL before it runs. PostgreSQL runs a
