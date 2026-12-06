@@ -659,7 +659,7 @@ components:
         schema: { type: string }
         kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event] }
         name: { type: string }
-        signature: { type: string }
+        signature: { type: string, description: "PostgreSQL: the argument types of a function or procedure, or the table of a trigger" }
         confirm: { type: string, description: "The object name, required on a production connection" }
         fingerprint: { type: string, description: From the preview; required to apply }
     ColumnList:
@@ -1584,9 +1584,12 @@ paths:
       parameters:
         - { name: database, in: query, required: true, schema: { type: string } }
         - { name: schema, in: query, schema: { type: string } }
-        - { name: kind, in: query, required: true, schema: { type: string } }
+        - { name: kind, in: query, required: true, schema: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event] } }
         - { name: name, in: query, required: true, schema: { type: string } }
-        - { name: signature, in: query, schema: { type: string } }
+        - name: signature
+          in: query
+          description: "PostgreSQL: the argument types of a function or procedure, or the table of a trigger"
+          schema: { type: string }
       responses:
         "200":
           description: Definition

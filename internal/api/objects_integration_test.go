@@ -48,6 +48,12 @@ func TestSchemaObjectsAgainstRealServers(t *testing.T) {
 					"CREATE TYPE pair AS (x int, y text)",
 					"CREATE TYPE span AS RANGE (subtype = int4)",
 					"CREATE DOMAIN positive AS int NOT NULL CHECK (VALUE > 0)",
+					// A trigger on a partitioned table is cloned onto each partition;
+					// only the parent's trigger is listed.
+					"CREATE TABLE p (id int) PARTITION BY RANGE (id)",
+					"CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (0) TO (10)",
+					"CREATE TABLE p2 PARTITION OF p FOR VALUES FROM (10) TO (20)",
+					"CREATE TRIGGER audit_p BEFORE INSERT ON p FOR EACH ROW EXECUTE FUNCTION trg()",
 				}
 			} else {
 				setup = []string{
@@ -55,6 +61,8 @@ func TestSchemaObjectsAgainstRealServers(t *testing.T) {
 					"CREATE FUNCTION add_one(x int) RETURNS int DETERMINISTIC RETURN x + 1",
 					"CREATE PROCEDURE noop() SELECT 1",
 					"CREATE TRIGGER audit BEFORE INSERT ON a FOR EACH ROW SET NEW.id = NEW.id",
+					// Trigger names differ in case only: each must be found exactly.
+					"CREATE TRIGGER `Audit` BEFORE UPDATE ON a FOR EACH ROW SET NEW.id = NEW.id",
 					"CREATE EVENT nightly ON SCHEDULE EVERY 1 DAY DO SELECT 1",
 					"CREATE SEQUENCE `odd``seq` START WITH 5",
 				}
@@ -82,9 +90,9 @@ func TestSchemaObjectsAgainstRealServers(t *testing.T) {
 					sigs = append(sigs, o.Signature)
 				}
 			}
-			want := map[string]int{"function": 1, "procedure": 1, "trigger": 1, "sequence": 1, "event": 1}
+			want := map[string]int{"function": 1, "procedure": 1, "trigger": 2, "sequence": 1, "event": 1}
 			if pg {
-				want = map[string]int{"function": 3, "procedure": 1, "trigger": 2, "sequence": 1, "type": 3, "domain": 1}
+				want = map[string]int{"function": 3, "procedure": 1, "trigger": 3, "sequence": 1, "type": 3, "domain": 1}
 			}
 			for k, n := range want {
 				if got[k] != n {
@@ -145,6 +153,22 @@ func TestSchemaObjectsAgainstRealServers(t *testing.T) {
 				if !strings.Contains(out.Definition.Definition, "'ok''ish'") {
 					t.Fatalf("enum: %s", out.Definition.Definition)
 				}
+				definition(admin, "domain", "positive", "").json(&out)
+				if strings.Count(out.Definition.Definition, "NOT NULL") != 1 {
+					t.Fatalf("domain: %s", out.Definition.Definition)
+				}
+				// The row type of a table is no type of its own.
+				if r := definition(admin, "type", "a", ""); r.Code != http.StatusNotFound {
+					t.Fatalf("row type of a table: %d", r.Code)
+				}
+			} else {
+				var out struct {
+					Definition driver.ObjectDefinition `json:"definition"`
+				}
+				definition(admin, "trigger", "Audit", "").json(&out)
+				if out.Definition.Object.Name != "Audit" || !strings.Contains(out.Definition.Definition, "BEFORE UPDATE") {
+					t.Fatalf("trigger Audit: %+v", out.Definition)
+				}
 			}
 			if r := definition(admin, "function", "nope", ""); r.Code != http.StatusNotFound {
 				t.Fatalf("unknown object: %d", r.Code)
@@ -184,10 +208,11 @@ func TestSchemaObjectsAgainstRealServers(t *testing.T) {
 			for _, o := range list(admin) {
 				left[o.Kind]++
 			}
-			wantLeft := map[string]int{}
+			// On MariaDB the trigger Audit stays, only audit was dropped.
+			wantLeft := map[string]int{"trigger": 1}
 			if pg {
-				// The other add_one, the trigger function and the trigger on table a stay.
-				wantLeft = map[string]int{"function": 2, "trigger": 1}
+				// The other add_one, the trigger function and the triggers on a and p stay.
+				wantLeft = map[string]int{"function": 2, "trigger": 2}
 			}
 			for k, n := range wantLeft {
 				if left[k] != n {

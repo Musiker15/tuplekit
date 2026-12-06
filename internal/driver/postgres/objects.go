@@ -36,7 +36,8 @@ SELECT 'trigger', s.nspname, t.tgname, '', c.relname,
        CASE WHEN t.tgenabled = 'D' THEN 'disabled' ELSE '' END,
        COALESCE(obj_description(t.oid, 'pg_trigger'), '')
 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN s ON s.oid = c.relnamespace
-WHERE NOT t.tgisinternal
+-- Clones on partitions belong to the trigger of the partitioned table.
+WHERE NOT t.tgisinternal AND t.tgparentid = 0
 UNION ALL
 SELECT 'sequence', s.nspname, c.relname, '', '', format_type(q.seqtypid, NULL),
        COALESCE(obj_description(c.oid, 'pg_class'), '')
@@ -114,7 +115,7 @@ SELECT n.nspname, t.tgname, '', c.relname, CASE WHEN t.tgenabled = 'D' THEN 'dis
          json_build_object('key', 'status', 'value', CASE WHEN t.tgenabled = 'D' THEN 'disabled' ELSE 'enabled' END))::text,
        pg_get_triggerdef(t.oid, true) || ';'
 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = $1 AND t.tgname = $2 AND c.relname = $3 AND NOT t.tgisinternal AND has_schema_privilege(n.oid, 'USAGE')`
+WHERE n.nspname = $1 AND t.tgname = $2 AND c.relname = $3 AND NOT t.tgisinternal AND t.tgparentid = 0 AND has_schema_privilege(n.oid, 'USAGE')`
 		args = append(args, signature) // the trigger's table
 	case driver.KindSequence:
 		query = `
@@ -135,7 +136,8 @@ SELECT n.nspname, c.relname, '', '', format_type(q.seqtypid, NULL), COALESCE(obj
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_sequence q ON q.seqrelid = c.oid
 WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'S' AND has_schema_privilege(n.oid, 'USAGE')`
 	case driver.KindType, driver.KindDomain:
-		typtype := "y.typtype IN ('e', 'r', 'c')"
+		// A composite type of its own, not the row type of a table.
+		typtype := "(y.typtype IN ('e', 'r') OR (y.typtype = 'c' AND (SELECT relkind FROM pg_class WHERE oid = y.typrelid) = 'c'))"
 		if kind == driver.KindDomain {
 			typtype = "y.typtype = 'd'"
 		}
@@ -156,7 +158,7 @@ SELECT n.nspname, y.typname, '', '',
          ELSE format('CREATE DOMAIN %I.%I AS %s%s%s%s;', n.nspname, y.typname, format_type(y.typbasetype, y.typtypmod),
            COALESCE(' DEFAULT ' || y.typdefault, ''), CASE WHEN y.typnotnull THEN ' NOT NULL' ELSE '' END,
            COALESCE((SELECT string_agg(format(' CONSTRAINT %I %s', k.conname, pg_get_constraintdef(k.oid)), '' ORDER BY k.conname)
-                     FROM pg_constraint k WHERE k.contypid = y.oid), ''))
+                     FROM pg_constraint k WHERE k.contypid = y.oid AND k.contype <> 'n'), ''))
        END
 FROM pg_type y JOIN pg_namespace n ON n.oid = y.typnamespace
 WHERE n.nspname = $1 AND y.typname = $2 AND ` + typtype + ` AND has_schema_privilege(n.oid, 'USAGE')`

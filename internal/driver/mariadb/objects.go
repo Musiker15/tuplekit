@@ -82,7 +82,10 @@ var showCreate = map[string][2]string{
 
 // ObjectDefinition implements driver.SchemaObjectReader. The details come
 // from information_schema, the definition from SHOW CREATE, which needs
-// more rights; without them it stays empty.
+// more rights; without them it stays empty. Trigger and sequence names are
+// case-sensitive on most systems while information_schema compares them
+// without case, so they are compared in binary; routine and event names are
+// case-insensitive in MariaDB.
 func (d Driver) ObjectDefinition(ctx context.Context, db *sql.DB, database, _, kind, name, _ string) (driver.ObjectDefinition, bool, error) {
 	def := driver.ObjectDefinition{Object: driver.SchemaObject{Kind: kind, Schema: database}, Properties: []driver.Property{}}
 	var row *sql.Row
@@ -103,7 +106,7 @@ SELECT TRIGGER_NAME, EVENT_OBJECT_TABLE, CONCAT(ACTION_TIMING, ' ', EVENT_MANIPU
        JSON_ARRAY(JSON_OBJECT('key', 'table', 'value', EVENT_OBJECT_TABLE),
                   JSON_OBJECT('key', 'timing', 'value', CONCAT(ACTION_TIMING, ' ', EVENT_MANIPULATION)),
                   JSON_OBJECT('key', 'definer', 'value', DEFINER))
-FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ? AND TRIGGER_NAME = ?`, database, name)
+FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ? AND BINARY TRIGGER_NAME = ?`, database, name)
 	case driver.KindEvent:
 		row = db.QueryRowContext(ctx, `
 SELECT EVENT_NAME, '', LOWER(STATUS), EVENT_COMMENT,
@@ -118,7 +121,7 @@ FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ? AND EVENT_NAME = ?`, datab
 	case driver.KindSequence:
 		row = db.QueryRowContext(ctx, `
 SELECT TABLE_NAME, '', '', TABLE_COMMENT, JSON_ARRAY()
-FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND TABLE_TYPE = 'SEQUENCE'`, database, name)
+FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND BINARY TABLE_NAME = ? AND TABLE_TYPE = 'SEQUENCE'`, database, name)
 	default:
 		return def, false, nil
 	}

@@ -132,7 +132,8 @@ export function ObjectPage() {
   const { search } = useLocation();
   const navigate = useNavigate();
   const refreshTree = useTreeRefresh();
-  const ref = parseObjectRef(search);
+  // Stable while the address stays the same, so the dialog keeps its preview.
+  const ref = useMemo(() => parseObjectRef(search), [search]);
   const [dropping, setDropping] = useState(false);
   const c = ref?.c ?? "";
   const d = ref?.d ?? "";
@@ -142,20 +143,22 @@ export function ObjectPage() {
   const g = ref?.g ?? "";
   const fetchDefinition = useCallback(
     () =>
-      call(
-        api.GET("/connections/{id}/schema-objects/definition", {
-          params: {
-            path: { id: c },
-            query: {
-              database: d,
-              schema: s || undefined,
-              kind: k,
-              name: o,
-              signature: g || undefined,
-            },
-          },
-        }),
-      ),
+      !c
+        ? Promise.resolve(null)
+        : call(
+            api.GET("/connections/{id}/schema-objects/definition", {
+              params: {
+                path: { id: c },
+                query: {
+                  database: d,
+                  schema: s || undefined,
+                  kind: k,
+                  name: o,
+                  signature: g || undefined,
+                },
+              },
+            }),
+          ),
     [c, d, s, k, o, g],
   );
   const { data, error } = useLoad(fetchDefinition);
@@ -183,10 +186,10 @@ export function ObjectPage() {
           <Section title={t("obj.properties")}>
             <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
               {def.object.table && k === "trigger" && (
-                <>
+                <div className="contents">
                   <dt className="font-medium">{t("obj.prop.table")}</dt>
                   <dd className="break-all">{def.object.table}</dd>
-                </>
+                </div>
               )}
               {def.properties
                 .filter((p) => p.value !== "" && !(k === "trigger" && p.key === "table"))
@@ -200,10 +203,10 @@ export function ObjectPage() {
                   );
                 })}
               {def.object.comment && (
-                <>
+                <div className="contents">
                   <dt className="font-medium">{t("obj.comment")}</dt>
                   <dd className="break-words">{def.object.comment}</dd>
-                </>
+                </div>
               )}
             </dl>
           </Section>

@@ -102,6 +102,28 @@ export function ObjectTree() {
 
   const patch = (fn: (s: State) => State) => setState((s) => fn(s));
 
+  // Tables and views are needed; the other objects load on their own, so a
+  // failure there leaves the tables in place and only shows a note.
+  const store = useCallback(
+    (
+      key: string,
+      res: PromiseSettledResult<DbObject[]>,
+      others: PromiseSettledResult<SchemaObject[]>,
+    ) => {
+      if (res.status === "rejected") throw res.reason;
+      setState((st) => ({
+        ...st,
+        objects: { ...st.objects, [key]: res.value },
+        others: { ...st.others, [key]: others.status === "fulfilled" ? others.value : [] },
+        errors: {
+          ...st.errors,
+          [`o:${key}`]: others.status === "rejected" ? errorText(t, others.reason) : "",
+        },
+      }));
+    },
+    [t],
+  );
+
   const load = useCallback(
     async (key: string, q: string) => {
       const [kind, rest = ""] = [key.slice(0, 1), key.slice(2)];
@@ -127,7 +149,7 @@ export function ObjectTree() {
             );
             patch((st) => ({ ...st, schemas: { ...st.schemas, [key]: res } }));
           } else {
-            const [res, others] = await Promise.all([
+            const [res, others] = await Promise.allSettled([
               call(
                 api.GET("/connections/{id}/objects", {
                   params: { path: { id: c }, query: { database: d, q } },
@@ -139,14 +161,10 @@ export function ObjectTree() {
                 }),
               ),
             ]);
-            patch((st) => ({
-              ...st,
-              objects: { ...st.objects, [key]: res },
-              others: { ...st.others, [key]: others },
-            }));
+            store(key, res, others);
           }
         } else if (kind === "s") {
-          const [res, others] = await Promise.all([
+          const [res, others] = await Promise.allSettled([
             call(
               api.GET("/connections/{id}/objects", {
                 params: { path: { id: c }, query: { database: d, schema: s, q } },
@@ -158,11 +176,7 @@ export function ObjectTree() {
               }),
             ),
           ]);
-          patch((st) => ({
-            ...st,
-            objects: { ...st.objects, [key]: res },
-            others: { ...st.others, [key]: others },
-          }));
+          store(key, res, others);
         }
       } catch (e) {
         patch((st) => ({ ...st, errors: { ...st.errors, [key]: errorText(t, e) } }));
@@ -170,12 +184,13 @@ export function ObjectTree() {
         patch((st) => ({ ...st, loading: { ...st.loading, [key]: false } }));
       }
     },
-    [state.databases, t],
+    [state.databases, t, store],
   );
 
   const onExpandedChange = (keys: Set<Key>) => {
     for (const k of keys) {
-      if (!expanded.has(k)) void load(String(k), query);
+      // Groups of functions and the like are loaded with their schema.
+      if (!expanded.has(k) && !String(k).startsWith("g:")) void load(String(k), query);
     }
     setExpanded(keys);
   };
@@ -289,11 +304,18 @@ export function ObjectTree() {
         </TreeItemContent>
       </TreeItem>
     );
+    const groups = groupItems(c, d, s, key);
+    const groupError = state.errors[`o:${key}`]
+      ? [<Status key="oe" id={`o:${key}`} text={state.errors[`o:${key}`] ?? ""} />]
+      : [];
     if (list.length === 0)
       return [
-        <Status key="n" id={key} text={query ? t("tree.no_match") : t("tree.empty")} />,
+        ...(groups.length === 0 || !query
+          ? [<Status key="n" id={key} text={query ? t("tree.no_match") : t("tree.empty")} />]
+          : []),
         create,
-        ...groupItems(c, d, s, key),
+        ...groups,
+        ...groupError,
       ];
     const items = list.map((o) => (
       <TreeItem
@@ -319,7 +341,7 @@ export function ObjectTree() {
         </TreeItemContent>
       </TreeItem>
     ));
-    return [...items, create, ...groupItems(c, d, s, key)];
+    return [...items, create, ...groups, ...groupError];
   };
 
   return (

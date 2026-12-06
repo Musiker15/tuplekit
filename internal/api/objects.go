@@ -72,6 +72,10 @@ func (o objectRef) check() error {
 // resolveObject looks up an object as the server stores it.
 func resolveObject(ctx context.Context, rc *Req, t *target, db *sql.DB, o objectRef) (driver.ObjectDefinition, error) {
 	rc.Target += " " + o.Kind + ":" + o.Name
+	if o.Signature != "" {
+		// Overloads and same-named PostgreSQL triggers stay apart in the log.
+		rc.Target += " (" + o.Signature + ")"
+	}
 	def, found, err := t.drv.ObjectDefinition(ctx, db, t.database, t.schema, o.Kind, o.Name, o.Signature)
 	if err != nil {
 		return def, dbError(rc, err)

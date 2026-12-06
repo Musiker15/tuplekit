@@ -20,9 +20,12 @@ events. Objects that belong to an extension or are created with a type (such
 as the constructors of a range type) are left out.
 
 - An object's page shows its details (language, return type, owner, start
-  value of a sequence and so on) and its definition as the server writes
-  it. On MariaDB the definition needs the right to see it; without it the
-  page says so.
+  value of a sequence and so on) and its definition. For functions,
+  procedures and triggers it is the server's own text; for PostgreSQL
+  sequences, types and domains Tuplekit rebuilds it from the catalog, so
+  rarely used options such as a range type's operator class are left out. On
+  MariaDB the definition needs the right to see it; without it the page says
+  so.
 - Overloaded PostgreSQL functions appear once per argument list, and a
   trigger is named together with its table.
 - With the Developer role or higher you can delete an object. The SQL is

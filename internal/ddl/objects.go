@@ -42,5 +42,9 @@ func DropObject(d driver.Driver, database string, o driver.SchemaObject) (Result
 		sql += "(" + o.Signature + ")"
 	}
 	b.add(sql)
-	return Result{Statements: b.out, Pending: b.pending, Destructive: true}, nil
+	res := Result{Statements: b.out, Pending: b.pending, Destructive: true}
+	if err := checkPlaceholders(res); err != nil {
+		return Result{}, err
+	}
+	return res, nil
 }
