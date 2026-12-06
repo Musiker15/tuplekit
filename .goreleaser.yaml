@@ -51,8 +51,8 @@ nfpms:
     maintainer: Moritz Kohm <Musiker15@users.noreply.github.com>
     description: |-
       Self-hosted web dashboard for PostgreSQL and MariaDB.
-      Data editing and server administration in one interface, with roles,
-      passkeys, encrypted credentials and an audit log.
+      Browse and edit data, run SQL, design tables and import and export
+      them, with roles, passkeys, encrypted credentials and an audit log.
     license: AGPL-3.0-only
     section: database
     priority: optional

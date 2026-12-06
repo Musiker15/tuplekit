@@ -6,8 +6,8 @@ anyone else learns about them.
 
 ## Supported versions
 
-Tuplekit has not been released yet. Until version 1.0, only the latest
-release receives security fixes.
+Until version 1.0, only the latest release (currently 0.1.x) receives
+security fixes.
 
 | Version | Supported |
 | --- | --- |
