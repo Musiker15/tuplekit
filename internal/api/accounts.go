@@ -193,7 +193,7 @@ func (p *accountPlan) close() {
 
 // roleInfos looks up the roles named in membership actions and finds out
 // whether membership in them gives powerful rights.
-func roleInfos(ctx context.Context, rc *Req, t *target, db *sql.DB, list []driver.Account, actions []accounts.Action) (map[string]accounts.RoleInfo, error) {
+func roleInfos(ctx context.Context, rc *Req, t *target, db *sql.DB, list []driver.Account, actions []accounts.Action, cache map[string]bool) (map[string]accounts.RoleInfo, error) {
 	out := map[string]accounts.RoleInfo{}
 	for _, act := range actions {
 		if act.Kind != accounts.GrantRole && act.Kind != accounts.RevokeRole && act.Kind != accounts.SetDefaultRole {
@@ -208,7 +208,7 @@ func roleInfos(ctx context.Context, rc *Req, t *target, db *sql.DB, list []drive
 		}
 		info := accounts.RoleInfo{Account: *role}
 		if act.Kind == accounts.GrantRole {
-			p, err := powerfulRights(ctx, t, db, list, *role)
+			p, err := powerfulRights(ctx, t, db, list, *role, cache)
 			if err != nil {
 				return nil, dbError(rc, err)
 			}
@@ -224,23 +224,30 @@ const maxRoleWalk = 500
 
 // powerfulRights reports whether an account holds powerful rights itself or
 // through any role it is a member of, at any depth: a member can switch to
-// every role of that chain.
-func powerfulRights(ctx context.Context, t *target, db *sql.DB, list []driver.Account, acct driver.Account) (bool, error) {
+// every role of that chain. cache keeps the answer per account for one
+// request, so MariaDB reads each role's grants only once.
+func powerfulRights(ctx context.Context, t *target, db *sql.DB, list []driver.Account, acct driver.Account, cache map[string]bool) (bool, error) {
 	e := t.drv.Engine()
 	seen := map[string]bool{}
 	queue := []driver.Account{acct}
 	for walked := 0; len(queue) > 0 && walked < maxRoleWalk; walked++ {
 		a := queue[0]
 		queue = queue[1:]
-		var grants []driver.Grant
-		if e == driver.MariaDB {
-			g, _, err := t.drv.AccountGrants(ctx, db, a.AccountName)
-			if err != nil {
-				return false, err
+		key := accountLabel(a.AccountName)
+		direct, known := cache[key]
+		if !known {
+			var grants []driver.Grant
+			if e == driver.MariaDB {
+				g, _, err := t.drv.AccountGrants(ctx, db, a.AccountName)
+				if err != nil {
+					return false, err
+				}
+				grants = g
 			}
-			grants = g
+			direct = accounts.PowerfulRole(e, a, grants)
+			cache[key] = direct
 		}
-		if accounts.PowerfulRole(e, a, grants) {
+		if direct {
 			return true, nil
 		}
 		for _, m := range a.MemberOf {
@@ -298,13 +305,14 @@ func (a *API) planAccount(ctx context.Context, r *http.Request, rc *Req, in *acc
 	if current == nil && ch.Create == nil {
 		return nil, errNotFound
 	}
-	roles, err := roleInfos(ctx, rc, t, db, list, ch.Actions)
+	cache := map[string]bool{}
+	roles, err := roleInfos(ctx, rc, t, db, list, ch.Actions, cache)
 	if err != nil {
 		return nil, err
 	}
 	input := accounts.Input{Engine: t.drv.Engine(), Database: t.database, Target: current, Roles: roles}
 	if current != nil && opensSignIn(ch.Actions) {
-		if input.TargetPowerful, err = powerfulRights(ctx, t, db, list, *current); err != nil {
+		if input.TargetPowerful, err = powerfulRights(ctx, t, db, list, *current, cache); err != nil {
 			return nil, dbError(rc, err)
 		}
 	}

@@ -126,7 +126,9 @@ whole server.
   rights received through a role are not repeated there.
 - On MariaDB, a role's privileges count once the user turns the role on with
   `SET ROLE` or has it as default role, which you can set on the page. A new
-  password keeps other sign-in methods of the account such as `unix_socket`;
+  password keeps other sign-in methods of the account such as `unix_socket`,
+  and an account that only signs in through `unix_socket` gets a password
+  login in addition;
   for accounts with `ed25519` or `parsec`, change it in the SQL editor. In
   database names of a grant, `_` and `%` are wildcards; write `\_` for an
   underscore.

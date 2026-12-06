@@ -92,7 +92,7 @@ func TestPowerfulRightsWalksRoleChains(t *testing.T) {
 		{AccountName: driver.AccountName{Name: "loop2"}, MemberOf: []driver.Membership{{Role: "loop"}}},
 	}
 	for name, want := range map[string]bool{"outer": true, "inner": true, "loop": false} {
-		got, err := powerfulRights(context.Background(), tg, nil, list, *findAccount(list, driver.AccountName{Name: name}))
+		got, err := powerfulRights(context.Background(), tg, nil, list, *findAccount(list, driver.AccountName{Name: name}), map[string]bool{})
 		if err != nil || got != want {
 			t.Errorf("%s: got %v %v", name, got, err)
 		}

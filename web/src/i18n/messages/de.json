@@ -772,9 +772,9 @@
   "acc.priv.mariadb.all_privileges": "Jedes Recht auf diesem Objekt, außer Rechte weiterzugeben.",
   "acc.priv.mariadb.usage": "Kein Recht; gesetzt ist nur das Weitergaberecht.",
   "acc.priv.unknown": "Zu diesem Recht hat Tuplekit noch keine Erklärung.",
-  "acc.powerful.takeover": "Ein Weg, sich als {name} anzumelden, das schon weitreichende Rechte hat",
+  "acc.powerful.takeover": "Ein Weg, sich als {name} anzumelden; dieses Konto hat schon weitreichende Rechte",
   "acc.powerful.current": "Eine Änderung, die diese Verbindung aus ihrem eigenen Konto {name} aussperren kann",
-  "acc.connection_limit_invalid": "Eine ganze Zahl eintragen, oder das Feld für kein Limit leer lassen.",
+  "acc.connection_limit_invalid": "Eine ganze Zahl eintragen oder das Feld für kein Limit leer lassen.",
   "acc.nothing_changed": "Noch nichts geändert.",
   "error.unsupported_auth": "Dieses Konto meldet sich anders an als mit einem Passwort-Hash, den Tuplekit setzen kann. Das Passwort im SQL-Editor ändern."
 }
