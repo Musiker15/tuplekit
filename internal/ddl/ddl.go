@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/Musiker15/tuplekit/internal/driver"
-	"github.com/Musiker15/tuplekit/internal/sqlexec"
 	"github.com/Musiker15/tuplekit/internal/sqlgen"
 	"github.com/Musiker15/tuplekit/internal/transfer"
 )
@@ -95,14 +94,28 @@ type Action struct {
 	Kind string `json:"kind"`
 	// Name is the existing column (drop, alter), the constraint or index to
 	// drop, or the name of a new constraint or index (empty: generated).
-	Name       string          `json:"name,omitempty"`
-	Column     *ColumnSpec     `json:"column,omitempty"`
-	Columns    []string        `json:"columns,omitempty"`
-	Unique     bool            `json:"unique,omitempty"`
-	ForeignKey *ForeignKeySpec `json:"foreign_key,omitempty"`
-	Expression string          `json:"expression,omitempty"`
-	NewName    string          `json:"new_name,omitempty"`
-	Comment    string          `json:"comment,omitempty"`
+	Name       string           `json:"name,omitempty"`
+	Column     *ColumnSpec      `json:"column,omitempty"`
+	Columns    []string         `json:"columns,omitempty"`
+	Unique     bool             `json:"unique,omitempty"`
+	ForeignKey *ForeignKeySpec  `json:"foreign_key,omitempty"`
+	Conditions []CheckCondition `json:"conditions,omitempty"`
+	NewName    string           `json:"new_name,omitempty"`
+	Comment    string           `json:"comment,omitempty"`
+}
+
+// CheckCondition is one condition of a new CHECK constraint: a column, an
+// operator and a value. The conditions of a constraint are joined with AND.
+// The form sends these parts, never a piece of SQL.
+type CheckCondition struct {
+	Column string `json:"column"`
+	Op     string `json:"op"`
+	Value  string `json:"value,omitempty"`
+}
+
+// Operators of a check condition.
+var checkOps = map[string]string{
+	"eq": "=", "ne": "<>", "lt": "<", "le": "<=", "gt": ">", "ge": ">=", "not_null": "IS NOT NULL",
 }
 
 // CreateTable describes a new table.
@@ -134,28 +147,27 @@ const (
 	maxColumns    = 500
 	maxTypeLen    = 100
 	maxCommentLen = 2000
-	maxExprLen    = 2000
+	maxConditions = 20
 )
 
 // typePattern accepts type names such as "integer", "character varying(200)",
 // "numeric(10, 2)", "timestamp(3) with time zone", "int unsigned" or "text[]".
 var typePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*( [A-Za-z_][A-Za-z0-9_]*)*( ?\( ?\d{1,5}( ?, ?\d{1,5})? ?\))?( [A-Za-z_][A-Za-z0-9_]*)*(\[\])?$`)
 
-var numberPattern = regexp.MustCompile(`^-?\d{1,30}(\.\d{1,30})?$`)
-
 var collationPattern = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
 
 var onUpdatePattern = regexp.MustCompile(`(?i)^current_timestamp(\(\d?\))?$`)
 
-// Default expressions the designer accepts, in upper case.
-var defaultExpressions = map[string]bool{
-	"CURRENT_TIMESTAMP": true, "CURRENT_DATE": true, "CURRENT_TIME": true, "LOCALTIMESTAMP": true,
-	"LOCALTIME": true, "NOW()": true, "TRUE": true, "FALSE": true,
+// Default expressions the designer accepts, keyed by their upper-case
+// spelling. The statement gets the value of the list, not the request text.
+var defaultExpressions = map[string]string{
+	"CURRENT_TIMESTAMP": "CURRENT_TIMESTAMP", "CURRENT_DATE": "CURRENT_DATE", "CURRENT_TIME": "CURRENT_TIME",
+	"LOCALTIMESTAMP": "LOCALTIMESTAMP", "LOCALTIME": "LOCALTIME", "NOW()": "NOW()", "TRUE": "TRUE", "FALSE": "FALSE",
 }
 
-var engineExpressions = map[driver.Engine]map[string]bool{
-	driver.Postgres: {"GEN_RANDOM_UUID()": true},
-	driver.MariaDB:  {"UUID()": true, "CURRENT_TIMESTAMP()": true},
+var engineExpressions = map[driver.Engine]map[string]string{
+	driver.Postgres: {"GEN_RANDOM_UUID()": "GEN_RANDOM_UUID()"},
+	driver.MariaDB:  {"UUID()": "UUID()", "CURRENT_TIMESTAMP()": "CURRENT_TIMESTAMP()"},
 }
 
 var refActions = map[string]string{
@@ -197,13 +209,17 @@ func (b *builder) quoteAll(names []string, field string) (string, error) {
 	return strings.Join(parts, ", "), nil
 }
 
-// literal quotes a string for the engine. PostgreSQL gets an escape string (E'...') and
-// MariaDB a string with backslashes doubled, so neither
-// standard_conforming_strings nor NO_BACKSLASH_ESCAPES can end it early.
+// QuoteLiteral quotes text as a string literal for the engine, with
+// transfer.Literal. It is declared as a sanitizer for CodeQL in
+// .github/codeql/extensions.
+func QuoteLiteral(engine driver.Engine, s string) (string, error) {
+	return transfer.Literal(engine, s)
+}
+
 func (b *builder) literal(s, field string) (string, error) {
-	lit, err := transfer.Literal(b.engine, s)
+	lit, err := QuoteLiteral(b.engine, s)
 	if err != nil {
-		return "", bad("invalid_value", field, "%s: %v", field, err)
+		return "", bad("invalid_value", field, "%s %v", field, err)
 	}
 	return lit, nil
 }
@@ -239,14 +255,23 @@ func (b *builder) existing(names []string) ([]string, error) {
 	return out, nil
 }
 
-func checkType(t, current string) error {
-	if t == current && t != "" {
-		return nil // what the server reported is valid for it
+// ValidType reports whether t is a type name with an optional size, such as
+// varchar(100). It is declared as a validator for CodeQL in
+// .github/codeql/extensions.
+func ValidType(t string) bool {
+	return len(t) <= maxTypeLen && typePattern.MatchString(t)
+}
+
+// typeSQL returns the type for a statement: the server's own text when the
+// type did not change, otherwise a type that passed ValidType.
+func typeSQL(t, current string) (string, error) {
+	if t == current && current != "" {
+		return current, nil
 	}
-	if len(t) > maxTypeLen || !typePattern.MatchString(t) {
-		return bad("invalid_type", "type", "type %q is not allowed; use a type name with an optional size, such as varchar(100)", t)
+	if !ValidType(t) {
+		return "", bad("invalid_type", "type", "type %q is not allowed; use a type name with an optional size, such as varchar(100)", t)
 	}
-	return nil
+	return t, nil
 }
 
 func (b *builder) defaultSQL(def Default) (string, error) {
@@ -254,52 +279,51 @@ func (b *builder) defaultSQL(def Default) (string, error) {
 	case DefaultNull:
 		return "NULL", nil
 	case DefaultValue:
-		if numberPattern.MatchString(def.Value) {
-			return def.Value, nil
-		}
+		// Numbers too: '12.5' becomes a number where the column needs one.
 		return b.literal(def.Value, "default")
 	case DefaultExpression:
 		e := strings.ToUpper(strings.TrimSpace(def.Value))
-		if defaultExpressions[e] || engineExpressions[b.engine][e] {
-			return e, nil
+		if expr, ok := defaultExpressions[e]; ok {
+			return expr, nil
+		}
+		if expr, ok := engineExpressions[b.engine][e]; ok {
+			return expr, nil
 		}
 		return "", bad("invalid_default", "default", "default expression %q is not one of the supported ones", def.Value)
 	}
 	return "", bad("invalid_default", "default", "unknown default kind %q", def.Kind)
 }
 
-// checkExpression accepts a check expression that is a single, balanced
-// expression without comments or statement separators.
-func (b *builder) checkExpression(expr string) error {
-	syn := sqlexec.Postgres
-	if b.engine == driver.MariaDB {
-		syn = sqlexec.MariaDB
+// checkSQL builds the condition of a CHECK constraint from its parts.
+func (b *builder) checkSQL(conds []CheckCondition) (string, error) {
+	if len(conds) == 0 || len(conds) > maxConditions {
+		return "", bad("invalid_check", "conditions", "a check needs 1 to %d conditions", maxConditions)
 	}
-	if strings.TrimSpace(expr) == "" || len(expr) > maxExprLen || strings.ContainsRune(expr, 0) {
-		return bad("invalid_expression", "expression", "enter an expression of at most %d characters", maxExprLen)
-	}
-	if strings.Contains(expr, "--") || strings.Contains(expr, "/*") || strings.Contains(expr, "*/") ||
-		(b.engine == driver.MariaDB && strings.Contains(expr, "#")) {
-		return bad("invalid_expression", "expression", "comments are not allowed in a check expression")
-	}
-	depth := 0
-	for _, t := range sqlexec.Tokens(expr, syn) {
-		switch t.Text {
-		case "(":
-			depth++
-		case ")":
-			depth--
-		case ";":
-			return bad("invalid_expression", "expression", "a check expression cannot contain a semicolon")
+	parts := make([]string, len(conds))
+	for i, c := range conds {
+		col, err := b.column(c.Column)
+		if err != nil {
+			return "", err
 		}
-		if depth < 0 {
-			return bad("invalid_expression", "expression", "parentheses do not match")
+		q, err := b.quote(col.Name, "column")
+		if err != nil {
+			return "", err
 		}
+		op, ok := checkOps[c.Op]
+		if !ok {
+			return "", bad("invalid_check", "op", "unknown operator %q", c.Op)
+		}
+		if c.Op == "not_null" {
+			parts[i] = q + " " + op
+			continue
+		}
+		lit, err := b.literal(c.Value, "value")
+		if err != nil {
+			return "", err
+		}
+		parts[i] = q + " " + op + " " + lit
 	}
-	if depth != 0 {
-		return bad("invalid_expression", "expression", "parentheses do not match")
-	}
-	return nil
+	return strings.Join(parts, " AND "), nil
 }
 
 // generatedName builds a constraint or index name from the table and
@@ -371,13 +395,14 @@ func (b *builder) columnDefinition(c ColumnSpec) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := checkType(c.Type, ""); err != nil {
+	typ, err := typeSQL(c.Type, "")
+	if err != nil {
 		return "", err
 	}
 	if len(c.Comment) > maxCommentLen {
 		return "", bad("invalid_comment", "comment", "a comment has at most %d characters", maxCommentLen)
 	}
-	def := []string{q, c.Type}
+	def := []string{q, typ}
 	if c.Identity && b.engine == driver.Postgres {
 		def = append(def, "GENERATED BY DEFAULT AS IDENTITY")
 	}
@@ -558,14 +583,15 @@ func (b *builder) action(a Action, res *Result) (destructive bool, err error) {
 		b.add("ALTER TABLE " + b.table + " ADD CONSTRAINT " + name + " UNIQUE (" + list + ")")
 		return false, nil
 	case AddCheck:
-		if err := b.checkExpression(a.Expression); err != nil {
+		cond, err := b.checkSQL(a.Conditions)
+		if err != nil {
 			return false, err
 		}
 		name, err := b.quote(b.objectName(a.Name, nil, "check"), "name")
 		if err != nil {
 			return false, err
 		}
-		b.add("ALTER TABLE " + b.table + " ADD CONSTRAINT " + name + " CHECK (" + a.Expression + ")")
+		b.add("ALTER TABLE " + b.table + " ADD CONSTRAINT " + name + " CHECK (" + cond + ")")
 		return false, nil
 	case DropConstraint:
 		return false, b.dropConstraint(a.Name)
@@ -691,9 +717,11 @@ func (b *builder) alterColumn(a Action) error {
 	if cur.Identity && defaultChanged {
 		return bad("invalid_default", "default", "an identity column has no default")
 	}
-	if err := checkType(spec.Type, cur.Type); err != nil {
+	typ, err := typeSQL(spec.Type, cur.Type)
+	if err != nil {
 		return err
 	}
+	spec.Type = typ
 	if b.engine == driver.MariaDB {
 		if typeChanged || nullChanged || defaultChanged || commentChanged {
 			return b.modifyMariaDB(name, cur, spec)
@@ -706,7 +734,7 @@ func (b *builder) alterColumn(a Action) error {
 	}
 	alter := "ALTER TABLE " + b.table + " ALTER COLUMN " + q
 	if typeChanged {
-		b.add(alter + " TYPE " + spec.Type + " USING " + q + "::" + spec.Type)
+		b.add(alter + " TYPE " + typ + " USING " + q + "::" + typ)
 	}
 	if nullChanged {
 		if spec.Nullable {

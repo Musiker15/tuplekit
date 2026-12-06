@@ -103,7 +103,8 @@ func TestTableDesignerAgainstRealServers(t *testing.T) {
 				"name": "full_name", "type": "varchar(200)", "nullable": true, "default": map[string]any{"kind": "keep"}, "comment": "Name"}}), ""))
 			must(change(admin, "Kun'de", map[string]any{"actions": []any{
 				map[string]any{"kind": "add_unique", "columns": []string{"full_name"}},
-				map[string]any{"kind": "add_check", "name": "name_not_empty", "expression": "full_name <> ''"},
+				map[string]any{"kind": "add_check", "name": "name_not_empty", "conditions": []any{
+					map[string]any{"column": "full_name", "op": "ne", "value": ""}}},
 				map[string]any{"kind": "create_index", "name": "seen_idx", "columns": []string{"seen"}},
 				map[string]any{"kind": "set_comment", "comment": "Customers"},
 			}}, ""))

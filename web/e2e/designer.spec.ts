@@ -68,12 +68,12 @@ test("table designer creates, changes and drops a table with an SQL preview", as
   await expect(page.getByText(`${table}_title_idx`, { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Add CHECK constraint" }).click();
-  await page
-    .getByRole("dialog", { name: "Add CHECK constraint" })
-    .getByLabel("Condition")
-    .fill("price >= 0");
+  const check = page.getByRole("dialog", { name: "Add CHECK constraint" });
+  await check.getByLabel("Column", { exact: true }).selectOption("price");
+  await check.getByLabel("Operator").selectOption("ge");
+  await check.getByLabel("Value").fill("0");
   if (browserName === "chromium") await expectAccessible(page, "designer dialog");
-  await runDialog(page, "Add CHECK constraint", "CHECK (price >= 0)");
+  await runDialog(page, "Add CHECK constraint", `CHECK ("price" >= E'0')`);
 
   // A type with SQL in it is refused with a readable message.
   await page.getByRole("button", { name: "Add column" }).click();
