@@ -1482,10 +1482,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [sessions, locks, database]
+                required: [sessions, locks, limited, database]
                 properties:
                   sessions: { type: array, items: { $ref: "#/components/schemas/DBSession" } }
                   locks: { type: array, items: { $ref: "#/components/schemas/Lock" } }
+                  limited: { type: boolean, description: "The account may not read locks and transactions (MariaDB without PROCESS)" }
                   database: { type: string }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/server/sessions/stop:
@@ -1510,7 +1511,7 @@ paths:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get:
       operationId: getServerSizes
-      summary: Sizes of the databases the user can see and, for one database, of its largest tables
+      summary: Sizes of the databases the user can see or, with the database parameter, of the largest tables of one database
       parameters:
         - { name: database, in: query, schema: { type: string } }
       responses:
@@ -1520,10 +1521,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [databases]
                 properties:
-                  databases: { type: array, items: { $ref: "#/components/schemas/DatabaseSize" } }
-                  tables: { type: array, items: { $ref: "#/components/schemas/TableSize" } }
+                  databases: { type: array, items: { $ref: "#/components/schemas/DatabaseSize" }, description: "Without the database parameter" }
+                  tables: { type: array, items: { $ref: "#/components/schemas/TableSize" }, description: "With the database parameter" }
                   database: { type: string }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/export:

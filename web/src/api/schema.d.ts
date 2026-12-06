@@ -956,7 +956,7 @@ export interface paths {
       };
       cookie?: never;
     };
-    /** Sizes of the databases the user can see and, for one database, of its largest tables */
+    /** Sizes of the databases the user can see or, with the database parameter, of the largest tables of one database */
     get: operations["getServerSizes"];
     put?: never;
     post?: never;
@@ -3199,6 +3199,8 @@ export interface operations {
           "application/json": {
             sessions: components["schemas"]["DBSession"][];
             locks: components["schemas"]["Lock"][];
+            /** @description The account may not read locks and transactions (MariaDB without PROCESS) */
+            limited: boolean;
             database: string;
           };
         };
@@ -3255,7 +3257,9 @@ export interface operations {
         };
         content: {
           "application/json": {
-            databases: components["schemas"]["DatabaseSize"][];
+            /** @description Without the database parameter */
+            databases?: components["schemas"]["DatabaseSize"][];
+            /** @description With the database parameter */
             tables?: components["schemas"]["TableSize"][];
             database?: string;
           };

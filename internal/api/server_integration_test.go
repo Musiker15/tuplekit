@@ -115,6 +115,25 @@ func TestServerOverviewAgainstRealServers(t *testing.T) {
 				t.Fatalf("no waiting lock for %s: %+v", waiterID, ov.Locks)
 			}
 
+			// MariaDB without PROCESS: the session list works, without locks.
+			if !pg {
+				var plain connectionView
+				e.do("POST", "/connections", map[string]any{"name": "plain", "engine": s.engine, "host": s.host, "port": s.port,
+					"database": "sample", "tls_mode": "disable", "username": "app", "password": "app-pw", "environment": data.EnvTest}, admin).json(&plain)
+				var lim struct {
+					Sessions []driver.DBSession `json:"sessions"`
+					Limited  bool               `json:"limited"`
+				}
+				r := e.do("GET", "/connections/"+plain.ID+"/server/sessions", nil, admin)
+				if r.Code != http.StatusOK {
+					t.Fatalf("sessions without PROCESS: %d %s", r.Code, r.Body.String())
+				}
+				r.json(&lim)
+				if !lim.Limited || len(lim.Sessions) == 0 {
+					t.Fatalf("sessions without PROCESS: %+v", lim)
+				}
+			}
+
 			// Only a role on the whole connection sees sessions.
 			devDB := e.session(e.scopedUser("dora", authz.Developer, conn.ID, "sample", ""), true, true)
 			if r := e.do("GET", base+"/sessions", nil, devDB); r.Code != http.StatusForbidden {
@@ -162,31 +181,34 @@ func TestServerOverviewAgainstRealServers(t *testing.T) {
 				Databases []driver.DatabaseSize `json:"databases"`
 				Tables    []driver.TableSize    `json:"tables"`
 			}
-			var sz sizes
-			if r := e.do("GET", base+"/sizes?database=sample", nil, admin); r.Code != http.StatusOK {
-				t.Fatalf("sizes: %d %s", r.Code, r.Body.String())
-			} else {
-				r.json(&sz)
+			var sz, tb sizes
+			getSizes := func(s sess, q string, out *sizes) {
+				t.Helper()
+				r := e.do("GET", base+"/sizes"+q, nil, s)
+				if r.Code != http.StatusOK {
+					t.Fatalf("sizes%s: %d %s", q, r.Code, r.Body.String())
+				}
+				*out = sizes{}
+				r.json(out)
 			}
+			getSizes(admin, "", &sz)
+			getSizes(admin, "?database=sample", &tb)
 			var sample bool
 			for _, d := range sz.Databases {
 				sample = sample || (d.Name == "sample" && d.Bytes > 0)
 			}
 			var items bool
-			for _, x := range sz.Tables {
+			for _, x := range tb.Tables {
 				items = items || (x.Name == "items" && x.TotalBytes > 0)
 			}
-			if !sample || !items || len(sz.Databases) < 2 {
-				t.Fatalf("sizes: %+v", sz)
+			if !sample || !items || len(sz.Databases) < 2 || tb.Databases != nil {
+				t.Fatalf("sizes: %+v %+v", sz, tb)
 			}
 			viewer := e.session(e.scopedUser("vic", authz.Viewer, conn.ID, "sample", ""), true, false)
-			if r := e.do("GET", base+"/sizes?database=sample", nil, viewer); r.Code != http.StatusOK {
-				t.Fatalf("viewer sizes: %d %s", r.Code, r.Body.String())
-			} else {
-				r.json(&sz)
-			}
-			if len(sz.Databases) != 1 || sz.Databases[0].Name != "sample" || len(sz.Tables) == 0 {
-				t.Fatalf("viewer sees: %+v", sz)
+			getSizes(viewer, "", &sz)
+			getSizes(viewer, "?database=sample", &tb)
+			if len(sz.Databases) != 1 || sz.Databases[0].Name != "sample" || len(tb.Tables) == 0 {
+				t.Fatalf("viewer sees: %+v %+v", sz, tb)
 			}
 			other := "postgres"
 			if !pg {

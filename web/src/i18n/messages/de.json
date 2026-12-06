@@ -806,7 +806,6 @@
   "srv.end_session": "Sitzung beenden",
   "srv.stop_query_title": "Statement von Sitzung {id} abbrechen",
   "srv.end_session_title": "Sitzung {id} beenden",
-  "srv.stop_query_text": "Das Statement, das Sitzung {id} von {user} gerade ausführt, wird abgebrochen und seine Transaktion zurückgerollt. Die Sitzung bleibt offen.",
   "srv.end_session_text": "Sitzung {id} von {user} wird geschlossen. Ihre offene Transaktion wird zurückgerollt, und das Programm dahinter verliert seine Verbindung.",
   "srv.stopped": "Erledigt.",
   "srv.blocking": "Wer wen blockiert",
@@ -841,5 +840,8 @@
   "srv.kind.table": "Tabelle",
   "srv.kind.partitioned_table": "partitionierte Tabelle",
   "srv.kind.materialized_view": "Materialized View",
-  "error.unknown_session": "Diese Sitzung gibt es nicht mehr."
+  "error.unknown_session": "Diese Sitzung gibt es nicht mehr.",
+  "srv.stop_query_text_postgres": "Das Statement, das Sitzung {id} von {user} gerade ausführt, wird abgebrochen. Die Transaktion gilt dann als gescheitert und bleibt offen, bis das Programm dahinter sie zurückrollt; die Sitzung bleibt bestehen.",
+  "srv.stop_query_text_mariadb": "Das Statement, das Sitzung {id} von {user} gerade ausführt, wird abgebrochen. Zurückgenommen wird nur dieses Statement: eine offene Transaktion bleibt offen und behält ihre Sperren. Um sie zu lösen, die Sitzung beenden.",
+  "srv.limited": "Das Konto der Verbindung darf Sperren und Transaktionen nicht lesen (MariaDB braucht dafür das Recht PROCESS), deshalb fehlen hier blockierende Sitzungen und Sperren."
 }

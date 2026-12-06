@@ -111,17 +111,20 @@ happens on the database server.
 - "Who blocks whom" names the sessions that wait for a lock another session
   holds, and the locks table lists the locks (on MariaDB the InnoDB locks
   that take part in a wait).
-- "Stop statement" cancels the running statement of a session and rolls back
-  its transaction; "End session" closes the session. Both ask for
-  confirmation, on a production connection also with your passkey or a TOTP
-  code.
+- "Stop statement" cancels the running statement of a session. On
+  PostgreSQL its transaction then counts as failed and stays open until the
+  program rolls it back; on MariaDB only the statement is undone, and an open
+  transaction keeps its locks. "End session" closes the session and rolls
+  back its transaction. Both ask for confirmation, on a production
+  connection also with your passkey or a TOTP code.
 - Sessions and locks need the Owner, Admin or Developer role on the whole
   connection, because they show the statements of every user. Sizes of
   databases and of their largest tables are shown for every database you can
   see.
 - The database account of the connection limits what the server reports:
   PostgreSQL shows other roles' statements only with `pg_read_all_stats`,
-  MariaDB lists other accounts' sessions only with `PROCESS`.
+  MariaDB lists other accounts' sessions only with `PROCESS` and without it
+  leaves out transactions, locks and who blocks whom; the page says so.
 
 ## Database users
 

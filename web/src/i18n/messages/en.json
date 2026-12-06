@@ -806,7 +806,6 @@
   "srv.end_session": "End session",
   "srv.stop_query_title": "Stop the statement of session {id}",
   "srv.end_session_title": "End session {id}",
-  "srv.stop_query_text": "The statement that session {id} of {user} runs right now is stopped; its transaction is rolled back. The session stays open.",
   "srv.end_session_text": "Session {id} of {user} is closed. Its open transaction is rolled back, and the program behind it loses its connection.",
   "srv.stopped": "Done.",
   "srv.blocking": "Who blocks whom",
@@ -841,5 +840,8 @@
   "srv.kind.table": "table",
   "srv.kind.partitioned_table": "partitioned table",
   "srv.kind.materialized_view": "materialized view",
-  "error.unknown_session": "This session does not exist anymore."
+  "error.unknown_session": "This session does not exist anymore.",
+  "srv.stop_query_text_postgres": "The statement that session {id} of {user} runs right now is stopped. Its transaction then counts as failed and stays open until the program behind it rolls it back; the session stays open.",
+  "srv.stop_query_text_mariadb": "The statement that session {id} of {user} runs right now is stopped. Only this statement is undone: an open transaction stays open and keeps its locks. To release them, end the session.",
+  "srv.limited": "The connection's account may not read locks and transactions (MariaDB needs the PROCESS privilege for that), so blocking sessions and locks are missing here."
 }

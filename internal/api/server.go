@@ -29,11 +29,17 @@ func (a *API) getServerSessions(w http.ResponseWriter, r *http.Request, rc *Req)
 	if err != nil {
 		return dbError(rc, err)
 	}
+	// Without the right to read lock tables, the list is shorter; the
+	// interface says why.
 	locks, err := t.drv.Locks(ctx, db)
+	limited := errors.Is(err, driver.ErrNoLockInfo)
+	if limited {
+		locks, err = []driver.Lock{}, nil
+	}
 	if err != nil {
 		return dbError(rc, err)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions, "locks": locks, "database": t.database})
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions, "locks": locks, "limited": limited, "database": t.database})
 	return nil
 }
 
@@ -95,47 +101,49 @@ func (a *API) getServerSizes(w http.ResponseWriter, r *http.Request, rc *Req) er
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), introspectionTimeout)
 	defer cancel()
-	db, d, err := a.openDB(ctx, rc, c, "")
-	if err != nil {
-		return dbError(rc, err)
-	}
-	all, err := d.DatabaseSizes(ctx, db)
-	if err != nil {
-		return dbError(rc, err)
-	}
-	databases := []driver.DatabaseSize{}
-	for _, s := range all {
-		if rc.Principal.CanSeeDatabase(c.ID, s.Name) {
-			databases = append(databases, s)
-		}
-	}
-	resp := map[string]any{"databases": databases}
-	if database != "" {
-		rc.Target += " database:" + database
-		if !rc.Principal.CanSeeDatabase(c.ID, database) {
-			return errNotFound
-		}
-		tdb, _, err := a.openDB(ctx, rc, c, database)
+	// Without a database the answer lists the databases; with one, the
+	// largest tables of that database. Each is costly on a big server, so
+	// one request computes only one of them.
+	if database == "" {
+		db, d, err := a.openDB(ctx, rc, c, "")
 		if err != nil {
 			return dbError(rc, err)
 		}
-		all, err := d.TableSizes(ctx, tdb, database, "")
+		all, err := d.DatabaseSizes(ctx, db)
 		if err != nil {
 			return dbError(rc, err)
 		}
-		tables := []driver.TableSize{}
-		for _, ts := range all {
-			schema := ts.Schema
-			if !d.HasSchemas() {
-				schema = "" // MariaDB: the database is the schema
-			}
-			if rc.Principal.CanSeeSchema(c.ID, database, schema) {
-				tables = append(tables, ts)
+		databases := []driver.DatabaseSize{}
+		for _, s := range all {
+			if rc.Principal.CanSeeDatabase(c.ID, s.Name) {
+				databases = append(databases, s)
 			}
 		}
-		resp["tables"] = tables
-		resp["database"] = database
+		writeJSON(w, http.StatusOK, map[string]any{"databases": databases})
+		return nil
 	}
-	writeJSON(w, http.StatusOK, resp)
+	rc.Target += " database:" + database
+	if !rc.Principal.CanSeeDatabase(c.ID, database) {
+		return errNotFound
+	}
+	db, d, err := a.openDB(ctx, rc, c, database)
+	if err != nil {
+		return dbError(rc, err)
+	}
+	all, err := d.TableSizes(ctx, db, database, "")
+	if err != nil {
+		return dbError(rc, err)
+	}
+	tables := []driver.TableSize{}
+	for _, ts := range all {
+		schema := ts.Schema
+		if !d.HasSchemas() {
+			schema = "" // MariaDB: the database is the schema
+		}
+		if rc.Principal.CanSeeSchema(c.ID, database, schema) {
+			tables = append(tables, ts)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tables": tables, "database": database})
 	return nil
 }

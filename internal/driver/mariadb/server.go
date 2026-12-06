@@ -13,18 +13,24 @@ import (
 	"github.com/Musiker15/tuplekit/internal/driver"
 )
 
+// noProcess reports the error InnoDB's information_schema tables raise
+// without the PROCESS privilege.
+func noProcess(err error) bool {
+	var me *mysqldrv.MySQLError
+	return errors.As(err, &me) && me.Number == 1227 // ER_SPECIFIC_ACCESS_DENIED_ERROR
+}
+
 // Sessions implements driver.ServerReader. Without the PROCESS privilege
-// the server lists only the sessions of the connection's own account.
+// the server lists only the sessions of the connection's own account, and
+// transaction ages and blocking sessions are left out.
 func (Driver) Sessions(ctx context.Context, db *sql.DB) ([]driver.DBSession, error) {
 	rows, err := db.QueryContext(ctx, `
 SELECT p.ID, p.USER, COALESCE(p.DB, ''), p.HOST, p.COMMAND, COALESCE(p.STATE, ''),
        CASE WHEN p.COMMAND = 'Query' THEN p.TIME_MS / 1000 ELSE -1 END,
-       COALESCE(TIMESTAMPDIFF(MICROSECOND, t.trx_started, NOW(6)) / 1000000, -1),
        LEFT(COALESCE(p.INFO, ''), ?),
        p.COMMAND IN ('Daemon', 'Slave_IO', 'Slave_SQL', 'Slave_worker') OR p.USER IN ('system user', 'event_scheduler'),
        p.ID = CONNECTION_ID()
 FROM information_schema.PROCESSLIST p
-LEFT JOIN information_schema.INNODB_TRX t ON t.trx_mysql_thread_id = p.ID
 ORDER BY p.COMMAND = 'Sleep', p.TIME DESC
 LIMIT ?`, driver.MaxQueryText, driver.MaxSessions)
 	if err != nil {
@@ -32,20 +38,42 @@ LIMIT ?`, driver.MaxQueryText, driver.MaxSessions)
 	}
 	defer rows.Close()
 	out := []driver.DBSession{}
-	at := map[string]int{}
+	at := map[int64]int{}
 	for rows.Next() {
-		var s driver.DBSession
+		s := driver.DBSession{TransactionSeconds: -1, BlockedBy: []string{}}
 		var id int64
 		if err := rows.Scan(&id, &s.User, &s.Database, &s.Client, &s.State, &s.Wait,
-			&s.QuerySeconds, &s.TransactionSeconds, &s.Query, &s.Background, &s.Own); err != nil {
+			&s.QuerySeconds, &s.Query, &s.Background, &s.Own); err != nil {
 			return nil, err
 		}
 		s.ID = strconv.FormatInt(id, 10)
-		s.BlockedBy = []string{}
-		at[s.ID] = len(out)
+		at[id] = len(out)
 		out = append(out, s)
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	trx, err := db.QueryContext(ctx, `
+SELECT trx_mysql_thread_id, TIMESTAMPDIFF(MICROSECOND, trx_started, NOW(6)) / 1000000
+FROM information_schema.INNODB_TRX`)
+	if noProcess(err) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer trx.Close()
+	for trx.Next() {
+		var id int64
+		var age float64
+		if err := trx.Scan(&id, &age); err != nil {
+			return nil, err
+		}
+		if i, ok := at[id]; ok {
+			out[i].TransactionSeconds = age
+		}
+	}
+	if err := trx.Err(); err != nil {
 		return nil, err
 	}
 	waits, err := db.QueryContext(ctx, `
@@ -53,6 +81,9 @@ SELECT DISTINCT r.trx_mysql_thread_id, b.trx_mysql_thread_id
 FROM information_schema.INNODB_LOCK_WAITS w
 JOIN information_schema.INNODB_TRX r ON r.trx_id = w.requesting_trx_id
 JOIN information_schema.INNODB_TRX b ON b.trx_id = w.blocking_trx_id`)
+	if noProcess(err) {
+		return out, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +93,7 @@ JOIN information_schema.INNODB_TRX b ON b.trx_id = w.blocking_trx_id`)
 		if err := waits.Scan(&waiting, &blocking); err != nil {
 			return nil, err
 		}
-		if i, ok := at[strconv.FormatInt(waiting, 10)]; ok {
+		if i, ok := at[waiting]; ok {
 			out[i].BlockedBy = append(out[i].BlockedBy, strconv.FormatInt(blocking, 10))
 		}
 	}
@@ -79,6 +110,9 @@ FROM information_schema.INNODB_LOCKS l
 JOIN information_schema.INNODB_TRX t ON t.trx_id = l.lock_trx_id
 ORDER BY 5, 1
 LIMIT ?`, driver.MaxLocks)
+	if noProcess(err) {
+		return nil, driver.ErrNoLockInfo
+	}
 	if err != nil {
 		return nil, err
 	}

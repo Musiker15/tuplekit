@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Server overview: sessions and locks of the whole server (for roles on the
 // whole connection) and the sizes of databases and tables.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { useLocation, useNavigate } from "react-router";
 import { ApiError, api, call, type Schemas } from "../api/client";
@@ -78,11 +78,13 @@ type Stop = { session: DBSession; terminate: boolean };
 
 function StopDialog({
   connection,
+  engine,
   stop,
   onClose,
   onDone,
 }: {
   connection: string;
+  engine: Engine;
   stop: Stop;
   onClose: () => void;
   onDone: () => void;
@@ -122,7 +124,7 @@ function StopDialog({
       title={t(terminate ? "srv.end_session_title" : "srv.stop_query_title", values)}
     >
       <div className="flex flex-col gap-4">
-        <p>{t(terminate ? "srv.end_session_text" : "srv.stop_query_text", values)}</p>
+        <p>{t(terminate ? "srv.end_session_text" : `srv.stop_query_text_${engine}`, values)}</p>
         {session.query && (
           <pre className="max-h-40 overflow-auto rounded-md border border-line bg-surface p-3 font-mono text-sm whitespace-pre-wrap">
             {session.query}
@@ -156,16 +158,26 @@ function Sessions({ connection, engine }: { connection: string; engine: Engine }
     [connection],
   );
   const { data, error, reload } = useLoad(fetchSessions);
+  // Auto refresh waits five seconds after each answer, so requests never
+  // pile up, and skips while the page is hidden.
+  const answeredAt = data?.at.getTime() ?? (error === null ? 0 : -1);
   useEffect(() => {
-    if (!auto) return;
-    const timer = setInterval(reload, 5000);
-    return () => clearInterval(timer);
-  }, [auto, reload]);
+    if (!auto || answeredAt === 0) return;
+    const timer = setTimeout(() => {
+      if (!document.hidden) reload();
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [auto, reload, answeredAt]);
+  const statusRef = useRef<HTMLDivElement>(null);
+  const openStop = (s: Stop) => {
+    setDone(false);
+    setStop(s);
+  };
 
   const sessions = (data?.sessions ?? []).filter(
     (s) =>
       showIdle ||
-      (!s.background && s.state !== "idle" && s.state !== "Sleep") ||
+      (!s.background && s.state !== "" && s.state !== "idle" && s.state !== "Sleep") ||
       s.blocked_by.length > 0,
   );
   const blocking = (data?.sessions ?? []).flatMap((s) =>
@@ -196,7 +208,10 @@ function Sessions({ connection, engine }: { connection: string; engine: Engine }
             </span>
           )}
         </div>
-        <Status>{done ? t("srv.stopped") : null}</Status>
+        <div ref={statusRef} tabIndex={-1} className="outline-none">
+          <Status>{done ? t("srv.stopped") : null}</Status>
+        </div>
+        {data?.limited && <p className="mb-4 text-muted">{t("srv.limited")}</p>}
         {error !== null && (
           <Alert>
             {errorText(t, error)}
@@ -283,14 +298,14 @@ function Sessions({ connection, engine }: { connection: string; engine: Engine }
                       {!s.own && !s.background && (
                         <div className="flex flex-col gap-1">
                           {s.query_seconds >= 0 && (
-                            <Button onPress={() => setStop({ session: s, terminate: false })}>
+                            <Button onPress={() => openStop({ session: s, terminate: false })}>
                               {t("srv.stop_query")}
                               <span className="sr-only"> {s.id}</span>
                             </Button>
                           )}
                           <Button
                             variant="danger"
-                            onPress={() => setStop({ session: s, terminate: true })}
+                            onPress={() => openStop({ session: s, terminate: true })}
                           >
                             {t("srv.end_session")}
                             <span className="sr-only"> {s.id}</span>
@@ -365,12 +380,15 @@ function Sessions({ connection, engine }: { connection: string; engine: Engine }
       {stop && (
         <StopDialog
           connection={connection}
+          engine={engine}
           stop={stop}
           onClose={() => setStop(null)}
           onDone={() => {
             setStop(null);
             setDone(true);
             reload();
+            // The row may be gone; keep the keyboard focus near the result.
+            statusRef.current?.focus();
           }}
         />
       )}
@@ -392,16 +410,23 @@ function Sizes({
   const t = useT();
   const bytes = useBytes();
   const intl = useIntl();
-  const fetchSizes = useCallback(
+  const fetchDatabases = useCallback(
+    () => call(api.GET("/connections/{id}/server/sizes", { params: { path: { id: connection } } })),
+    [connection],
+  );
+  const { data, error } = useLoad(fetchDatabases);
+  const fetchTables = useCallback(
     () =>
-      call(
-        api.GET("/connections/{id}/server/sizes", {
-          params: { path: { id: connection }, query: { database: database || undefined } },
-        }),
-      ),
+      database
+        ? call(
+            api.GET("/connections/{id}/server/sizes", {
+              params: { path: { id: connection }, query: { database } },
+            }),
+          )
+        : Promise.resolve(null),
     [connection, database],
   );
-  const { data, error } = useLoad(fetchSizes);
+  const { data: tableData, error: tableError } = useLoad(fetchTables);
   return (
     <Section title={t("srv.sizes")} description={t(`srv.sizes_intro_${engine}`)}>
       {error !== null && <Alert>{errorText(t, error)}</Alert>}
@@ -422,7 +447,7 @@ function Sizes({
               </tr>
             </thead>
             <tbody>
-              {data.databases.map((d) => (
+              {(data.databases ?? []).map((d) => (
                 <tr key={d.name} className="border-b border-line">
                   <th scope="row" className={`${td} font-normal`}>
                     {d.name}
@@ -446,10 +471,17 @@ function Sizes({
           </table>
         </div>
       )}
-      {data?.tables && (
+      {tableError !== null && (
         <div className="mt-6">
-          <h3 className="mb-2 font-semibold">{t("srv.tables_of", { database })}</h3>
-          {data.tables.length === 0 ? (
+          <Alert>{errorText(t, tableError)}</Alert>
+        </div>
+      )}
+      {tableData?.tables && (
+        <div className="mt-6">
+          <h3 className="mb-2 font-semibold">
+            {t("srv.tables_of", { database: tableData.database ?? database })}
+          </h3>
+          {tableData.tables.length === 0 ? (
             <p className="text-muted">{t("srv.no_tables")}</p>
           ) : (
             <div className="overflow-x-auto">
@@ -487,7 +519,7 @@ function Sizes({
                   </tr>
                 </thead>
                 <tbody>
-                  {data.tables.map((x) => (
+                  {tableData.tables.map((x) => (
                     <tr key={`${x.schema}.${x.name}`} className="border-b border-line">
                       {engine === "postgres" && <td className={td}>{x.schema}</td>}
                       <th scope="row" className={`${td} font-normal`}>
@@ -545,12 +577,18 @@ export function ServerPage() {
       {error !== null && <Alert>{errorText(t, error)}</Alert>}
       {conn &&
         (canManageAccounts(session, connId) ? (
-          <Sessions connection={connId} engine={engine} />
+          <Sessions key={connId} connection={connId} engine={engine} />
         ) : (
           <p className="mb-6 text-muted">{t("srv.sessions_hidden")}</p>
         ))}
       {conn && (
-        <Sizes connection={connId} engine={engine} database={database} onDatabase={setDatabase} />
+        <Sizes
+          key={connId}
+          connection={connId}
+          engine={engine}
+          database={database}
+          onDatabase={setDatabase}
+        />
       )}
     </>
   );

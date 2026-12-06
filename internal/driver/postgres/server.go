@@ -5,13 +5,15 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"math"
 	"strings"
 
 	"github.com/Musiker15/tuplekit/internal/driver"
 )
 
 // Sessions implements driver.ServerReader. Without pg_read_all_stats the
-// server hides the statements of other roles; their query is then empty.
+// server hides what other roles do: their state is empty and their query
+// reads "<insufficient privilege>".
 func (Driver) Sessions(ctx context.Context, db *sql.DB) ([]driver.DBSession, error) {
 	rows, err := db.QueryContext(ctx, `
 SELECT a.pid::text, COALESCE(a.usename, ''), COALESCE(a.datname, ''), COALESCE(host(a.client_addr), ''),
@@ -20,7 +22,7 @@ SELECT a.pid::text, COALESCE(a.usename, ''), COALESCE(a.datname, ''), COALESCE(h
        CASE WHEN a.state = 'active' THEN EXTRACT(EPOCH FROM clock_timestamp() - a.query_start)::float8 ELSE -1 END,
        COALESCE(EXTRACT(EPOCH FROM clock_timestamp() - a.xact_start)::float8, -1),
        left(COALESCE(a.query, ''), $1),
-       COALESCE(array_to_string(pg_blocking_pids(a.pid), ','), ''),
+       CASE WHEN a.wait_event_type = 'Lock' THEN array_to_string(pg_blocking_pids(a.pid), ',') ELSE '' END,
        a.backend_type <> 'client backend', a.pid = pg_backend_pid()
 FROM pg_stat_activity a
 ORDER BY a.backend_type <> 'client backend', a.state = 'idle', a.query_start NULLS LAST
@@ -78,6 +80,9 @@ LIMIT $1`, driver.MaxLocks)
 
 // StopSession implements driver.ServerReader.
 func (Driver) StopSession(ctx context.Context, db *sql.DB, id int64, terminate bool) error {
+	if id > math.MaxInt32 {
+		return driver.ErrUnknownSession // process ids are int4
+	}
 	q := `SELECT pg_cancel_backend($1)`
 	if terminate {
 		q = `SELECT pg_terminate_backend($1)`
@@ -125,7 +130,7 @@ SELECT n.nspname, c.relname,
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind IN ('r', 'p', 'm')
-  AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname !~ '^pg_toast'
+  AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname !~ '^pg_(toast|temp_)'
   AND ($1 = '' OR n.nspname = $1)
 ORDER BY 4 DESC, 1, 2
 LIMIT $2`, schema, driver.MaxTables)

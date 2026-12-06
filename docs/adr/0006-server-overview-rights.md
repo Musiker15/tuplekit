@@ -29,5 +29,7 @@ stopping a statement or ending a session interrupts someone else's work.
 What the overview shows still depends on the database account of the
 connection: PostgreSQL hides other roles' statements without
 `pg_read_all_stats`, MariaDB lists only the account's own sessions without
-`PROCESS`, and PostgreSQL shows sizes only for databases the account may
-connect to.
+`PROCESS` and then cannot read transactions and locks either, and PostgreSQL
+shows sizes only for databases the account may connect to. The list of
+database sizes and the tables of one database are separate requests, because
+each is costly on a large server.

@@ -77,6 +77,10 @@ const (
 	MaxTables    = 1000
 )
 
+// ErrNoLockInfo means the account may not read the server's lock tables
+// (MariaDB without the PROCESS privilege).
+var ErrNoLockInfo = errors.New("the account may not read lock information")
+
 // ErrUnknownSession means the session to stop does not exist (anymore).
 var ErrUnknownSession = errors.New("unknown session")
 
@@ -85,7 +89,8 @@ type ServerReader interface {
 	// Sessions lists the server's sessions with what blocks them.
 	Sessions(ctx context.Context, db *sql.DB) ([]DBSession, error)
 	// Locks lists locks; PostgreSQL names tables of the database db is
-	// connected to, MariaDB lists InnoDB locks that take part in a wait.
+	// connected to, MariaDB lists InnoDB locks that take part in a wait. It
+	// returns ErrNoLockInfo when the account may not read them.
 	Locks(ctx context.Context, db *sql.DB) ([]Lock, error)
 	// StopSession stops the running statement of a session or, with
 	// terminate, ends the session. It returns ErrUnknownSession when the
