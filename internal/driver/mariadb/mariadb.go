@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -274,6 +275,118 @@ var mariaKinds = map[string]string{
 	"json":   driver.KindJSON,
 	"binary": driver.KindBinary, "varbinary": driver.KindBinary, "tinyblob": driver.KindBinary, "blob": driver.KindBinary,
 	"mediumblob": driver.KindBinary, "longblob": driver.KindBinary,
+}
+
+// QuoteValues implements driver.Inspector. Identifiers get backticks with
+// inner backticks doubled and literals go through QUOTE(), after the
+// session's sql_mode lost NO_BACKSLASH_ESCAPES, so QUOTE()'s backslash
+// escapes mean what they say on this connection. Types are put together
+// from a fixed list of names (TypeName).
+func (Driver) QuoteValues(ctx context.Context, conn *sql.Conn, items []driver.QuoteItem) ([]string, error) {
+	if _, err := conn.ExecContext(ctx, "SET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, 'NO_BACKSLASH_ESCAPES', '')"); err != nil {
+		return nil, err
+	}
+	out := make([]string, len(items))
+	for start := 0; start < len(items); start += 1000 {
+		end := min(start+1000, len(items))
+		var exprs []string
+		var args []any
+		var at []int
+		for i := start; i < end; i++ {
+			it := items[i]
+			switch it.Kind {
+			case driver.QuoteIdent:
+				exprs = append(exprs, "CONCAT('`', REPLACE(?, '`', '``'), '`')")
+			case driver.QuoteLiteral:
+				exprs = append(exprs, "QUOTE(?)")
+			default:
+				name, ok := TypeName(it.Value)
+				if !ok {
+					return nil, fmt.Errorf("%w: %q", driver.ErrUnknownType, it.Value)
+				}
+				out[i] = name
+				continue
+			}
+			args = append(args, it.Value)
+			at = append(at, i)
+		}
+		if len(exprs) == 0 {
+			continue
+		}
+		vals := make([]sql.NullString, len(exprs))
+		ptrs := make([]any, len(vals))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := conn.QueryRowContext(ctx, "SELECT "+strings.Join(exprs, ", "), args...).Scan(ptrs...); err != nil {
+			return nil, err
+		}
+		for k, v := range vals {
+			if !v.Valid {
+				return nil, errors.New("the server returned no quoted text")
+			}
+			out[at[k]] = v.String
+		}
+	}
+	return out, nil
+}
+
+// mariaTypes are the type names a new column may have, written as MariaDB
+// writes them.
+var mariaTypes = map[string]string{
+	"tinyint": "tinyint", "smallint": "smallint", "mediumint": "mediumint", "int": "int", "integer": "int",
+	"bigint": "bigint", "decimal": "decimal", "dec": "decimal", "numeric": "decimal", "fixed": "decimal",
+	"float": "float", "double": "double", "double precision": "double", "real": "double", "bit": "bit",
+	"bool": "tinyint(1)", "boolean": "tinyint(1)", "date": "date", "time": "time", "datetime": "datetime",
+	"timestamp": "timestamp", "year": "year", "char": "char", "varchar": "varchar", "binary": "binary",
+	"varbinary": "varbinary", "tinyblob": "tinyblob", "blob": "blob", "mediumblob": "mediumblob",
+	"longblob": "longblob", "tinytext": "tinytext", "text": "text", "mediumtext": "mediumtext",
+	"longtext": "longtext", "json": "json", "uuid": "uuid", "inet4": "inet4", "inet6": "inet6",
+}
+
+var mariaModifiers = map[string]string{"unsigned": "unsigned", "signed": "signed", "zerofill": "zerofill"}
+
+var mariaTypePattern = regexp.MustCompile(`^([a-z0-9]+(?: precision)?)\s*(?:\(\s*(\d{1,5})\s*(?:,\s*(\d{1,3})\s*)?\))?((?:\s+[a-z]+)*)$`)
+
+// TypeName checks a type name for a new MariaDB column and returns it
+// written from the fixed list and the numbers, so no text from the request
+// reaches the statement.
+func TypeName(t string) (string, bool) {
+	m := mariaTypePattern.FindStringSubmatch(strings.ToLower(strings.TrimSpace(t)))
+	if m == nil {
+		return "", false
+	}
+	base, ok := mariaTypes[m[1]]
+	if !ok {
+		return "", false
+	}
+	out := base
+	if m[2] != "" {
+		if strings.Contains(base, "(") {
+			return "", false
+		}
+		size, err := strconv.Atoi(m[2])
+		if err != nil {
+			return "", false
+		}
+		out += "(" + strconv.Itoa(size)
+		if m[3] != "" {
+			scale, err := strconv.Atoi(m[3])
+			if err != nil {
+				return "", false
+			}
+			out += "," + strconv.Itoa(scale)
+		}
+		out += ")"
+	}
+	for _, word := range strings.Fields(m[4]) {
+		mod, ok := mariaModifiers[word]
+		if !ok {
+			return "", false
+		}
+		out += " " + mod
+	}
+	return out, true
 }
 
 // ResolveSchema implements driver.Inspector; the database is the schema.

@@ -3,20 +3,22 @@
 // Package ddl builds the statements of the table designer. The interface
 // sends intents ("add a column"), never pieces of SQL. Names of existing
 // columns, constraints and indexes are taken from the structure the server
-// reported, types and defaults are checked against strict rules, and every
-// literal is quoted for its engine.
+// reported. Values from the request (new names, comments, default values,
+// type names) are not put into the SQL text here: the builder leaves a
+// placeholder, the database server quotes the value from a parameter
+// (driver.Inspector.QuoteValues), and Fill puts the server's text in.
 package ddl
 
 import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/Musiker15/tuplekit/internal/driver"
 	"github.com/Musiker15/tuplekit/internal/sqlgen"
-	"github.com/Musiker15/tuplekit/internal/transfer"
 )
 
 // Error is a rejected change; the API answers 422 with its code.
@@ -134,7 +136,10 @@ type Change struct {
 
 // Result is what a change does besides its statements.
 type Result struct {
+	// Statements contain placeholders until Fill puts in the server's text
+	// for Pending.
 	Statements []sqlgen.Statement
+	Pending    []driver.QuoteItem
 	// Destructive is true when data is lost: a dropped table or column.
 	Destructive bool
 	// Table is the name of the table afterwards; empty after DROP TABLE.
@@ -183,6 +188,72 @@ type builder struct {
 	current *driver.Structure
 	table   string // quoted, qualified name
 	out     []sqlgen.Statement
+	pending []driver.QuoteItem
+}
+
+// placeholder marks where the server's text for pending value i goes. NUL
+// cannot occur in names or values, which are checked for it.
+func placeholder(i int) string { return "\x00" + strconv.Itoa(i) + "\x00" }
+
+func (b *builder) pend(kind driver.QuoteKind, v string) string {
+	b.pending = append(b.pending, driver.QuoteItem{Kind: kind, Value: v})
+	return placeholder(len(b.pending) - 1)
+}
+
+// newName returns the placeholder for a name from the request, after the
+// driver's own checks (length, NUL, UTF-8).
+func (b *builder) newName(name, field string) (string, error) {
+	if _, err := b.d.QuoteIdentifier(name); err != nil {
+		return "", bad("invalid_name", field, "%s: %v", field, err)
+	}
+	return b.pend(driver.QuoteIdent, name), nil
+}
+
+// qualifiedNew returns the qualified name of a new table in the target schema.
+func (b *builder) qualifiedNew(name, field string) (string, error) {
+	q, err := b.newName(name, field)
+	if err != nil {
+		return "", err
+	}
+	if b.engine == driver.MariaDB {
+		db, err := b.quote(b.target.Database, "database")
+		return db + "." + q, err
+	}
+	schema, err := b.quote(b.target.Schema, "schema")
+	return schema + "." + q, err
+}
+
+// Fill puts the server's text for the pending values into the statements.
+func Fill(res Result, values []string) (Result, error) {
+	if len(values) != len(res.Pending) {
+		return res, errors.New("the server returned the wrong number of values")
+	}
+	out := make([]sqlgen.Statement, len(res.Statements))
+	for i, st := range res.Statements {
+		var sb strings.Builder
+		rest := st.SQL
+		for {
+			start := strings.IndexByte(rest, 0)
+			if start < 0 {
+				sb.WriteString(rest)
+				break
+			}
+			end := strings.IndexByte(rest[start+1:], 0)
+			if end < 0 {
+				return res, errors.New("broken placeholder")
+			}
+			n, err := strconv.Atoi(rest[start+1 : start+1+end])
+			if err != nil || n < 0 || n >= len(values) {
+				return res, errors.New("broken placeholder")
+			}
+			sb.WriteString(rest[:start])
+			sb.WriteString(values[n])
+			rest = rest[start+1+end+1:]
+		}
+		out[i] = sqlgen.Statement{SQL: sb.String(), Params: st.Params}
+	}
+	res.Statements, res.Pending = out, nil
+	return res, nil
 }
 
 // add appends a statement. DDL has no parameters; the list is empty, not
@@ -209,19 +280,12 @@ func (b *builder) quoteAll(names []string, field string) (string, error) {
 	return strings.Join(parts, ", "), nil
 }
 
-// QuoteLiteral quotes text as a string literal for the engine, with
-// transfer.Literal. It is declared as a sanitizer for CodeQL in
-// .github/codeql/extensions.
-func QuoteLiteral(engine driver.Engine, s string) (string, error) {
-	return transfer.Literal(engine, s)
-}
-
+// literal returns the placeholder for a string literal.
 func (b *builder) literal(s, field string) (string, error) {
-	lit, err := QuoteLiteral(b.engine, s)
-	if err != nil {
-		return "", bad("invalid_value", field, "%s %v", field, err)
+	if strings.ContainsRune(s, 0) || !utf8.ValidString(s) {
+		return "", bad("invalid_value", field, "%s contains a NUL character or invalid UTF-8", field)
 	}
-	return lit, nil
+	return b.pend(driver.QuoteLiteral, s), nil
 }
 
 // column returns the existing column with this name.
@@ -255,23 +319,22 @@ func (b *builder) existing(names []string) ([]string, error) {
 	return out, nil
 }
 
-// ValidType reports whether t is a type name with an optional size, such as
-// varchar(100). It is declared as a validator for CodeQL in
-// .github/codeql/extensions.
+// ValidType reports whether t looks like a type name with an optional size,
+// such as varchar(100). The server checks it again (QuoteValues).
 func ValidType(t string) bool {
 	return len(t) <= maxTypeLen && typePattern.MatchString(t)
 }
 
 // typeSQL returns the type for a statement: the server's own text when the
-// type did not change, otherwise a type that passed ValidType.
-func typeSQL(t, current string) (string, error) {
+// type did not change, otherwise a placeholder for the server to write.
+func (b *builder) typeSQL(t, current string) (string, error) {
 	if t == current && current != "" {
 		return current, nil
 	}
 	if !ValidType(t) {
 		return "", bad("invalid_type", "type", "type %q is not allowed; use a type name with an optional size, such as varchar(100)", t)
 	}
-	return t, nil
+	return b.pend(driver.QuoteType, t), nil
 }
 
 func (b *builder) defaultSQL(def Default) (string, error) {
@@ -341,11 +404,13 @@ func generatedName(table string, cols []string, suffix string) string {
 	return name + "_" + suffix
 }
 
-func (b *builder) objectName(given string, cols []string, suffix string) string {
+// objectName returns the quoted name of a new constraint or index: the
+// given one, or one generated from the server's table and column names.
+func (b *builder) objectName(given string, cols []string, suffix string) (string, error) {
 	if strings.TrimSpace(given) != "" {
-		return given
+		return b.newName(given, "name")
 	}
-	return generatedName(b.target.Name, cols, suffix)
+	return b.quote(generatedName(b.target.Name, cols, suffix), "name")
 }
 
 // Build turns a change into statements. current is nil when a table is created.
@@ -385,17 +450,17 @@ func Build(d driver.Driver, target driver.TableName, current *driver.Structure, 
 	if len(b.out) == 0 {
 		return Result{}, bad("nothing_to_change", "actions", "nothing would change")
 	}
-	res.Statements = b.out
+	res.Statements, res.Pending = b.out, b.pending
 	return res, nil
 }
 
 // columnDefinition returns the definition of a new column.
 func (b *builder) columnDefinition(c ColumnSpec) (string, error) {
-	q, err := b.quote(c.Name, "name")
+	q, err := b.newName(c.Name, "name")
 	if err != nil {
 		return "", err
 	}
-	typ, err := typeSQL(c.Type, "")
+	typ, err := b.typeSQL(c.Type, "")
 	if err != nil {
 		return "", err
 	}
@@ -438,14 +503,12 @@ func (b *builder) columnDefinition(c ColumnSpec) (string, error) {
 	return strings.Join(def, " "), nil
 }
 
-func (b *builder) commentOnColumn(column, comment string) error {
+// commentOnColumn sets the comment of a column given by its quoted name.
+func (b *builder) commentOnColumn(q, comment string) error {
 	if b.engine != driver.Postgres {
 		return nil
 	}
-	q, err := b.quote(column, "name")
-	if err != nil {
-		return err
-	}
+	var err error
 	value := "NULL"
 	if comment != "" {
 		if value, err = b.literal(comment, "comment"); err != nil {
@@ -461,8 +524,8 @@ func (b *builder) create(ct *CreateTable) (Result, error) {
 		return Result{}, bad("invalid_columns", "columns", "a table needs 1 to %d columns", maxColumns)
 	}
 	var err error
-	if b.table, err = b.d.QualifiedName(b.target.Database, b.target.Schema, ct.Name); err != nil {
-		return Result{}, bad("invalid_name", "name", "table name: %v", err)
+	if b.table, err = b.qualifiedNew(ct.Name, "name"); err != nil {
+		return Result{}, err
 	}
 	names := map[string]bool{}
 	defs := make([]string, 0, len(ct.Columns)+1)
@@ -483,11 +546,13 @@ func (b *builder) create(ct *CreateTable) (Result, error) {
 				return Result{}, bad("unknown_column", "primary_key", "primary key column %q is not in the table", n)
 			}
 		}
-		cols, err := b.quoteAll(ct.PrimaryKey, "primary_key")
-		if err != nil {
-			return Result{}, err
+		cols := make([]string, len(ct.PrimaryKey))
+		for i, n := range ct.PrimaryKey {
+			if cols[i], err = b.newName(n, "primary_key"); err != nil {
+				return Result{}, err
+			}
 		}
-		defs = append(defs, "  PRIMARY KEY ("+cols+")")
+		defs = append(defs, "  PRIMARY KEY ("+strings.Join(cols, ", ")+")")
 	}
 	if b.engine == driver.MariaDB {
 		for _, c := range ct.Columns {
@@ -518,13 +583,17 @@ func (b *builder) create(ct *CreateTable) (Result, error) {
 		}
 		for _, c := range ct.Columns {
 			if c.Comment != "" {
-				if err := b.commentOnColumn(c.Name, c.Comment); err != nil {
+				q, err := b.newName(c.Name, "name")
+				if err != nil {
+					return Result{}, err
+				}
+				if err := b.commentOnColumn(q, c.Comment); err != nil {
 					return Result{}, err
 				}
 			}
 		}
 	}
-	return Result{Statements: b.out, Table: ct.Name}, nil
+	return Result{Statements: b.out, Pending: b.pending, Table: ct.Name}, nil
 }
 
 func (b *builder) action(a Action, res *Result) (destructive bool, err error) {
@@ -542,7 +611,11 @@ func (b *builder) action(a Action, res *Result) (destructive bool, err error) {
 		}
 		b.add("ALTER TABLE " + b.table + " ADD COLUMN " + def)
 		if a.Column.Comment != "" {
-			return false, b.commentOnColumn(a.Column.Name, a.Column.Comment)
+			q, err := b.newName(a.Column.Name, "name")
+			if err != nil {
+				return false, err
+			}
+			return false, b.commentOnColumn(q, a.Column.Comment)
 		}
 		return false, nil
 	case DropColumn:
@@ -575,7 +648,7 @@ func (b *builder) action(a Action, res *Result) (destructive bool, err error) {
 		if err != nil {
 			return false, err
 		}
-		name, err := b.quote(b.objectName(a.Name, cols, "key"), "name")
+		name, err := b.objectName(a.Name, cols, "key")
 		if err != nil {
 			return false, err
 		}
@@ -587,7 +660,7 @@ func (b *builder) action(a Action, res *Result) (destructive bool, err error) {
 		if err != nil {
 			return false, err
 		}
-		name, err := b.quote(b.objectName(a.Name, nil, "check"), "name")
+		name, err := b.objectName(a.Name, nil, "check")
 		if err != nil {
 			return false, err
 		}
@@ -604,7 +677,7 @@ func (b *builder) action(a Action, res *Result) (destructive bool, err error) {
 		if a.Unique {
 			suffix = "key"
 		}
-		name, err := b.quote(b.objectName(a.Name, cols, suffix), "name")
+		name, err := b.objectName(a.Name, cols, suffix)
 		if err != nil {
 			return false, err
 		}
@@ -638,13 +711,13 @@ func (b *builder) action(a Action, res *Result) (destructive bool, err error) {
 			return false, nil
 		}
 		if b.engine == driver.MariaDB {
-			to, err := b.d.QualifiedName(b.target.Database, "", a.NewName)
+			to, err := b.qualifiedNew(a.NewName, "new_name")
 			if err != nil {
-				return false, bad("invalid_name", "new_name", "%v", err)
+				return false, err
 			}
 			b.add("RENAME TABLE " + b.table + " TO " + to)
 		} else {
-			q, err := b.quote(a.NewName, "new_name")
+			q, err := b.newName(a.NewName, "new_name")
 			if err != nil {
 				return false, err
 			}
@@ -694,18 +767,21 @@ func (b *builder) alterColumn(a Action) error {
 	if spec.Default.Kind == "" {
 		spec.Default.Kind = DefaultKeep
 	}
-	name := cur.Name
+	// q is the column's quoted name from here on: the server's, or the new one.
+	q, err := b.quote(cur.Name, "name")
+	if err != nil {
+		return err
+	}
 	if spec.Name != cur.Name {
 		if _, err := b.column(spec.Name); err == nil {
 			return bad("duplicate_column", "name", "column %q exists already", spec.Name)
 		}
-		from, _ := b.quote(cur.Name, "name")
-		to, err := b.quote(spec.Name, "name")
+		to, err := b.newName(spec.Name, "name")
 		if err != nil {
 			return err
 		}
-		b.add("ALTER TABLE " + b.table + " RENAME COLUMN " + from + " TO " + to)
-		name = spec.Name
+		b.add("ALTER TABLE " + b.table + " RENAME COLUMN " + q + " TO " + to)
+		q = to
 	}
 	typeChanged := spec.Type != cur.Type
 	nullChanged := spec.Nullable != cur.Nullable
@@ -717,20 +793,16 @@ func (b *builder) alterColumn(a Action) error {
 	if cur.Identity && defaultChanged {
 		return bad("invalid_default", "default", "an identity column has no default")
 	}
-	typ, err := typeSQL(spec.Type, cur.Type)
+	typ, err := b.typeSQL(spec.Type, cur.Type)
 	if err != nil {
 		return err
 	}
 	spec.Type = typ
 	if b.engine == driver.MariaDB {
 		if typeChanged || nullChanged || defaultChanged || commentChanged {
-			return b.modifyMariaDB(name, cur, spec)
+			return b.modifyMariaDB(q, cur, spec)
 		}
 		return nil
-	}
-	q, err := b.quote(name, "name")
-	if err != nil {
-		return err
 	}
 	alter := "ALTER TABLE " + b.table + " ALTER COLUMN " + q
 	if typeChanged {
@@ -757,18 +829,14 @@ func (b *builder) alterColumn(a Action) error {
 		b.add(alter + " SET DEFAULT " + s)
 	}
 	if commentChanged {
-		return b.commentOnColumn(name, spec.Comment)
+		return b.commentOnColumn(q, spec.Comment)
 	}
 	return nil
 }
 
 // modifyMariaDB restates the whole column, because MODIFY COLUMN replaces
 // it: collation, AUTO_INCREMENT and ON UPDATE are kept from the server.
-func (b *builder) modifyMariaDB(name string, cur driver.Column, spec ColumnSpec) error {
-	q, err := b.quote(name, "name")
-	if err != nil {
-		return err
-	}
+func (b *builder) modifyMariaDB(q string, cur driver.Column, spec ColumnSpec) error {
 	def := []string{q, spec.Type}
 	if spec.Type == cur.Type && cur.Collation != "" {
 		if !collationPattern.MatchString(cur.Collation) {
@@ -834,7 +902,7 @@ func (b *builder) setPrimaryKey(a Action) error {
 		old, _ := b.quote(b.current.PrimaryKey.Name, "name")
 		b.add("ALTER TABLE " + b.table + " DROP CONSTRAINT " + old)
 	}
-	name, err := b.quote(b.objectName(a.Name, nil, "pkey"), "name")
+	name, err := b.objectName(a.Name, nil, "pkey")
 	if err != nil {
 		return err
 	}
@@ -854,20 +922,30 @@ func (b *builder) addForeignKey(a Action) error {
 	if len(fk.RefColumns) != len(cols) {
 		return bad("invalid_columns", "ref_columns", "choose as many referenced columns as columns")
 	}
-	ref, err := b.d.QualifiedName(fk.RefSchema, fk.RefSchema, fk.RefTable)
-	if err != nil {
-		return bad("invalid_name", "ref_table", "%v", err)
-	}
-	refCols, err := b.quoteAll(fk.RefColumns, "ref_columns")
+	// The API resolved the referenced names on the server; they are quoted
+	// there as well.
+	refSchema, err := b.newName(fk.RefSchema, "ref_schema")
 	if err != nil {
 		return err
 	}
+	refTable, err := b.newName(fk.RefTable, "ref_table")
+	if err != nil {
+		return err
+	}
+	ref := refSchema + "." + refTable
+	quotedRefs := make([]string, len(fk.RefColumns))
+	for i, c := range fk.RefColumns {
+		if quotedRefs[i], err = b.newName(c, "ref_columns"); err != nil {
+			return err
+		}
+	}
+	refCols := strings.Join(quotedRefs, ", ")
 	onUpdate, ok1 := refActions[orDefault(fk.OnUpdate, driver.RefNoAction)]
 	onDelete, ok2 := refActions[orDefault(fk.OnDelete, driver.RefNoAction)]
 	if !ok1 || !ok2 {
 		return bad("invalid_change", "on_delete", "unknown referential action")
 	}
-	name, err := b.quote(b.objectName(fk.Name, cols, "fkey"), "name")
+	name, err := b.objectName(fk.Name, cols, "fkey")
 	if err != nil {
 		return err
 	}
