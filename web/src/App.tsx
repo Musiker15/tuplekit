@@ -30,6 +30,7 @@ const NewTablePage = lazy(() =>
 const AccountsPage = lazy(() =>
   import("./pages/Accounts").then((m) => ({ default: m.AccountsPage })),
 );
+const ObjectPage = lazy(() => import("./pages/Object").then((m) => ({ default: m.ObjectPage })));
 const ServerPage = lazy(() => import("./pages/Server").then((m) => ({ default: m.ServerPage })));
 const SqlPage = lazy(() => import("./pages/Sql").then((m) => ({ default: m.SqlPage })));
 
@@ -76,6 +77,14 @@ function Pages({ session }: { session: Session }) {
               element={
                 <Suspense fallback={<p>{t("sql.loading")}</p>}>
                   <SqlPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/object"
+              element={
+                <Suspense fallback={<p>{t("data.loading")}</p>}>
+                  <ObjectPage />
                 </Suspense>
               }
             />
