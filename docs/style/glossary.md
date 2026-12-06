@@ -45,3 +45,6 @@ German texts avoid addressing the user directly: "Tabelle löschen", not
 | view | View | |
 | materialized view | Materialized View | PostgreSQL |
 | object tree | Objektbaum | |
+| primary key | Primärschlüssel | |
+| filter | Filter | |
+| default value | Standardwert | |

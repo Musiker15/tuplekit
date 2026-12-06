@@ -59,7 +59,11 @@ test("object tree lists databases, schemas and tables, searches and opens an obj
   await tree.getByRole("row", { name: "customers", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "customers" })).toBeVisible();
+  await page.getByRole("tab", { name: "Structure" }).click();
   await expect(page.getByText("Table", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("table", { name: "Columns" }).getByRole("rowheader", { name: /^email/ }),
+  ).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Location" })).toContainText("shop");
   await reloadForAxeInFirefox(page, browserName);
   await expectAccessible(page, "object page");

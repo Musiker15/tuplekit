@@ -123,11 +123,10 @@ type Object struct {
 // Driver is implemented by every engine. Queries go through database/sql;
 // Open returns a pool that connects lazily.
 type Driver interface {
+	Dialect
+	Inspector
 	Engine() Engine
 	DefaultPort() int
-	// QuoteIdentifier returns name as a quoted identifier, or an error if the
-	// engine cannot represent it.
-	QuoteIdentifier(name string) (string, error)
 	// HasSchemas reports whether databases contain schemas (PostgreSQL) or
 	// are schemas themselves (MariaDB).
 	HasSchemas() bool
@@ -182,3 +181,75 @@ func Engines() []Engine {
 
 // ErrUnsupportedServer is returned for MySQL or versions that are too old.
 var ErrUnsupportedServer = errors.New("unsupported database server")
+
+// Value kinds tell the interface how to show and edit a column.
+const (
+	KindText     = "text"
+	KindNumber   = "number"
+	KindBoolean  = "boolean"
+	KindDate     = "date"
+	KindTime     = "time"
+	KindDateTime = "datetime"
+	KindJSON     = "json"
+	KindBinary   = "binary"
+	KindOther    = "other"
+)
+
+// Column describes a column of a table or view.
+type Column struct {
+	Name string `json:"name"`
+	// Type is the type as the server prints it, for example "character varying(200)".
+	Type       string `json:"type"`
+	Kind       string `json:"kind"`
+	Nullable   bool   `json:"nullable"`
+	Default    string `json:"default"`
+	HasDefault bool   `json:"has_default"`
+	// Generated columns (identity always, computed) cannot be written.
+	Generated  bool   `json:"generated"`
+	PrimaryKey bool   `json:"primary_key"`
+	Comment    string `json:"comment"`
+}
+
+// Dialect holds the engine-specific pieces of SQL the statement builder needs.
+type Dialect interface {
+	QuoteIdentifier(name string) (string, error)
+	// Placeholder returns the n-th parameter marker (1-based).
+	Placeholder(n int) string
+	// QualifiedName returns the quoted name of a table.
+	QualifiedName(database, schema, table string) (string, error)
+	// ReadExpr returns an expression that reads col as text, cut to maxChars.
+	ReadExpr(quotedCol string, col Column, maxChars int) string
+	// ValueExpr returns the expression for parameter n written to or compared with col.
+	ValueExpr(n int, col Column) string
+	// ContainsExpr returns a case-insensitive "contains" test of col against
+	// parameter n, whose value has LIKE wildcards escaped with a backslash.
+	ContainsExpr(quotedCol string, col Column, n int) string
+	// OrderExpr returns an ORDER BY term. NULL sorts as the smallest value on
+	// every engine, so both systems show the same order.
+	OrderExpr(quotedCol string, desc bool) string
+	// InsertDefaults returns an INSERT that writes only default values.
+	InsertDefaults(qualifiedName string) string
+	// ReturningInsert reports whether INSERT ... RETURNING is available.
+	ReturningInsert() bool
+	// LimitOffset returns the LIMIT clause for the given parameter numbers.
+	LimitOffset(limitParam, offsetParam int) string
+}
+
+// TableName names a table or view as the server stores it.
+type TableName struct {
+	Database, Schema, Name string
+}
+
+// Inspector reads table structure.
+type Inspector interface {
+	// Columns lists the columns of a table or view in their order.
+	Columns(ctx context.Context, db *sql.DB, database, schema, table string) ([]Column, error)
+	// ResolveTable looks up a table or view and returns its names as the
+	// server stores them; found is false when it does not exist. Statements
+	// are built from these names, not from the request.
+	ResolveTable(ctx context.Context, db *sql.DB, database, schema, table string) (name TableName, found bool, err error)
+	// ReadOnlyTx starts a transaction in which the server rejects writes.
+	ReadOnlyTx(ctx context.Context, db *sql.DB) (*sql.Tx, error)
+	// StatementTimeout limits statements in tx to d.
+	StatementTimeout(ctx context.Context, tx *sql.Tx, d time.Duration) error
+}

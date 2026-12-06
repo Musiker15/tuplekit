@@ -697,6 +697,82 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/columns": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Columns of a table or view */
+    get: operations["getColumns"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/rows/query": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** One page of rows, read in a read-only transaction */
+    post: operations["postRowsQuery"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/rows/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** The SQL that a row change will run (needs the right to change data) */
+    post: operations["postRowsPreview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/rows/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run a previewed row change in one transaction; each change must hit exactly one row */
+    post: operations["postRowsApply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/audit": {
     parameters: {
       query?: never;
@@ -1000,6 +1076,89 @@ export interface components {
       comment: string;
       /** @description -1 when the server has no statistics */
       estimated_rows: number;
+    };
+    Column: {
+      name: string;
+      /** @description The type as the server prints it */
+      type: string;
+      /** @enum {string} */
+      kind:
+        "text" | "number" | "boolean" | "date" | "time" | "datetime" | "json" | "binary" | "other";
+      nullable: boolean;
+      default: string;
+      has_default: boolean;
+      /** @description Generated and identity-always columns cannot be written */
+      generated: boolean;
+      primary_key: boolean;
+      comment: string;
+    };
+    ColumnList: {
+      columns: components["schemas"]["Column"][];
+      /** @description The table has a primary key */
+      editable: boolean;
+      /** @description Editable and the user may change data */
+      writable: boolean;
+    };
+    Statement: {
+      sql: string;
+      params: unknown[];
+    };
+    RowFilter: {
+      column: string;
+      /** @enum {string} */
+      op: "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "contains" | "is_null" | "not_null";
+      value?: string;
+    };
+    RowSort: {
+      column: string;
+      desc?: boolean;
+    };
+    RowsQuery: {
+      database: string;
+      schema?: string;
+      table: string;
+      filters?: components["schemas"]["RowFilter"][];
+      sorts?: components["schemas"]["RowSort"][];
+      limit?: number;
+      offset?: number;
+    };
+    RowsResult: {
+      columns: components["schemas"]["Column"][];
+      /** @description Every value as text, null for NULL */
+      rows: (string | null)[][];
+      /** @description [row, column] of values cut after 10000 characters */
+      truncated: number[][];
+      has_more: boolean;
+      statement: components["schemas"]["Statement"];
+      editable: boolean;
+      writable: boolean;
+    };
+    RowChange: {
+      /** @enum {string} */
+      kind: "insert" | "update" | "delete";
+      /** @description Primary key columns and their current values (update, delete) */
+      key?: {
+        [key: string]: string;
+      };
+      /** @description New values; null writes NULL. Columns left out keep their value or default. */
+      values?: {
+        [key: string]: string | null;
+      };
+    };
+    RowsChange: {
+      database: string;
+      schema?: string;
+      table: string;
+      changes: components["schemas"]["RowChange"][];
+      /** @description The table name, required to delete rows on a production connection */
+      confirm?: string;
+      /** @description From the preview; required to apply */
+      fingerprint?: string;
+    };
+    RowsPreview: {
+      statements: components["schemas"]["Statement"][];
+      fingerprint: string;
+      confirm_required: boolean;
     };
     AuditEntry: {
       seq: number;
@@ -1956,6 +2115,117 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DbObject"][];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getColumns: {
+    parameters: {
+      query: {
+        database: components["parameters"]["database"];
+        /** @description Required for PostgreSQL, ignored for MariaDB. */
+        schema?: components["parameters"]["schemaName"];
+        table: string;
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Columns */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ColumnList"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postRowsQuery: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RowsQuery"];
+      };
+    };
+    responses: {
+      /** @description Rows */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RowsResult"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postRowsPreview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RowsChange"];
+      };
+    };
+    responses: {
+      /** @description Statements and their fingerprint */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RowsPreview"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postRowsApply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RowsChange"];
+      };
+    };
+    responses: {
+      /** @description Applied */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            affected: number;
+          };
         };
       };
       default: components["responses"]["Error"];

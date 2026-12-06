@@ -100,3 +100,38 @@ export async function signInWithPassword(page: Page, a: Account) {
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
   }
 }
+
+/** Adds a test PostgreSQL connection through the interface and waits for it. */
+export async function addConnection(page: Page, name: string) {
+  const port = process.env.E2E_PG_PORT ?? "5432";
+  const password = process.env.E2E_PG_PASSWORD ?? "tuplekit-e2e";
+  const database = process.env.E2E_PG_DATABASE ?? "postgres";
+  await page.goto("connections");
+  await page.getByRole("button", { name: "Add connection" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name").fill(name);
+  await dialog.getByLabel("Host").fill("127.0.0.1");
+  await dialog.getByLabel("Port").fill(port);
+  await dialog.getByLabel("Database", { exact: true }).fill(database);
+  await dialog.getByLabel("Database user").fill("tuplekit");
+  await dialog.getByLabel("Password").fill(password);
+  await dialog.getByText("Advanced settings").click();
+  await dialog.getByLabel("Encryption (TLS)").selectOption("disable");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Connection saved.")).toBeVisible();
+  return database;
+}
+
+/** Opens a table of the sample schema "shop" through the object tree. */
+export async function openTable(page: Page, connection: string, database: string, table: string) {
+  const tree = page.getByRole("treegrid", { name: "Database objects" });
+  await tree
+    .getByRole("row", { name: new RegExp(`^${connection}`) })
+    .getByRole("button")
+    .first()
+    .click();
+  await tree.getByRole("row", { name: database, exact: true }).getByRole("button").click();
+  await tree.getByRole("row", { name: "shop", exact: true }).getByRole("button").click();
+  await tree.getByRole("row", { name: table, exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: table })).toBeVisible();
+}

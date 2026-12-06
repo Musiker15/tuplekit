@@ -345,6 +345,103 @@ components:
         type: { type: string, enum: [table, view, materialized_view, foreign_table] }
         comment: { type: string }
         estimated_rows: { type: integer, description: "-1 when the server has no statistics" }
+    Column:
+      type: object
+      required: [name, type, kind, nullable, default, has_default, generated, primary_key, comment]
+      properties:
+        name: { type: string }
+        type: { type: string, description: The type as the server prints it }
+        kind: { type: string, enum: [text, number, boolean, date, time, datetime, json, binary, other] }
+        nullable: { type: boolean }
+        default: { type: string }
+        has_default: { type: boolean }
+        generated: { type: boolean, description: Generated and identity-always columns cannot be written }
+        primary_key: { type: boolean }
+        comment: { type: string }
+    ColumnList:
+      type: object
+      required: [columns, editable, writable]
+      properties:
+        columns: { type: array, items: { $ref: "#/components/schemas/Column" } }
+        editable: { type: boolean, description: The table has a primary key }
+        writable: { type: boolean, description: Editable and the user may change data }
+    Statement:
+      type: object
+      required: [sql, params]
+      properties:
+        sql: { type: string }
+        params: { type: array, items: {} }
+    RowFilter:
+      type: object
+      required: [column, op]
+      properties:
+        column: { type: string }
+        op: { type: string, enum: [eq, ne, lt, le, gt, ge, contains, is_null, not_null] }
+        value: { type: string }
+    RowSort:
+      type: object
+      required: [column]
+      properties:
+        column: { type: string }
+        desc: { type: boolean }
+    RowsQuery:
+      type: object
+      required: [database, table]
+      properties:
+        database: { type: string }
+        schema: { type: string }
+        table: { type: string }
+        filters: { type: array, items: { $ref: "#/components/schemas/RowFilter" } }
+        sorts: { type: array, items: { $ref: "#/components/schemas/RowSort" } }
+        limit: { type: integer, minimum: 1, maximum: 1000 }
+        offset: { type: integer, minimum: 0 }
+    RowsResult:
+      type: object
+      required: [columns, rows, truncated, has_more, statement, editable, writable]
+      properties:
+        columns: { type: array, items: { $ref: "#/components/schemas/Column" } }
+        rows:
+          type: array
+          description: Every value as text, null for NULL
+          items: { type: array, items: { type: [string, "null"] } }
+        truncated:
+          type: array
+          description: "[row, column] of values cut after 10000 characters"
+          items: { type: array, items: { type: integer }, minItems: 2, maxItems: 2 }
+        has_more: { type: boolean }
+        statement: { $ref: "#/components/schemas/Statement" }
+        editable: { type: boolean }
+        writable: { type: boolean }
+    RowChange:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [insert, update, delete] }
+        key:
+          type: object
+          description: Primary key columns and their current values (update, delete)
+          additionalProperties: { type: string }
+        values:
+          type: object
+          description: New values; null writes NULL. Columns left out keep their value or default.
+          additionalProperties: { type: [string, "null"] }
+    RowsChange:
+      type: object
+      required: [database, table, changes]
+      properties:
+        database: { type: string }
+        schema: { type: string }
+        table: { type: string }
+        changes: { type: array, items: { $ref: "#/components/schemas/RowChange" } }
+        confirm: { type: string, description: "The table name, required to delete rows on a production connection" }
+        fingerprint: { type: string, description: From the preview; required to apply }
+    RowsPreview:
+      type: object
+      required: [statements, fingerprint, confirm_required]
+      properties:
+        statements: { type: array, items: { $ref: "#/components/schemas/Statement" } }
+        fingerprint: { type: string }
+        confirm_required: { type: boolean }
     AuditEntry:
       type: object
       required: [seq, time, user_id, username, ip, connection_id, action, target, statement, result, detail, hash]
@@ -807,6 +904,65 @@ paths:
         "200":
           description: Objects
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DbObject" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/columns:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getColumns
+      summary: Columns of a table or view
+      parameters:
+        - { $ref: "#/components/parameters/database" }
+        - { $ref: "#/components/parameters/schemaName" }
+        - { name: table, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Columns
+          content: { application/json: { schema: { $ref: "#/components/schemas/ColumnList" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/rows/query:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postRowsQuery
+      summary: One page of rows, read in a read-only transaction
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RowsQuery" } } }
+      responses:
+        "200":
+          description: Rows
+          content: { application/json: { schema: { $ref: "#/components/schemas/RowsResult" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/rows/preview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postRowsPreview
+      summary: The SQL that a row change will run (needs the right to change data)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RowsChange" } } }
+      responses:
+        "200":
+          description: Statements and their fingerprint
+          content: { application/json: { schema: { $ref: "#/components/schemas/RowsPreview" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/rows/apply:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postRowsApply
+      summary: Run a previewed row change in one transaction; each change must hit exactly one row
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RowsChange" } } }
+      responses:
+        "200":
+          description: Applied
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [affected]
+                properties:
+                  affected: { type: integer }
         default: { $ref: "#/components/responses/Error" }
   /audit:
     get:

@@ -149,6 +149,8 @@ type Req struct {
 	AuditUserID, AuditUsername string
 	// Result overrides the result derived from the status code.
 	Result string
+	// Params are the statement parameters; the audit log masks them if configured.
+	Params []any
 }
 
 func (rc *Req) note(k string, v any) {
@@ -238,7 +240,7 @@ func (a *API) writeAudit(ctx context.Context, rc *Req, status int) {
 	}
 	rec := audit.Record{
 		IP: rc.IP, Action: rc.route.Op, Target: rc.Target, Statement: rc.Statement,
-		ConnectionID: rc.ConnectionID, Result: result, Extra: rc.Extra,
+		ConnectionID: rc.ConnectionID, Result: result, Extra: rc.Extra, Params: rc.Params,
 	}
 	if rc.User != nil {
 		rec.UserID, rec.Username = rc.User.ID, rc.User.Username
