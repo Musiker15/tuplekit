@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Table designer: create tables, add, change and drop columns, and manage
+  primary keys, foreign keys, `UNIQUE` and `CHECK` constraints, indexes and
+  comments. Every change shows its SQL before it runs. New names, comments
+  and values are quoted by the database server itself. PostgreSQL runs a
+  change in one transaction; for MariaDB the interface warns that structure
+  changes cannot be rolled back. Dropping a table or column on a production
+  connection needs the table name.
 - SQL editor with syntax highlighting, completion from the schema, tabs,
   history and saved queries. Statements can be stopped while they run, also on
   the database server. Your role decides what may run: reads need Viewer,

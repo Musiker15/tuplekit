@@ -1,6 +1,7 @@
 # Using Tuplekit
 
-This guide covers the data features. Installing and configuring the server is
+This guide covers the data features: object tree, data table, table
+designer and SQL editor. Installing and configuring the server is
 in [install.md](install.md) and [configuration.md](configuration.md).
 
 ## Object tree
@@ -27,6 +28,40 @@ The Data tab shows the rows of a table or view, 100 per page by default.
 
 Reading always runs in a read-only transaction. Values longer than 10,000
 characters are cut and marked.
+
+## Table designer
+
+The Structure tab of a table shows its columns, keys, foreign keys,
+constraints (`UNIQUE`, `CHECK`) and indexes. With the Developer role or
+higher you can change all of them, and "New table…" at the end of every
+schema in the object tree creates a table.
+
+- Every change shows its SQL first. Only these statements run, and only after
+  you confirm them.
+- The form sends what you want to do, not SQL. Tuplekit does not put your
+  text into the statements itself: the database server quotes new names,
+  comments and values and writes the data type, so the preview shows the
+  type the way the server spells it (for example `numeric(10,2)`).
+- Data types are a type name with an optional size, such as `varchar(100)`.
+  PostgreSQL accepts every type it finds on the search path of the schema,
+  including your own; a name with a schema in front (`other.mytype`) is not
+  accepted. `serial` is a shorthand, not a type: choose an integer type and
+  switch on automatic numbering instead. MariaDB accepts the built-in number,
+  date, text, binary and JSON types; an existing column keeps any type it
+  has, such as an `enum`.
+- Defaults are a fixed value or one of `CURRENT_TIMESTAMP`, `CURRENT_DATE`,
+  `CURRENT_TIME`, `NOW()`, `TRUE`, `FALSE`, `GEN_RANDOM_UUID()` (PostgreSQL)
+  and `UUID()` (MariaDB).
+- A `CHECK` constraint is made of conditions on columns (equals, differs,
+  less, at most, greater, at least, is not empty) that every row must meet.
+  Other checks can be created in the SQL editor.
+- On PostgreSQL, all statements of a change run in one transaction. MariaDB
+  saves structure changes at once, one statement after the other; if one
+  fails, the ones before it stay. Make a backup before larger changes.
+- On MariaDB, changing a column restates it completely. The designer keeps
+  its collation, `AUTO_INCREMENT` and `ON UPDATE` clause.
+- Dropping a table or a column on a production connection asks you to type
+  the table name.
 
 ## SQL editor
 

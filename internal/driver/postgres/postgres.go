@@ -6,6 +6,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -273,6 +274,62 @@ func kindOf(category, typname string) string {
 	return driver.KindOther
 }
 
+// QuoteValues implements driver.Inspector. Identifiers are always quoted,
+// as QuoteIdentifier does; literals go through quote_literal; types through
+// to_regtype and to_regtypemod, which also refuse unknown types.
+func (Driver) QuoteValues(ctx context.Context, conn *sql.Conn, items []driver.QuoteItem) ([]string, error) {
+	out := make([]string, 0, len(items))
+	for start := 0; start < len(items); start += 1000 {
+		end := min(start+1000, len(items))
+		exprs := make([]string, 0, end-start)
+		args := make([]any, 0, end-start)
+		for i, it := range items[start:end] {
+			n := i + 1
+			switch it.Kind {
+			case driver.QuoteIdent:
+				exprs = append(exprs, fmt.Sprintf(`'"' || replace($%d::text, '"', '""') || '"'`, n))
+			case driver.QuoteLiteral:
+				exprs = append(exprs, fmt.Sprintf("quote_literal($%d::text)", n))
+			default:
+				exprs = append(exprs, fmt.Sprintf("format_type(to_regtype($%d::text), to_regtypemod($%d::text))", n, n))
+			}
+			args = append(args, it.Value)
+		}
+		vals := make([]sql.NullString, len(exprs))
+		ptrs := make([]any, len(vals))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := conn.QueryRowContext(ctx, "SELECT "+strings.Join(exprs, ", "), args...).Scan(ptrs...); err != nil {
+			// to_regtype refuses malformed names and impossible sizes with an
+			// error instead of NULL (syntax error, invalid parameter value).
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && (pgErr.Code == "42601" || pgErr.Code == "22023" || pgErr.Code == "42704") {
+				return nil, fmt.Errorf("%w: %s", driver.ErrUnknownType, pgErr.Message)
+			}
+			return nil, err
+		}
+		for i, v := range vals {
+			if !v.Valid {
+				return nil, fmt.Errorf("%w: %q", driver.ErrUnknownType, items[start+i].Value)
+			}
+			out = append(out, v.String)
+		}
+	}
+	return out, nil
+}
+
+// ResolveSchema implements driver.Inspector.
+func (Driver) ResolveSchema(ctx context.Context, db *sql.DB, _, schema string) (driver.TableName, bool, error) {
+	var n driver.TableName
+	err := db.QueryRowContext(ctx, `SELECT current_database(), nspname FROM pg_namespace WHERE nspname = $1`, schema).
+		Scan(&n.Database, &n.Schema)
+	if errors.Is(err, sql.ErrNoRows) {
+		return n, false, nil
+	}
+	return n, err == nil, err
+}
+
 // ResolveTable implements driver.Inspector.
 func (Driver) ResolveTable(ctx context.Context, db *sql.DB, _, schema, table string) (driver.TableName, bool, error) {
 	var n driver.TableName
@@ -291,7 +348,8 @@ func (Driver) Columns(ctx context.Context, db *sql.DB, _, schema, table string) 
 	rows, err := db.QueryContext(ctx, `SELECT a.attname, format_type(a.atttypid, a.atttypmod), t.typcategory::text, t.typname,
 			NOT a.attnotnull, coalesce(pg_get_expr(d.adbin, d.adrelid), ''), d.adbin IS NOT NULL OR a.attidentity <> '',
 			a.attidentity = 'a' OR a.attgenerated <> '',
-			coalesce(a.attnum = ANY(i.indkey), false), coalesce(col_description(c.oid, a.attnum), '')
+			coalesce(a.attnum = ANY(i.indkey), false), coalesce(col_description(c.oid, a.attnum), ''),
+			a.attidentity <> '', a.attgenerated <> ''
 		FROM pg_attribute a
 		JOIN pg_class c ON c.oid = a.attrelid
 		JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -309,7 +367,7 @@ func (Driver) Columns(ctx context.Context, db *sql.DB, _, schema, table string) 
 		var c driver.Column
 		var category, typname string
 		if err := rows.Scan(&c.Name, &c.Type, &category, &typname, &c.Nullable, &c.Default, &c.HasDefault,
-			&c.Generated, &c.PrimaryKey, &c.Comment); err != nil {
+			&c.Generated, &c.PrimaryKey, &c.Comment, &c.Identity, &c.Computed); err != nil {
 			return nil, err
 		}
 		c.Kind = kindOf(category, typname)
@@ -376,4 +434,98 @@ func (Driver) SearchPath(ctx context.Context, conn *sql.Conn, schema string) err
 	}
 	_, err := conn.ExecContext(ctx, "SELECT set_config('search_path', quote_ident($1) || ', public', false)", schema)
 	return err
+}
+
+var refActions = map[string]string{
+	"a": driver.RefNoAction, "r": driver.RefRestrict, "c": driver.RefCascade, "n": driver.RefSetNull, "d": driver.RefSetDefault,
+}
+
+// Structure implements driver.Inspector.
+func (d Driver) Structure(ctx context.Context, db *sql.DB, name driver.TableName) (driver.Structure, error) {
+	s := driver.Structure{Uniques: []driver.Constraint{}, ForeignKeys: []driver.ForeignKey{}, Checks: []driver.Check{}, Indexes: []driver.Index{}}
+	var err error
+	if s.Columns, err = d.Columns(ctx, db, name.Database, name.Schema, name.Name); err != nil {
+		return s, err
+	}
+	var oid int64
+	if err := db.QueryRowContext(ctx, `SELECT c.oid, coalesce(obj_description(c.oid, 'pg_class'), '')
+		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = $1 AND c.relname = $2`, name.Schema, name.Name).Scan(&oid, &s.Comment); err != nil {
+		return s, err
+	}
+	if err := d.constraints(ctx, db, oid, &s); err != nil {
+		return s, err
+	}
+	return s, d.indexes(ctx, db, oid, &s)
+}
+
+func (Driver) constraints(ctx context.Context, db *sql.DB, oid int64, s *driver.Structure) error {
+	rows, err := db.QueryContext(ctx, `SELECT con.conname, con.contype::text,
+			coalesce((SELECT json_agg(a.attname ORDER BY k.ord) FROM unnest(con.conkey) WITH ORDINALITY k(attnum, ord)
+				JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum), '[]')::text,
+			coalesce(fn.nspname, ''), coalesce(fc.relname, ''),
+			coalesce((SELECT json_agg(a.attname ORDER BY k.ord) FROM unnest(con.confkey) WITH ORDINALITY k(attnum, ord)
+				JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum), '[]')::text,
+			con.confupdtype::text, con.confdeltype::text, pg_get_constraintdef(con.oid, true)
+		FROM pg_constraint con
+		LEFT JOIN pg_class fc ON fc.oid = con.confrelid
+		LEFT JOIN pg_namespace fn ON fn.oid = fc.relnamespace
+		WHERE con.conrelid = $1 AND con.contype IN ('p', 'u', 'f', 'c')
+		ORDER BY con.conname`, oid)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name, kind, cols, refSchema, refTable, refCols, upd, del, def string
+		if err := rows.Scan(&name, &kind, &cols, &refSchema, &refTable, &refCols, &upd, &del, &def); err != nil {
+			return err
+		}
+		var columns, refColumns []string
+		if err := json.Unmarshal([]byte(cols), &columns); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(refCols), &refColumns); err != nil {
+			return err
+		}
+		switch kind {
+		case "p":
+			s.PrimaryKey = &driver.Constraint{Name: name, Columns: columns}
+		case "u":
+			s.Uniques = append(s.Uniques, driver.Constraint{Name: name, Columns: columns})
+		case "f":
+			s.ForeignKeys = append(s.ForeignKeys, driver.ForeignKey{Name: name, Columns: columns, RefSchema: refSchema,
+				RefTable: refTable, RefColumns: refColumns, OnUpdate: refActions[upd], OnDelete: refActions[del]})
+		case "c":
+			s.Checks = append(s.Checks, driver.Check{Name: name, Expression: strings.TrimSuffix(strings.TrimPrefix(def, "CHECK ("), ")")})
+		}
+	}
+	return rows.Err()
+}
+
+func (Driver) indexes(ctx context.Context, db *sql.DB, oid int64, s *driver.Structure) error {
+	rows, err := db.QueryContext(ctx, `SELECT ic.relname, i.indisunique,
+			EXISTS (SELECT 1 FROM pg_constraint con WHERE con.conindid = i.indexrelid AND con.contype IN ('p', 'u', 'x')),
+			coalesce((SELECT json_agg(pg_get_indexdef(i.indexrelid, k, true) ORDER BY k)
+				FROM generate_series(1, i.indnkeyatts::int) k), '[]')::text,
+			pg_get_indexdef(i.indexrelid)
+		FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid
+		WHERE i.indrelid = $1
+		ORDER BY ic.relname`, oid)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var x driver.Index
+		var cols string
+		if err := rows.Scan(&x.Name, &x.Unique, &x.Constraint, &cols, &x.Definition); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(cols), &x.Columns); err != nil {
+			return err
+		}
+		s.Indexes = append(s.Indexes, x)
+	}
+	return rows.Err()
 }

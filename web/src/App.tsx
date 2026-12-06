@@ -20,9 +20,13 @@ import { ConnectionsPage } from "./pages/Connections";
 import { ExplorePage } from "./pages/Explore";
 import { HomePage, NotFoundPage } from "./pages/Home";
 import { UsersPage } from "./pages/Users";
+import { TreeRefreshContext } from "./lib/tree";
 import { can, SessionContext, type SessionContextValue } from "./session";
 
 // The SQL editor brings CodeMirror; it loads only when the page is opened.
+const NewTablePage = lazy(() =>
+  import("./pages/NewTable").then((m) => ({ default: m.NewTablePage })),
+);
 const SqlPage = lazy(() => import("./pages/Sql").then((m) => ({ default: m.SqlPage })));
 
 const basename = new URL(document.baseURI).pathname.replace(/\/$/, "") || "/";
@@ -30,6 +34,7 @@ const basename = new URL(document.baseURI).pathname.replace(/\/$/, "") || "/";
 function Pages({ session }: { session: Session }) {
   const t = useT();
   const [connectionsVersion, setConnectionsVersion] = useState(0);
+  const refreshTree = useCallback(() => setConnectionsVersion((v) => v + 1), []);
   if (!session.authenticated) {
     if (session.setup_required) return <SetupPage />;
     return (
@@ -43,31 +48,41 @@ function Pages({ session }: { session: Session }) {
   if (session.state === "mfa_setup_required") return <SecondFactorSetupPage />;
   return (
     <ReauthProvider>
-      <Shell connectionsVersion={connectionsVersion}>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route
-            path="/connections"
-            element={<ConnectionsPage onChanged={() => setConnectionsVersion((v) => v + 1)} />}
-          />
-          {can(session, "users.manage") && <Route path="/users" element={<UsersPage />} />}
-          {can(session, "audit.read") && <Route path="/audit" element={<AuditPage />} />}
-          <Route path="/explore" element={<ExplorePage />} />
-          <Route
-            path="/sql"
-            element={
-              <Suspense fallback={<p>{t("sql.loading")}</p>}>
-                <SqlPage />
-              </Suspense>
-            }
-          />
-          <Route path="/account" element={<AccountPage />} />
-          {/* Sign-in pages lead to the overview once the session exists. */}
-          <Route path="/login" element={<Navigate to="/" replace />} />
-          <Route path="/invite" element={<Navigate to="/" replace />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </Shell>
+      <TreeRefreshContext.Provider value={refreshTree}>
+        <Shell connectionsVersion={connectionsVersion}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route
+              path="/connections"
+              element={<ConnectionsPage onChanged={() => setConnectionsVersion((v) => v + 1)} />}
+            />
+            {can(session, "users.manage") && <Route path="/users" element={<UsersPage />} />}
+            {can(session, "audit.read") && <Route path="/audit" element={<AuditPage />} />}
+            <Route path="/explore" element={<ExplorePage />} />
+            <Route
+              path="/tables/new"
+              element={
+                <Suspense fallback={<p>{t("data.loading")}</p>}>
+                  <NewTablePage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/sql"
+              element={
+                <Suspense fallback={<p>{t("sql.loading")}</p>}>
+                  <SqlPage />
+                </Suspense>
+              }
+            />
+            <Route path="/account" element={<AccountPage />} />
+            {/* Sign-in pages lead to the overview once the session exists. */}
+            <Route path="/login" element={<Navigate to="/" replace />} />
+            <Route path="/invite" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </Shell>
+      </TreeRefreshContext.Provider>
     </ReauthProvider>
   );
 }

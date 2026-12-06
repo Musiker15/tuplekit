@@ -55,6 +55,7 @@ before every release.
 | Threat | Measure |
 | --- | --- |
 | SQL injection through forms or object names | SQL is built on the server only; identifiers are quoted by driver functions, values are parameters; fuzz tests for quoting |
+| SQL injection through the table designer | The interface sends intents, not SQL; names of existing columns, constraints and tables come from the server; new names, comments, values and type names reach the server as parameters and come back quoted by it (PostgreSQL `quote_literal`, `to_regtype`; MariaDB `QUOTE()` with `NO_BACKSLASH_ESCAPES` switched off for that connection, types from a fixed list); `CHECK` constraints are built from conditions, not free SQL |
 | Free SQL in the SQL editor doing more than the role allows | The server classifies each statement with the lexical rules of the engine (MariaDB's executable comments count as code); unknown statements count as structure changes; reads run in a read-only transaction; one statement per request; fuzz test for the classifier; see ADR 0004 |
 | Cross-site request forgery | `SameSite=Strict` cookies, CSRF token on every changing request, Origin check |
 | Changing the audit log afterwards | Append-only table with triggers, hash chain over all entries, verify command |

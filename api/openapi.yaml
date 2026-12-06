@@ -347,7 +347,7 @@ components:
         estimated_rows: { type: integer, description: "-1 when the server has no statistics" }
     Column:
       type: object
-      required: [name, type, kind, nullable, default, has_default, generated, primary_key, comment]
+      required: [name, type, kind, nullable, default, has_default, generated, primary_key, comment, identity, computed]
       properties:
         name: { type: string }
         type: { type: string, description: The type as the server prints it }
@@ -358,6 +358,128 @@ components:
         generated: { type: boolean, description: Generated and identity-always columns cannot be written }
         primary_key: { type: boolean }
         comment: { type: string }
+        identity: { type: boolean, description: "Identity column (PostgreSQL) or AUTO_INCREMENT (MariaDB)" }
+        computed: { type: boolean, description: The server calculates the value }
+        collation: { type: string }
+        on_update: { type: string, description: "MariaDB's ON UPDATE clause" }
+    Constraint:
+      type: object
+      required: [name, columns]
+      properties:
+        name: { type: string }
+        columns: { type: array, items: { type: string } }
+    ReferentialAction: { type: string, enum: [no_action, restrict, cascade, set_null, set_default] }
+    ForeignKey:
+      type: object
+      required: [name, columns, ref_schema, ref_table, ref_columns, on_update, on_delete]
+      properties:
+        name: { type: string }
+        columns: { type: array, items: { type: string } }
+        ref_schema: { type: string, description: "Schema (PostgreSQL) or database (MariaDB) of the referenced table" }
+        ref_table: { type: string }
+        ref_columns: { type: array, items: { type: string } }
+        on_update: { $ref: "#/components/schemas/ReferentialAction" }
+        on_delete: { $ref: "#/components/schemas/ReferentialAction" }
+    Check:
+      type: object
+      required: [name, expression]
+      properties:
+        name: { type: string }
+        expression: { type: string }
+    Index:
+      type: object
+      required: [name, columns, unique, constraint, definition]
+      properties:
+        name: { type: string }
+        columns: { type: array, items: { type: string } }
+        unique: { type: boolean }
+        constraint: { type: boolean, description: The index belongs to a primary key or unique constraint }
+        definition: { type: string }
+    Structure:
+      type: object
+      required: [comment, columns, primary_key, uniques, foreign_keys, checks, indexes]
+      properties:
+        comment: { type: string }
+        columns: { type: array, items: { $ref: "#/components/schemas/Column" } }
+        primary_key: { oneOf: [{ $ref: "#/components/schemas/Constraint" }, { type: "null" }] }
+        uniques: { type: array, items: { $ref: "#/components/schemas/Constraint" } }
+        foreign_keys: { type: array, items: { $ref: "#/components/schemas/ForeignKey" } }
+        checks: { type: array, items: { $ref: "#/components/schemas/Check" } }
+        indexes: { type: array, items: { $ref: "#/components/schemas/Index" } }
+    ColumnDefault:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [keep, none, "null", value, expression] }
+        value: { type: string, description: "A literal (value) or one of CURRENT_TIMESTAMP, CURRENT_DATE, CURRENT_TIME, LOCALTIMESTAMP, LOCALTIME, NOW(), TRUE, FALSE, GEN_RANDOM_UUID() (PostgreSQL), UUID() (MariaDB) (expression)" }
+    ColumnSpec:
+      type: object
+      required: [name, type, nullable, default, comment]
+      properties:
+        name: { type: string }
+        type: { type: string, description: "A type name with an optional size, such as varchar(100), or the column's current type" }
+        nullable: { type: boolean }
+        default: { $ref: "#/components/schemas/ColumnDefault" }
+        comment: { type: string }
+        identity: { type: boolean, description: New columns only }
+    ForeignKeySpec:
+      type: object
+      required: [columns, ref_table, ref_columns]
+      properties:
+        name: { type: string }
+        columns: { type: array, items: { type: string } }
+        ref_schema: { type: string }
+        ref_table: { type: string }
+        ref_columns: { type: array, items: { type: string } }
+        on_update: { $ref: "#/components/schemas/ReferentialAction" }
+        on_delete: { $ref: "#/components/schemas/ReferentialAction" }
+    DesignerAction:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [add_column, drop_column, alter_column, set_primary_key, drop_primary_key, add_foreign_key, add_unique,
+            add_check, drop_constraint, create_index, drop_index, rename_table, set_comment, drop_table]
+        name: { type: string, description: "Existing column, constraint or index, or the name of a new constraint or index" }
+        column: { $ref: "#/components/schemas/ColumnSpec" }
+        columns: { type: array, items: { type: string } }
+        unique: { type: boolean }
+        foreign_key: { $ref: "#/components/schemas/ForeignKeySpec" }
+        conditions:
+          type: array
+          description: Conditions of a new CHECK constraint, joined with AND
+          items:
+            type: object
+            required: [column, op]
+            properties:
+              column: { type: string }
+              op: { type: string, enum: [eq, ne, lt, le, gt, ge, not_null] }
+              value: { type: string }
+        new_name: { type: string }
+        comment: { type: string }
+    CreateTable:
+      type: object
+      required: [name, columns]
+      properties:
+        name: { type: string }
+        columns: { type: array, items: { $ref: "#/components/schemas/ColumnSpec" } }
+        primary_key: { type: array, items: { type: string } }
+        comment: { type: string }
+    DesignerChange:
+      type: object
+      required: [database, change]
+      properties:
+        database: { type: string }
+        schema: { type: string }
+        table: { type: string, description: Empty when a table is created }
+        change:
+          type: object
+          properties:
+            create: { $ref: "#/components/schemas/CreateTable" }
+            actions: { type: array, items: { $ref: "#/components/schemas/DesignerAction" } }
+        confirm: { type: string, description: "The table name, required to drop a table or column on a production connection" }
+        fingerprint: { type: string, description: From the preview; required to apply }
     ColumnList:
       type: object
       required: [columns, editable, writable]
@@ -1039,6 +1161,70 @@ paths:
                 required: [affected]
                 properties:
                   affected: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/structure:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getStructure
+      summary: Columns, keys, indexes, constraints and comment of a table
+      parameters:
+        - { name: database, in: query, required: true, schema: { type: string } }
+        - { name: schema, in: query, schema: { type: string } }
+        - { name: table, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Structure
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [structure, writable, transactional]
+                properties:
+                  structure: { $ref: "#/components/schemas/Structure" }
+                  writable: { type: boolean, description: The user may change the structure }
+                  transactional: { type: boolean, description: "Structure changes run in one transaction (PostgreSQL)" }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/ddl/preview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postDDLPreview
+      summary: Show the statements of a table designer change (Developer)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DesignerChange" } } }
+      responses:
+        "200":
+          description: Statements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statements, fingerprint, confirm_required, transactional]
+                properties:
+                  statements: { type: array, items: { $ref: "#/components/schemas/Statement" } }
+                  fingerprint: { type: string }
+                  confirm_required: { type: boolean }
+                  transactional: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/ddl/apply:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postDDLApply
+      summary: Run a previewed table designer change (Developer)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DesignerChange" } } }
+      responses:
+        "200":
+          description: Applied
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [applied, table]
+                properties:
+                  applied: { type: integer }
+                  table: { type: string, description: "The table's name afterwards; empty after it was dropped" }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/sql:
     parameters: [{ $ref: "#/components/parameters/id" }]
