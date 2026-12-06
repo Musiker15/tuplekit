@@ -267,6 +267,17 @@ var mariaKinds = map[string]string{
 	"mediumblob": driver.KindBinary, "longblob": driver.KindBinary,
 }
 
+// ResolveTable implements driver.Inspector.
+func (Driver) ResolveTable(ctx context.Context, db *sql.DB, database, _, table string) (driver.TableName, bool, error) {
+	var n driver.TableName
+	err := db.QueryRowContext(ctx, `SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.TABLES
+		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`, database, table).Scan(&n.Database, &n.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return n, false, nil
+	}
+	return n, err == nil, err
+}
+
 // Columns implements driver.Inspector.
 func (Driver) Columns(ctx context.Context, db *sql.DB, database, _, table string) ([]driver.Column, error) {
 	rows, err := db.QueryContext(ctx, `SELECT COLUMN_NAME, COLUMN_TYPE, DATA_TYPE, IS_NULLABLE = 'YES',

@@ -235,10 +235,19 @@ type Dialect interface {
 	LimitOffset(limitParam, offsetParam int) string
 }
 
+// TableName names a table or view as the server stores it.
+type TableName struct {
+	Database, Schema, Name string
+}
+
 // Inspector reads table structure.
 type Inspector interface {
 	// Columns lists the columns of a table or view in their order.
 	Columns(ctx context.Context, db *sql.DB, database, schema, table string) ([]Column, error)
+	// ResolveTable looks up a table or view and returns its names as the
+	// server stores them; found is false when it does not exist. Statements
+	// are built from these names, not from the request.
+	ResolveTable(ctx context.Context, db *sql.DB, database, schema, table string) (name TableName, found bool, err error)
 	// ReadOnlyTx starts a transaction in which the server rejects writes.
 	ReadOnlyTx(ctx context.Context, db *sql.DB) (*sql.Tx, error)
 	// StatementTimeout limits statements in tx to d.
