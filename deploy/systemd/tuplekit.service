@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[Unit]
+Description=Tuplekit database dashboard
+Documentation=https://github.com/Musiker15/tuplekit
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tuplekit
+Group=tuplekit
+ExecStart=/usr/bin/tuplekit serve -config /etc/tuplekit/config.toml
+Restart=on-failure
+RestartSec=5
+
+# The master key stays readable by root only; systemd passes a copy.
+LoadCredential=master-key:/etc/tuplekit/master.key
+
+StateDirectory=tuplekit
+StateDirectoryMode=0700
+RuntimeDirectory=tuplekit
+RuntimeDirectoryMode=0750
+UMask=0077
+
+# Sandboxing
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

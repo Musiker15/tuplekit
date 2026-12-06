@@ -41,6 +41,7 @@ Danach ist die Anwendung unter <http://localhost:8080> erreichbar.
 
 | Thema | Link |
 | --- | --- |
+| Installation | [docs/install.de.md](docs/install.de.md) |
 | Konfiguration | [docs/configuration.md](docs/configuration.md) (englisch) |
 | Entwicklungsumgebung | [docs/development.md](docs/development.md) (englisch) |
 | Architektur | [docs/architecture.md](docs/architecture.md) (englisch) |

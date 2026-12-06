@@ -27,3 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   high contrast themes.
 - Browser tests in Chromium and Firefox with axe-core on every page, keyboard
   only flows and passkey sign-in through a virtual authenticator.
+- Installation as a `.deb` package with a sandboxed systemd unit or as a
+  Docker image without root, with example configurations for Apache2 and nginx
+  on an own host name or under a sub path. The CI tests every example.
+- Release workflow with checksums, SBOMs and cosign signatures.
