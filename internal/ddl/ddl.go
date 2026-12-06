@@ -223,6 +223,27 @@ func (b *builder) qualifiedNew(name, field string) (string, error) {
 	return schema + "." + q, err
 }
 
+// placeholderPattern matches one placeholder.
+var placeholderPattern = regexp.MustCompile("\x00[0-9]+\x00")
+
+// checkPlaceholders makes sure that NUL appears in the statements only as
+// part of a placeholder for a pending value, so Fill cannot be confused by
+// text from the server's structure.
+func checkPlaceholders(res Result) error {
+	for _, st := range res.Statements {
+		for _, m := range placeholderPattern.FindAllString(st.SQL, -1) {
+			n, err := strconv.Atoi(m[1 : len(m)-1])
+			if err != nil || n >= len(res.Pending) {
+				return errors.New("broken placeholder")
+			}
+		}
+		if strings.ContainsRune(placeholderPattern.ReplaceAllString(st.SQL, ""), 0) {
+			return bad("invalid_value", "", "a name or value from the server contains a NUL character")
+		}
+	}
+	return nil
+}
+
 // Fill puts the server's text for the pending values into the statements.
 func Fill(res Result, values []string) (Result, error) {
 	if len(values) != len(res.Pending) {
@@ -330,6 +351,12 @@ func ValidType(t string) bool {
 func (b *builder) typeSQL(t, current string) (string, error) {
 	if t == current && current != "" {
 		return current, nil
+	}
+	// serial is no type but a shorthand of CREATE TABLE; the designer has
+	// the identity option for it.
+	switch strings.ToLower(strings.TrimSpace(t)) {
+	case "serial", "bigserial", "smallserial", "serial2", "serial4", "serial8":
+		return "", bad("use_identity", "type", "%q is a shorthand, not a type; choose an integer type and switch on automatic numbering", t)
 	}
 	if !ValidType(t) {
 		return "", bad("invalid_type", "type", "type %q is not allowed; use a type name with an optional size, such as varchar(100)", t)
@@ -451,7 +478,7 @@ func Build(d driver.Driver, target driver.TableName, current *driver.Structure, 
 		return Result{}, bad("nothing_to_change", "actions", "nothing would change")
 	}
 	res.Statements, res.Pending = b.out, b.pending
-	return res, nil
+	return res, checkPlaceholders(res)
 }
 
 // columnDefinition returns the definition of a new column.
@@ -593,7 +620,8 @@ func (b *builder) create(ct *CreateTable) (Result, error) {
 			}
 		}
 	}
-	return Result{Statements: b.out, Pending: b.pending, Table: ct.Name}, nil
+	res := Result{Statements: b.out, Pending: b.pending, Table: ct.Name}
+	return res, checkPlaceholders(res)
 }
 
 func (b *builder) action(a Action, res *Result) (destructive bool, err error) {
@@ -797,10 +825,9 @@ func (b *builder) alterColumn(a Action) error {
 	if err != nil {
 		return err
 	}
-	spec.Type = typ
 	if b.engine == driver.MariaDB {
 		if typeChanged || nullChanged || defaultChanged || commentChanged {
-			return b.modifyMariaDB(q, cur, spec)
+			return b.modifyMariaDB(q, typ, cur, spec)
 		}
 		return nil
 	}
@@ -836,9 +863,10 @@ func (b *builder) alterColumn(a Action) error {
 
 // modifyMariaDB restates the whole column, because MODIFY COLUMN replaces
 // it: collation, AUTO_INCREMENT and ON UPDATE are kept from the server.
-func (b *builder) modifyMariaDB(q string, cur driver.Column, spec ColumnSpec) error {
-	def := []string{q, spec.Type}
-	if spec.Type == cur.Type && cur.Collation != "" {
+// typ is the type from typeSQL; spec.Type is never read here.
+func (b *builder) modifyMariaDB(q, typ string, cur driver.Column, spec ColumnSpec) error {
+	def := []string{q, typ}
+	if typ == cur.Type && cur.Collation != "" {
 		if !collationPattern.MatchString(cur.Collation) {
 			return bad("invalid_type", "type", "unexpected collation %q", cur.Collation)
 		}

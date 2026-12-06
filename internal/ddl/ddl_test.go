@@ -10,6 +10,7 @@ import (
 	"github.com/Musiker15/tuplekit/internal/driver"
 	"github.com/Musiker15/tuplekit/internal/driver/mariadb"
 	"github.com/Musiker15/tuplekit/internal/driver/postgres"
+	"github.com/Musiker15/tuplekit/internal/sqlgen"
 )
 
 var pg = postgres.Driver{}
@@ -216,6 +217,7 @@ func TestRejects(t *testing.T) {
 		{"column twice", Action{Kind: CreateIndex, Columns: []string{"id", "id"}}, "invalid_columns"},
 		{"comment with NUL", Action{Kind: SetComment, Comment: "a\x00b"}, "invalid_value"},
 		{"unknown action", Action{Kind: "truncate"}, "invalid_change"},
+		{"serial is a shorthand", Action{Kind: AddColumn, Column: &ColumnSpec{Name: "x", Type: "bigserial"}}, "use_identity"},
 	}
 	for _, c := range cases {
 		for _, d := range []driver.Driver{pg, maria} {
@@ -253,11 +255,36 @@ func TestRequestTextStaysOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, st := range res.Statements {
-		if strings.Contains(st.SQL, "DROP") {
-			t.Fatalf("request text in a statement: %q", st.SQL)
+		for _, part := range []string{"DROP", `x"`, "--", "'"} {
+			if strings.Contains(st.SQL, part) {
+				t.Fatalf("request text %q in a statement: %q", part, st.SQL)
+			}
 		}
 	}
 	if len(res.Pending) < 6 {
 		t.Fatalf("expected the values as pending, got %d", len(res.Pending))
+	}
+}
+
+func TestFill(t *testing.T) {
+	res := Result{Statements: []sqlgen.Statement{{SQL: "A \x000\x00 B \x001\x00 C \x000\x00", Params: []any{}}},
+		Pending: []driver.QuoteItem{{Kind: driver.QuoteIdent, Value: "a"}, {Kind: driver.QuoteType, Value: "int"}}}
+	got, err := Fill(res, []string{`"a"`, "integer"})
+	if err != nil || got.Statements[0].SQL != `A "a" B integer C "a"` || got.Pending != nil {
+		t.Fatalf("fill: %+v %v", got, err)
+	}
+	// A value with NUL in it is not read again.
+	if got, err := Fill(res, []string{"\x001\x00", "x"}); err != nil || got.Statements[0].SQL != "A \x001\x00 B x C \x001\x00" {
+		t.Fatalf("value with a placeholder: %q %v", got.Statements[0].SQL, err)
+	}
+	if _, err := Fill(res, []string{"only one"}); err == nil {
+		t.Fatal("wrong number of values must fail")
+	}
+	broken := Result{Statements: []sqlgen.Statement{{SQL: "A \x005"}}, Pending: []driver.QuoteItem{{}}}
+	if _, err := Fill(broken, []string{"x"}); err == nil {
+		t.Fatal("a broken placeholder must fail")
+	}
+	if err := checkPlaceholders(Result{Statements: []sqlgen.Statement{{SQL: "A \x00 B"}}}); err == nil {
+		t.Fatal("a stray NUL must fail")
 	}
 }

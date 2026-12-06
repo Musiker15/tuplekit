@@ -77,9 +77,12 @@ schema in the object tree creates a table.
   comments and values and writes the data type, so the preview shows the
   type the way the server spells it (for example `numeric(10,2)`).
 - Data types are a type name with an optional size, such as `varchar(100)`.
-  PostgreSQL accepts every type it knows, including your own. MariaDB accepts
-  the built-in number, date, text, binary and JSON types; an existing column
-  keeps any type it has, such as an `enum`.
+  PostgreSQL accepts every type it finds on the search path of the schema,
+  including your own; a name with a schema in front (`other.mytype`) is not
+  accepted. `serial` is a shorthand, not a type: choose an integer type and
+  switch on automatic numbering instead. MariaDB accepts the built-in number,
+  date, text, binary and JSON types; an existing column keeps any type it
+  has, such as an `enum`.
 - Defaults are a fixed value or one of `CURRENT_TIMESTAMP`, `CURRENT_DATE`,
   `CURRENT_TIME`, `NOW()`, `TRUE`, `FALSE`, `GEN_RANDOM_UUID()` (PostgreSQL)
   and `UUID()` (MariaDB).

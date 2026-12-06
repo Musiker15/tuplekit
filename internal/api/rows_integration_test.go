@@ -30,6 +30,13 @@ type server struct {
 
 func startServer(t *testing.T, image string) server {
 	t.Helper()
+	return startServerWith(t, image)
+}
+
+// startServerWith starts a server with extra container options, for
+// example MariaDB with another sql_mode.
+func startServerWith(t *testing.T, image string, opts ...testcontainers.ContainerCustomizer) server {
+	t.Helper()
 	ctx := context.Background()
 	var c testcontainers.Container
 	var err error
@@ -37,7 +44,8 @@ func startServer(t *testing.T, image string) server {
 	internalPort := "5432/tcp"
 	if strings.HasPrefix(image, "mariadb") {
 		s.engine, internalPort = "mariadb", "3306/tcp"
-		c, err = mariadb.Run(ctx, image, mariadb.WithDatabase("sample"), mariadb.WithUsername("app"), mariadb.WithPassword("app-pw"))
+		c, err = mariadb.Run(ctx, image, append([]testcontainers.ContainerCustomizer{mariadb.WithDatabase("sample"),
+			mariadb.WithUsername("app"), mariadb.WithPassword("app-pw")}, opts...)...)
 	} else {
 		c, err = postgres.Run(ctx, image, postgres.WithDatabase("sample"), postgres.WithUsername("app"), postgres.WithPassword("app-pw"), postgres.BasicWaitStrategies())
 	}

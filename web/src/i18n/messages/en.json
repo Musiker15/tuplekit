@@ -595,5 +595,6 @@
   "design.check_op_not_null": "is not empty (IS NOT NULL)",
   "design.add_condition": "Add condition",
   "design.remove_condition": "Remove condition",
-  "error.invalid_check": "Each condition needs an existing column, an operator from the list and, except for \"is not empty\", a value."
+  "error.invalid_check": "Each condition needs an existing column, an operator from the list and, except for \"is not empty\", a value.",
+  "error.use_identity": "Serial is a shorthand, not a type. Choose an integer type and switch on automatic numbering."
 }
