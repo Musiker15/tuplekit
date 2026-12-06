@@ -7,8 +7,9 @@ oder einem Unix-Socket.
 
 [English version](install.md)
 
-> Von Tuplekit gibt es noch kein Release. Die hier beschriebenen Pakete und
-> Images baut der Release-Workflow ab dem ersten Versions-Tag.
+> Die `.deb`-Pakete, Archive und Prüfsummen jeder Version stehen auf der
+> [Release-Seite](https://github.com/Musiker15/tuplekit/releases), das Image
+> heißt `ghcr.io/musiker15/tuplekit`.
 
 ## Voraussetzungen
 

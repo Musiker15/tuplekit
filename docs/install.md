@@ -7,8 +7,9 @@ socket.
 
 [Deutsche Fassung](install.de.md)
 
-> Tuplekit has no release yet. The packages and images described here are
-> built by the release workflow from the first version tag on.
+> The `.deb` packages, archives and checksums of every version are on the
+> [releases page](https://github.com/Musiker15/tuplekit/releases); the image is
+> `ghcr.io/musiker15/tuplekit`.
 
 ## Before you start
 

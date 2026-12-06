@@ -20,10 +20,12 @@ Browser. Jede Aktion landet in einem Audit-Log, an das sich nur anhängen lässt
 
 ## Stand
 
-Tuplekit ist in einer frühen Entwicklungsphase und noch nicht nutzbar. Im
-ersten Meilenstein entstehen Anmeldung, Rollen, verschlüsselte Verbindungen,
-Audit-Log und Installation. Der vollständige Plan steht in
-[docs/PLAN.md](docs/PLAN.md).
+Version 0.1 ist das erste Release. Es deckt die tägliche Arbeit mit Daten in
+PostgreSQL und MariaDB ab: Objektbaum, Datentabelle, SQL-Editor,
+Tabellen-Designer sowie Import und Export, dazu Anmeldung, Rollen und
+Audit-Log. Die Serververwaltung folgt in späteren Meilensteinen. Eine externe
+Sicherheitsprüfung hat Tuplekit noch nicht hinter sich; sie ist vor Version 1.0
+geplant. Der vollständige Plan steht in [docs/PLAN.md](docs/PLAN.md).
 
 ## Schnellstart für Entwickler
 
