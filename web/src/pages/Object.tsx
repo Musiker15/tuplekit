@@ -152,7 +152,7 @@ export function ObjectPage() {
                 query: {
                   database: d,
                   schema: s || undefined,
-                  kind: k,
+                  kind: k as Schemas["SchemaObject"]["kind"],
                   name: o,
                   signature: g || undefined,
                 },

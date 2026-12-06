@@ -1843,6 +1843,7 @@ export interface components {
       /** @enum {string} */
       kind: "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event";
       name: string;
+      /** @description PostgreSQL: the argument types of a function or procedure, or the table of a trigger */
       signature?: string;
       /** @description The object name, required on a production connection */
       confirm?: string;
@@ -3410,8 +3411,9 @@ export interface operations {
       query: {
         database: string;
         schema?: string;
-        kind: string;
+        kind: "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event";
         name: string;
+        /** @description PostgreSQL: the argument types of a function or procedure, or the table of a trigger */
         signature?: string;
       };
       header?: never;
