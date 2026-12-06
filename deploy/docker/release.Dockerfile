@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Image built by GoReleaser from the already compiled binary. Same runtime as
 # the root Dockerfile, which builds everything from source.
-FROM debian:13-slim
+FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG TARGETPLATFORM
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
