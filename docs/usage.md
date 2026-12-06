@@ -11,6 +11,25 @@ tables and views. It loads each level when you open it and shows only what
 your roles let you see. The search field below a schema finds tables and views
 by name. Selecting an object opens its page with the tabs Data and Structure.
 
+### Functions, triggers and other objects
+
+Below the tables and views of a schema (PostgreSQL) or database (MariaDB),
+the object tree groups the other objects by kind: functions, procedures,
+triggers, sequences, and on PostgreSQL types and domains, on MariaDB
+events. Objects that belong to an extension or are created with a type (such
+as the constructors of a range type) are left out.
+
+- An object's page shows its details (language, return type, owner, start
+  value of a sequence and so on) and its definition as the server writes
+  it. On MariaDB the definition needs the right to see it; without it the
+  page says so.
+- Overloaded PostgreSQL functions appear once per argument list, and a
+  trigger is named together with its table.
+- With the Developer role or higher you can delete an object. The SQL is
+  shown first; objects that depend on it are not deleted with it, so the
+  server refuses instead. On a production connection you type the name to
+  confirm.
+
 ## Data table
 
 The Data tab shows the rows of a table or view, 100 per page by default.

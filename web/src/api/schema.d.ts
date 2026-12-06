@@ -966,6 +966,82 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/schema-objects": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Functions, procedures, triggers, sequences, types, domains and events of a schema (PostgreSQL) or database (MariaDB) */
+    get: operations["getSchemaObjects"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/schema-objects/definition": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Details and definition of one object */
+    get: operations["getSchemaObject"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/schema-objects/drop/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Show the statement that drops an object (Developer) */
+    post: operations["postDropObjectPreview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/schema-objects/drop/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Drop an object as previewed (Developer) */
+    post: operations["postDropObjectApply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/export": {
     parameters: {
       query?: never;
@@ -1739,6 +1815,39 @@ export interface components {
        * @description Estimate; -1 when unknown
        */
       rows: number;
+    };
+    SchemaObject: {
+      /** @enum {string} */
+      kind: "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event";
+      schema: string;
+      name: string;
+      /** @description Argument types of a PostgreSQL function or procedure */
+      signature: string;
+      /** @description The table of a trigger */
+      table?: string;
+      detail: string;
+      comment: string;
+    };
+    ObjectDefinition: {
+      object: components["schemas"]["SchemaObject"];
+      properties: {
+        key: string;
+        value: string;
+      }[];
+      /** @description Empty when the account may not read it */
+      definition: string;
+    };
+    DropObject: {
+      database: string;
+      schema?: string;
+      /** @enum {string} */
+      kind: "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event";
+      name: string;
+      signature?: string;
+      /** @description The object name, required on a production connection */
+      confirm?: string;
+      /** @description From the preview; required to apply */
+      fingerprint?: string;
     };
     ColumnList: {
       columns: components["schemas"]["Column"][];
@@ -3264,6 +3373,124 @@ export interface operations {
             database?: string;
           };
         };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getSchemaObjects: {
+    parameters: {
+      query: {
+        database: string;
+        schema?: string;
+        /** @description Part of the name */
+        q?: string;
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Objects */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SchemaObject"][];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getSchemaObject: {
+    parameters: {
+      query: {
+        database: string;
+        schema?: string;
+        kind: string;
+        name: string;
+        signature?: string;
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Definition */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            definition: components["schemas"]["ObjectDefinition"];
+            /** @description The user may drop it */
+            writable: boolean;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postDropObjectPreview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DropObject"];
+      };
+    };
+    responses: {
+      /** @description Statement */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            statements: components["schemas"]["Statement"][];
+            fingerprint: string;
+            confirm_required: boolean;
+            transactional: boolean;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postDropObjectApply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DropObject"];
+      };
+    };
+    responses: {
+      /** @description Dropped */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       default: components["responses"]["Error"];
     };

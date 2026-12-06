@@ -626,6 +626,42 @@ components:
         index_bytes: { type: integer, format: int64 }
         free_bytes: { type: integer, format: int64, description: "MariaDB; -1 when unknown" }
         rows: { type: integer, format: int64, description: "Estimate; -1 when unknown" }
+    SchemaObject:
+      type: object
+      required: [kind, schema, name, signature, detail, comment]
+      properties:
+        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event] }
+        schema: { type: string }
+        name: { type: string }
+        signature: { type: string, description: "Argument types of a PostgreSQL function or procedure" }
+        table: { type: string, description: "The table of a trigger" }
+        detail: { type: string }
+        comment: { type: string }
+    ObjectDefinition:
+      type: object
+      required: [object, properties, definition]
+      properties:
+        object: { $ref: "#/components/schemas/SchemaObject" }
+        properties:
+          type: array
+          items:
+            type: object
+            required: [key, value]
+            properties:
+              key: { type: string }
+              value: { type: string }
+        definition: { type: string, description: "Empty when the account may not read it" }
+    DropObject:
+      type: object
+      required: [database, kind, name]
+      properties:
+        database: { type: string }
+        schema: { type: string }
+        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event] }
+        name: { type: string }
+        signature: { type: string }
+        confirm: { type: string, description: "The object name, required on a production connection" }
+        fingerprint: { type: string, description: From the preview; required to apply }
     ColumnList:
       type: object
       required: [columns, editable, writable]
@@ -1525,6 +1561,76 @@ paths:
                   databases: { type: array, items: { $ref: "#/components/schemas/DatabaseSize" }, description: "Without the database parameter" }
                   tables: { type: array, items: { $ref: "#/components/schemas/TableSize" }, description: "With the database parameter" }
                   database: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/schema-objects:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getSchemaObjects
+      summary: Functions, procedures, triggers, sequences, types, domains and events of a schema (PostgreSQL) or database (MariaDB)
+      parameters:
+        - { name: database, in: query, required: true, schema: { type: string } }
+        - { name: schema, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string }, description: Part of the name }
+      responses:
+        "200":
+          description: Objects
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/SchemaObject" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/schema-objects/definition:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getSchemaObject
+      summary: Details and definition of one object
+      parameters:
+        - { name: database, in: query, required: true, schema: { type: string } }
+        - { name: schema, in: query, schema: { type: string } }
+        - { name: kind, in: query, required: true, schema: { type: string } }
+        - { name: name, in: query, required: true, schema: { type: string } }
+        - { name: signature, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Definition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [definition, writable]
+                properties:
+                  definition: { $ref: "#/components/schemas/ObjectDefinition" }
+                  writable: { type: boolean, description: The user may drop it }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/schema-objects/drop/preview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postDropObjectPreview
+      summary: Show the statement that drops an object (Developer)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DropObject" } } }
+      responses:
+        "200":
+          description: Statement
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statements, fingerprint, confirm_required, transactional]
+                properties:
+                  statements: { type: array, items: { $ref: "#/components/schemas/Statement" } }
+                  fingerprint: { type: string }
+                  confirm_required: { type: boolean }
+                  transactional: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/schema-objects/drop/apply:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postDropObjectApply
+      summary: Drop an object as previewed (Developer)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DropObject" } } }
+      responses:
+        "204": { description: Dropped }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/export:
     parameters: [{ $ref: "#/components/parameters/id" }]
