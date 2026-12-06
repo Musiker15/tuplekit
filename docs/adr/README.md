@@ -11,3 +11,4 @@ decision replaces an earlier one with a new record that links back.
 | [0003](0003-roles-and-second-factor.md) | Roles, scopes and the second factor | Accepted |
 | [0004](0004-sql-editor-rights.md) | Rights in the SQL editor | Accepted |
 | [0005](0005-database-accounts.md) | Managing database users and privileges | Accepted |
+| [0006](0006-server-overview-rights.md) | Rights in the server overview | Accepted |

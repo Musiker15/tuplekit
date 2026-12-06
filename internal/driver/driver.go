@@ -126,6 +126,7 @@ type Driver interface {
 	Dialect
 	Inspector
 	AccountReader
+	ServerReader
 	Engine() Engine
 	DefaultPort() int
 	// HasSchemas reports whether databases contain schemas (PostgreSQL) or

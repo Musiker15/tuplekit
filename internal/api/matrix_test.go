@@ -86,6 +86,9 @@ var expected = map[string][]string{
 	"accounts.grants":                 designers,
 	"accounts.preview":                designers,
 	"accounts.apply":                  designers,
+	"server.sessions":                 designers,
+	"server.stop":                     designers,
+	"server.sizes":                    dataRoleUsers,
 	"sql.run":                         dataRoleUsers,
 	"sql.script":                      dataRoleUsers,
 	"data.export":                     dataRoleUsers,
@@ -113,6 +116,7 @@ var hiddenAs404 = map[string]bool{
 	"sql.run": true, "sql.completion": true, "structure.get": true, "ddl.preview": true, "ddl.apply": true,
 	"sql.script": true, "data.export": true, "data.import": true,
 	"accounts.list": true, "accounts.grants": true, "accounts.preview": true, "accounts.apply": true,
+	"server.sessions": true, "server.stop": true, "server.sizes": true,
 }
 
 // sampleQuery and sampleBody make requests that pass validation, so the
@@ -140,6 +144,7 @@ var sampleBody = map[string]any{
 	"ddl.apply":        sampleCreate,
 	"accounts.preview": sampleAccount,
 	"accounts.apply":   sampleAccount,
+	"server.stop":      map[string]any{"session_id": "123"},
 	"sql.saved_create": map[string]any{"name": "q", "sql": "SELECT 1"},
 	"sql.saved_update": map[string]any{"name": "q", "sql": "SELECT 1"},
 }

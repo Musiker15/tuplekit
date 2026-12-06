@@ -73,6 +73,7 @@ before every release.
 | Threat | Measure |
 | --- | --- |
 | Stored XSS through object names or cell values | Names and values are always rendered as text, never as HTML; strict Content Security Policy without inline scripts |
+| Statements of other users in the server overview | Sessions and locks need a role on the whole connection; see ADR 0006 |
 | Passwords of database users in logs | PostgreSQL gets only a SCRAM-SHA-256 verifier; MariaDB hashes the password on a connection kept out of its slow and general log, and the change is refused when that is not possible or the audit plugin logs queries; hashes are masked in the preview, the audit log and error messages |
 | Credentials reaching the browser | The API never returns passwords; responses only say whether a password is set |
 | Reading the SQLite file or a backup of it | Credentials and TOTP secrets are encrypted; the master key lives outside the database (file with mode 0600, environment variable or systemd-creds) |
@@ -98,6 +99,7 @@ before every release.
 | Command execution through export or backup | External programs get argument lists, never a shell; no `COPY ... PROGRAM`, no `LOAD DATA LOCAL`, no free server paths |
 | An SQL file running statements the role does not allow | The whole file is split and every statement checked before the first one runs; the splitter and the classifier are fuzz-tested against each other |
 | File or program access on the database server through the SQL editor (`COPY`, `LOAD DATA`, `INTO OUTFILE`) | Counted as structure changes, so only Developer and above may run them; the grants of the database account limit them further |
+| Ending other people's sessions by mistake or with a stolen session | Needs a role on the whole connection and a confirmation, on production connections also passkey or TOTP; session ids are checked numbers; see ADR 0006 |
 | Granting server-wide rights by mistake or with a stolen session | Managing database users needs a role on the whole connection and a passkey or TOTP confirmation; powerful rights also need the account name typed in; see ADR 0005 |
 | A stolen session used for destructive actions | Passkey or TOTP confirmation before dangerous actions such as changing permissions |
 | A compromised process gaining the host | Unprivileged system user, systemd sandboxing, container without root and with a read-only file system |

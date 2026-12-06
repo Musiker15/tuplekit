@@ -65,4 +65,8 @@ German texts avoid addressing the user directly: "Tabelle löschen", not
 | grant option | Weitergaberecht | `WITH GRANT OPTION` |
 | admin option | Admin-Option | `WITH ADMIN OPTION` on a role membership |
 | member of (a role) | Mitglied von | |
+| database session | Datenbanksitzung | A connection to the database server; "Sitzung" alone is a Tuplekit sign-in |
+| lock | Sperre | |
+| blocked by | blockiert von | A session waiting for another one's lock |
+| server overview | Serverübersicht | |
 | powerful (right) | weitreichend | Rights over the whole server or other accounts; need the account name as confirmation |

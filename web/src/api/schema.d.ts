@@ -909,6 +909,63 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/server/sessions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Sessions and locks of the database server (Developer on the whole connection) */
+    get: operations["getServerSessions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/server/sessions/stop": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Stop the statement of a session or end the session (Developer on the whole connection; on production connections confirmed by passkey or TOTP) */
+    post: operations["postServerStop"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/server/sizes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Sizes of the databases the user can see and, for one database, of its largest tables */
+    get: operations["getServerSizes"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/export": {
     parameters: {
       query?: never;
@@ -1626,6 +1683,62 @@ export interface components {
       confirm?: string;
       /** @description From the preview; required to apply */
       fingerprint?: string;
+    };
+    DBSession: {
+      id: string;
+      user: string;
+      database: string;
+      client: string;
+      application: string;
+      state: string;
+      wait: string;
+      /** @description -1 when no statement runs */
+      query_seconds: number;
+      /** @description -1 without an open transaction */
+      transaction_seconds: number;
+      /** @description Cut to 4000 characters */
+      query: string;
+      blocked_by: string[];
+      background: boolean;
+      /** @description The session that read the list */
+      own: boolean;
+    };
+    Lock: {
+      session_id: string;
+      type: string;
+      object: string;
+      mode: string;
+      granted: boolean;
+    };
+    DatabaseSize: {
+      name: string;
+      /**
+       * Format: int64
+       * @description -1 when unknown
+       */
+      bytes: number;
+    };
+    TableSize: {
+      schema: string;
+      name: string;
+      /** @enum {string} */
+      kind: "table" | "partitioned_table" | "materialized_view";
+      /** Format: int64 */
+      total_bytes: number;
+      /** Format: int64 */
+      table_bytes: number;
+      /** Format: int64 */
+      index_bytes: number;
+      /**
+       * Format: int64
+       * @description MariaDB; -1 when unknown
+       */
+      free_bytes: number;
+      /**
+       * Format: int64
+       * @description Estimate; -1 when unknown
+       */
+      rows: number;
     };
     ColumnList: {
       columns: components["schemas"]["Column"][];
@@ -3060,6 +3173,91 @@ export interface operations {
         content: {
           "application/json": {
             applied: number;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getServerSessions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Sessions and locks */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            sessions: components["schemas"]["DBSession"][];
+            locks: components["schemas"]["Lock"][];
+            database: string;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postServerStop: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          session_id: string;
+          /** @description End the session instead of stopping its statement */
+          terminate?: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description Stopped */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getServerSizes: {
+    parameters: {
+      query?: {
+        database?: string;
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Sizes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            databases: components["schemas"]["DatabaseSize"][];
+            tables?: components["schemas"]["TableSize"][];
+            database?: string;
           };
         };
       };

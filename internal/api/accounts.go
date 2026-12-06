@@ -31,11 +31,11 @@ func accountError(err error) error {
 	return err
 }
 
-// accountsTarget checks that the user may manage the database accounts of a
-// connection and opens a pool. Accounts belong to the whole server, so this
-// needs a role with structure rights on the whole connection, not just on
-// one database or schema.
-func (a *API) accountsTarget(ctx context.Context, r *http.Request, rc *Req, database string) (*target, *sql.DB, error) {
+// wholeConnectionTarget checks that the user may work with what belongs to
+// the whole database server (its accounts and sessions) and opens a pool.
+// That needs a role with structure rights on the whole connection, not just
+// on one database or schema.
+func (a *API) wholeConnectionTarget(ctx context.Context, r *http.Request, rc *Req, database string) (*target, *sql.DB, error) {
 	c, err := a.visibleConnection(r, rc)
 	if err != nil {
 		return nil, nil, err
@@ -82,7 +82,7 @@ func accountLabel(n driver.AccountName) string {
 func (a *API) getAccounts(w http.ResponseWriter, r *http.Request, rc *Req) error {
 	ctx, cancel := context.WithTimeout(r.Context(), introspectionTimeout)
 	defer cancel()
-	t, db, err := a.accountsTarget(ctx, r, rc, r.URL.Query().Get("database"))
+	t, db, err := a.wholeConnectionTarget(ctx, r, rc, r.URL.Query().Get("database"))
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func (a *API) getAccountGrants(w http.ResponseWriter, r *http.Request, rc *Req) 
 	q := r.URL.Query()
 	ctx, cancel := context.WithTimeout(r.Context(), introspectionTimeout)
 	defer cancel()
-	t, db, err := a.accountsTarget(ctx, r, rc, q.Get("database"))
+	t, db, err := a.wholeConnectionTarget(ctx, r, rc, q.Get("database"))
 	if err != nil {
 		return err
 	}
@@ -293,7 +293,7 @@ func accountFingerprint(database string, shown []sqlgen.Statement) string {
 
 // planAccount checks access and builds the statements of an account change.
 func (a *API) planAccount(ctx context.Context, r *http.Request, rc *Req, in *accountRequest) (*accountPlan, error) {
-	t, db, err := a.accountsTarget(ctx, r, rc, in.Database)
+	t, db, err := a.wholeConnectionTarget(ctx, r, rc, in.Database)
 	if err != nil {
 		return nil, err
 	}

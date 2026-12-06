@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Server overview: the sessions of a database server with their statements,
+  durations and waits, who blocks whom, the locks, and the sizes of
+  databases and their largest tables. Statements can be stopped and
+  sessions ended after a confirmation, on production connections also with
+  a passkey or TOTP code. Sessions and locks need a role on the whole
+  connection; sizes follow the user's roles.
 - Database users: list the users and roles of a server, create and drop
   them, set passwords, properties and memberships, and grant or revoke
   privileges on the server, databases, schemas, tables and sequences, each

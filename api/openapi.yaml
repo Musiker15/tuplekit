@@ -582,6 +582,50 @@ components:
             actions: { type: array, items: { $ref: "#/components/schemas/AccountAction" } }
         confirm: { type: string, description: "The account name, required for powerful rights and for dropping on a production connection" }
         fingerprint: { type: string, description: From the preview; required to apply }
+    DBSession:
+      type: object
+      required: [id, user, database, client, application, state, wait, query_seconds, transaction_seconds, query, blocked_by, background, own]
+      properties:
+        id: { type: string }
+        user: { type: string }
+        database: { type: string }
+        client: { type: string }
+        application: { type: string }
+        state: { type: string }
+        wait: { type: string }
+        query_seconds: { type: number, description: "-1 when no statement runs" }
+        transaction_seconds: { type: number, description: "-1 without an open transaction" }
+        query: { type: string, description: "Cut to 4000 characters" }
+        blocked_by: { type: array, items: { type: string } }
+        background: { type: boolean }
+        own: { type: boolean, description: "The session that read the list" }
+    Lock:
+      type: object
+      required: [session_id, type, object, mode, granted]
+      properties:
+        session_id: { type: string }
+        type: { type: string }
+        object: { type: string }
+        mode: { type: string }
+        granted: { type: boolean }
+    DatabaseSize:
+      type: object
+      required: [name, bytes]
+      properties:
+        name: { type: string }
+        bytes: { type: integer, format: int64, description: "-1 when unknown" }
+    TableSize:
+      type: object
+      required: [schema, name, kind, total_bytes, table_bytes, index_bytes, free_bytes, rows]
+      properties:
+        schema: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [table, partitioned_table, materialized_view] }
+        total_bytes: { type: integer, format: int64 }
+        table_bytes: { type: integer, format: int64 }
+        index_bytes: { type: integer, format: int64 }
+        free_bytes: { type: integer, format: int64, description: "MariaDB; -1 when unknown" }
+        rows: { type: integer, format: int64, description: "Estimate; -1 when unknown" }
     ColumnList:
       type: object
       required: [columns, editable, writable]
@@ -1425,6 +1469,62 @@ paths:
                 required: [applied]
                 properties:
                   applied: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/server/sessions:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getServerSessions
+      summary: Sessions and locks of the database server (Developer on the whole connection)
+      responses:
+        "200":
+          description: Sessions and locks
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions, locks, database]
+                properties:
+                  sessions: { type: array, items: { $ref: "#/components/schemas/DBSession" } }
+                  locks: { type: array, items: { $ref: "#/components/schemas/Lock" } }
+                  database: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/server/sessions/stop:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postServerStop
+      summary: Stop the statement of a session or end the session (Developer on the whole connection; on production connections confirmed by passkey or TOTP)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [session_id]
+              properties:
+                session_id: { type: string }
+                terminate: { type: boolean, description: "End the session instead of stopping its statement" }
+      responses:
+        "204": { description: Stopped }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/server/sizes:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getServerSizes
+      summary: Sizes of the databases the user can see and, for one database, of its largest tables
+      parameters:
+        - { name: database, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Sizes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [databases]
+                properties:
+                  databases: { type: array, items: { $ref: "#/components/schemas/DatabaseSize" } }
+                  tables: { type: array, items: { $ref: "#/components/schemas/TableSize" } }
+                  database: { type: string }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/export:
     parameters: [{ $ref: "#/components/parameters/id" }]
