@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/testcontainers/testcontainers-go"
+
 	"github.com/Musiker15/tuplekit/internal/authz"
 	"github.com/Musiker15/tuplekit/internal/data"
 	"github.com/Musiker15/tuplekit/internal/driver"
@@ -106,8 +108,11 @@ func TestTableDesignerAgainstRealServers(t *testing.T) {
 					oddCol = &c
 				}
 			}
-			if oddCol == nil || oddCol.Comment != `x'\y` || !strings.Contains(oddCol.Default, `a`) {
+			if oddCol == nil || oddCol.Comment != `x'\y` {
 				t.Fatalf("column with an odd name: %+v", oddCol)
+			}
+			if got := defaultOf(t, s, pg, "Kun'de", odd); got != `a'b\c` {
+				t.Fatalf("default value came back as %q", got)
 			}
 			if r := change(admin, "Kun'de", action(map[string]any{"kind": "add_column", "column": map[string]any{
 				"name": "bad", "type": "nosuchtype", "nullable": true, "default": map[string]any{"kind": "none"}, "comment": ""}}), ""); r.code() != "invalid_type" {
@@ -203,4 +208,82 @@ func insertSQL(pg bool, table, cols, values string) string {
 		return `INSERT INTO "` + strings.ReplaceAll(table, `"`, `""`) + `" (` + cols + `) VALUES (` + values + `)`
 	}
 	return "INSERT INTO `" + table + "` (" + cols + ") VALUES (" + values + ")"
+}
+
+// defaultOf inserts a row with only default values and reads one column back.
+func defaultOf(t *testing.T, s server, pg bool, table, column string) string {
+	t.Helper()
+	ctx := context.Background()
+	qt, qc := `"`+strings.ReplaceAll(table, `"`, `""`)+`"`, `"`+strings.ReplaceAll(column, `"`, `""`)+`"`
+	insert := "INSERT INTO " + qt + " DEFAULT VALUES"
+	if !pg {
+		qt, qc = "`"+strings.ReplaceAll(table, "`", "``")+"`", "`"+strings.ReplaceAll(column, "`", "``")+"`"
+		insert = "INSERT INTO " + qt + " () VALUES ()"
+	}
+	if _, err := s.admin.ExecContext(ctx, insert); err != nil {
+		t.Fatal(err)
+	}
+	var v string
+	if err := s.admin.QueryRowContext(ctx, "SELECT "+qc+" FROM "+qt+" WHERE "+qc+" IS NOT NULL").Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.admin.ExecContext(ctx, "DELETE FROM "+qt); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// The server quotes text with QUOTE(), whose backslash escapes would end a
+// literal early under NO_BACKSLASH_ESCAPES. The designer switches that mode
+// off for its own session; this server runs with it on.
+func TestDesignerWithNoBackslashEscapes(t *testing.T) {
+	image := ""
+	for _, i := range testImages() {
+		if strings.HasPrefix(i, "mariadb") {
+			image = i
+		}
+	}
+	if image == "" {
+		t.Skip("no MariaDB image in TUPLEKIT_TEST_IMAGES")
+	}
+	s := startServerWith(t, image, testcontainers.WithCmd("mariadbd", "--sql-mode=STRICT_TRANS_TABLES,NO_BACKSLASH_ESCAPES"))
+	ctx := context.Background()
+	var mode string
+	if err := s.admin.QueryRowContext(ctx, "SELECT @@GLOBAL.sql_mode").Scan(&mode); err != nil || !strings.Contains(mode, "NO_BACKSLASH_ESCAPES") {
+		t.Fatalf("sql_mode %q %v", mode, err)
+	}
+	e := newEnv(t)
+	e.cfg.Connections.AllowedHosts = append(e.cfg.Connections.AllowedHosts, s.host)
+	e.a.allow, _ = driver.NewAllowList(e.cfg.Connections.AllowedHosts)
+	admin := e.session(e.user("ann", authz.Admin), true, true)
+	var conn connectionView
+	e.do("POST", "/connections", map[string]any{"name": "srv", "engine": s.engine, "host": s.host, "port": s.port,
+		"database": "sample", "tls_mode": "disable", "username": "app", "password": "app-pw"}, admin).json(&conn)
+	value := `it\'s, ') x \\ y`
+	body := map[string]any{"database": "sample", "change": map[string]any{"create": map[string]any{
+		"name": "nbe", "comment": value, "primary_key": []string{"id"},
+		"columns": []any{
+			map[string]any{"name": "id", "type": "int", "nullable": false, "identity": true, "default": map[string]any{"kind": "none"}, "comment": ""},
+			map[string]any{"name": "note", "type": "varchar(50)", "nullable": true, "default": map[string]any{"kind": "value", "value": value}, "comment": value},
+		},
+	}}}
+	r := e.do("POST", "/connections/"+conn.ID+"/ddl/preview", body, admin)
+	if r.Code != http.StatusOK {
+		t.Fatalf("preview: %d %s", r.Code, r.Body.String())
+	}
+	var p struct {
+		Fingerprint string `json:"fingerprint"`
+	}
+	r.json(&p)
+	body["fingerprint"] = p.Fingerprint
+	if r := e.do("POST", "/connections/"+conn.ID+"/ddl/apply", body, admin); r.Code != http.StatusOK {
+		t.Fatalf("apply: %d %s", r.Code, r.Body.String())
+	}
+	if got := defaultOf(t, s, false, "nbe", "note"); got != value {
+		t.Fatalf("default came back as %q, want %q", got, value)
+	}
+	var comment string
+	if err := s.admin.QueryRowContext(ctx, "SELECT TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'sample' AND TABLE_NAME = 'nbe'").Scan(&comment); err != nil || comment != value {
+		t.Fatalf("comment came back as %q %v", comment, err)
+	}
 }

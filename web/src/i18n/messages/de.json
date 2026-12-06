@@ -563,5 +563,6 @@
   "design.check_op_not_null": "ist nicht leer (IS NOT NULL)",
   "design.add_condition": "Bedingung hinzufügen",
   "design.remove_condition": "Bedingung entfernen",
-  "error.invalid_check": "Jede Bedingung braucht eine vorhandene Spalte, einen Operator aus der Liste und, außer bei „ist nicht leer“, einen Wert."
+  "error.invalid_check": "Jede Bedingung braucht eine vorhandene Spalte, einen Operator aus der Liste und, außer bei „ist nicht leer“, einen Wert.",
+  "error.use_identity": "Serial ist eine Kurzform, kein Datentyp. Einen Ganzzahltyp wählen und das automatische Nummerieren einschalten."
 }

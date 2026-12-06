@@ -301,6 +301,12 @@ func (Driver) QuoteValues(ctx context.Context, conn *sql.Conn, items []driver.Qu
 			ptrs[i] = &vals[i]
 		}
 		if err := conn.QueryRowContext(ctx, "SELECT "+strings.Join(exprs, ", "), args...).Scan(ptrs...); err != nil {
+			// to_regtype refuses malformed names and impossible sizes with an
+			// error instead of NULL (syntax error, invalid parameter value).
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && (pgErr.Code == "42601" || pgErr.Code == "22023" || pgErr.Code == "42704") {
+				return nil, fmt.Errorf("%w: %s", driver.ErrUnknownType, pgErr.Message)
+			}
 			return nil, err
 		}
 		for i, v := range vals {
