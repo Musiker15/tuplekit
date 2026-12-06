@@ -86,6 +86,8 @@ var expected = map[string][]string{
 	"explore.schema_object":           dataRoleUsers,
 	"ddl.object_drop_preview":         designers,
 	"ddl.object_drop_apply":           designers,
+	"ddl.definition_preview":          designers,
+	"ddl.definition_apply":            designers,
 	"accounts.list":                   designers,
 	"accounts.grants":                 designers,
 	"accounts.preview":                designers,
@@ -122,6 +124,7 @@ var hiddenAs404 = map[string]bool{
 	"accounts.list": true, "accounts.grants": true, "accounts.preview": true, "accounts.apply": true,
 	"server.sessions": true, "server.stop": true, "server.sizes": true,
 	"explore.schema_objects": true, "explore.schema_object": true, "ddl.object_drop_preview": true, "ddl.object_drop_apply": true,
+	"ddl.definition_preview": true, "ddl.definition_apply": true,
 }
 
 // sampleQuery and sampleBody make requests that pass validation, so the
@@ -154,11 +157,16 @@ var sampleBody = map[string]any{
 	"server.stop":             map[string]any{"session_id": "123"},
 	"ddl.object_drop_preview": sampleDrop,
 	"ddl.object_drop_apply":   sampleDrop,
+	"ddl.definition_preview":  sampleDefinition,
+	"ddl.definition_apply":    sampleDefinition,
 	"sql.saved_create":        map[string]any{"name": "q", "sql": "SELECT 1"},
 	"sql.saved_update":        map[string]any{"name": "q", "sql": "SELECT 1"},
 }
 
 var sampleDrop = map[string]any{"database": "shop", "schema": "public", "kind": "sequence", "name": "s"}
+
+var sampleDefinition = map[string]any{"database": "shop", "schema": "public", "kind": "function",
+	"sql": "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'"}
 
 var sampleAccount = map[string]any{"change": map[string]any{"account": map[string]any{"name": "app"}, "drop": true}}
 

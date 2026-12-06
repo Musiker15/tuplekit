@@ -100,6 +100,8 @@ func (a *API) Routes() []Route {
 		{get, "/connections/{id}/schema-objects/definition", "explore.schema_object", Active, "", false, a.getSchemaObject},
 		{post, "/connections/{id}/schema-objects/drop/preview", "ddl.object_drop_preview", Active, "", false, a.postDropObjectPreview},
 		{post, "/connections/{id}/schema-objects/drop/apply", "ddl.object_drop_apply", Active, "", false, a.postDropObjectApply},
+		{post, "/connections/{id}/schema-objects/write/preview", "ddl.definition_preview", Active, "", false, a.postDefinitionPreview},
+		{post, "/connections/{id}/schema-objects/write/apply", "ddl.definition_apply", Active, "", false, a.postDefinitionApply},
 		{get, "/connections/{id}/columns", "data.columns", Active, "", false, a.getColumns},
 		{post, "/connections/{id}/rows/query", "data.query", Active, "", false, a.postRowsQuery},
 		{post, "/connections/{id}/rows/preview", "data.preview", Active, "", false, a.postRowsPreview},

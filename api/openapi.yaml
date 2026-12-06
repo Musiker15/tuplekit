@@ -630,7 +630,7 @@ components:
       type: object
       required: [kind, schema, name, signature, detail, comment]
       properties:
-        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event] }
+        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event, view] }
         schema: { type: string }
         name: { type: string }
         signature: { type: string, description: "Argument types of a PostgreSQL function or procedure" }
@@ -657,10 +657,27 @@ components:
       properties:
         database: { type: string }
         schema: { type: string }
-        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event] }
+        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event, view] }
         name: { type: string }
         signature: { type: string, description: "PostgreSQL: the argument types of a function or procedure, or the table of a trigger" }
         confirm: { type: string, description: "The object name, required on a production connection" }
+        fingerprint: { type: string, description: From the preview; required to apply }
+    WriteDefinition:
+      type: object
+      required: [database, kind, sql]
+      properties:
+        database: { type: string }
+        schema: { type: string, description: "PostgreSQL: required; names without a schema land here" }
+        kind: { type: string, enum: [view, function, procedure, trigger, event] }
+        sql: { type: string, description: "One CREATE statement of this kind; OR REPLACE only when replaces is set" }
+        replaces:
+          type: object
+          description: The object the statement changes; leave out for a new object
+          required: [name]
+          properties:
+            name: { type: string }
+            signature: { type: string, description: "PostgreSQL: the argument types of a function or procedure, or the table of a trigger" }
+        confirm: { type: string, description: "The name of the replaced object, required on a production connection" }
         fingerprint: { type: string, description: From the preview; required to apply }
     ColumnList:
       type: object
@@ -1584,7 +1601,7 @@ paths:
       parameters:
         - { name: database, in: query, required: true, schema: { type: string } }
         - { name: schema, in: query, schema: { type: string } }
-        - { name: kind, in: query, required: true, schema: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event] } }
+        - { name: kind, in: query, required: true, schema: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event, view] } }
         - { name: name, in: query, required: true, schema: { type: string } }
         - name: signature
           in: query
@@ -1597,10 +1614,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [definition, writable]
+                required: [definition, writable, editable]
                 properties:
                   definition: { $ref: "#/components/schemas/ObjectDefinition" }
                   writable: { type: boolean, description: The user may drop it }
+                  editable: { type: boolean, description: "The user may change it in the definition editor: Developer on the whole database" }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/schema-objects/drop/preview:
     parameters: [{ $ref: "#/components/parameters/id" }]
@@ -1634,6 +1652,38 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/DropObject" } } }
       responses:
         "204": { description: Dropped }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/schema-objects/write/preview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postDefinitionPreview
+      summary: Check a CREATE statement of the definition editor and show what runs (Developer on the whole database)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/WriteDefinition" } } }
+      responses:
+        "200":
+          description: Statement
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statements, fingerprint, confirm_required]
+                properties:
+                  statements: { type: array, items: { $ref: "#/components/schemas/Statement" } }
+                  fingerprint: { type: string }
+                  confirm_required: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/schema-objects/write/apply:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postDefinitionApply
+      summary: Run the CREATE statement as previewed (Developer on the whole database)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/WriteDefinition" } } }
+      responses:
+        "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/export:
     parameters: [{ $ref: "#/components/parameters/id" }]

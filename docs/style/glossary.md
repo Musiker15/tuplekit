@@ -77,4 +77,5 @@ German texts avoid addressing the user directly: "Tabelle löschen", not
 | domain | Domain | PostgreSQL |
 | event | Event | MariaDB, a scheduled statement |
 | definition | Definition | The statement that creates an object |
+| definition editor | Definitions-Editor | Writes a view, function, procedure, trigger or event as a CREATE statement |
 | powerful (right) | weitreichend | Rights over the whole server or other accounts; need the account name as confirmation |

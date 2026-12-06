@@ -8,7 +8,7 @@ import { StructureView } from "../components/StructureView";
 import { Alert, PageHeader, Section } from "../components/ui";
 import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
-import { type ObjectRef, parseExplore } from "../lib/explore";
+import { type ObjectRef, objectHref, parseExplore } from "../lib/explore";
 import { useLoad } from "../lib/useLoad";
 
 export function ExplorePage() {
@@ -48,9 +48,19 @@ export function ExplorePage() {
         title={ref.o}
         description={data?.object?.comment || undefined}
         actions={
-          <Link to={sqlHref(ref)} className="text-accent underline">
-            {t("explore.open_sql")}
-          </Link>
+          <div className="flex flex-wrap gap-4">
+            {data?.object?.type === "view" && (
+              <Link
+                to={objectHref({ c: ref.c, d: ref.d, s: ref.s, k: "view", o: ref.o, g: "" })}
+                className="text-accent underline"
+              >
+                {t("explore.view_definition")}
+              </Link>
+            )}
+            <Link to={sqlHref(ref)} className="text-accent underline">
+              {t("explore.open_sql")}
+            </Link>
+          </div>
         }
       />
       {error !== null && <Alert>{errorText(t, error)}</Alert>}

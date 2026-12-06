@@ -121,7 +121,7 @@ func (a *API) editorTarget(r *http.Request, rc *Req, database, schema string) (*
 	level := rc.Principal.DataLevel(c.ID, database, "")
 	if level < authz.Read {
 		return nil, 0, &Error{Status: http.StatusForbidden, Code: "editor_needs_database_role",
-			Message: "the SQL editor needs a role on the whole database"}
+			Message: "free SQL needs a role on the whole database"}
 	}
 	return &target{conn: c, drv: d, database: database, schema: schema}, level, nil
 }

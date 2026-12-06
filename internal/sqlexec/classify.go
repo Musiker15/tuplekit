@@ -57,11 +57,21 @@ var writeWords = map[string]bool{
 type Token struct {
 	Text  string
 	Depth int // parenthesis depth
+	// Pos and End are the rune offsets of the token in the text, so a
+	// quoted name can be read back.
+	Pos, End int
 }
 
-func isWordStart(c rune) bool { return unicode.IsLetter(c) || c == '_' }
+// Both servers take every character outside ASCII as part of an unquoted
+// name, symbols and non-breaking spaces included; only ASCII blanks
+// separate words.
+func isWordStart(c rune) bool { return unicode.IsLetter(c) || c == '_' || c >= 0x80 }
 func isWordPart(c rune) bool {
-	return unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' || c == '$'
+	return unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' || c == '$' || c >= 0x80
+}
+
+func isBlank(c rune) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'
 }
 
 // Tokens splits SQL into words and symbols and skips string literals,
@@ -74,8 +84,9 @@ func Tokens(sql string, syn Syntax) []Token {
 	inExec := 0 // open MariaDB executable comments
 	for i := 0; i < len(r); {
 		c := r[i]
+		start := i
 		switch {
-		case unicode.IsSpace(c):
+		case isBlank(c):
 			i++
 		case c == '-' && i+1 < len(r) && r[i+1] == '-', c == '#' && syn == MariaDB:
 			for i < len(r) && r[i] != '\n' {
@@ -107,7 +118,7 @@ func Tokens(sql string, syn Syntax) []Token {
 				}
 			}
 			i = skipQuoted(r, i, backslash)
-			out = append(out, Token{Text: "<literal>", Depth: depth})
+			out = append(out, Token{Text: "<literal>", Depth: depth, Pos: start, End: i})
 		case c == '$' && syn == Postgres:
 			// Dollar quoting: $tag$ ... $tag$. $1 is a parameter: only its
 			// digits belong to it, so "$0A$$" is $0 followed by the name A$$.
@@ -116,7 +127,7 @@ func Tokens(sql string, syn Syntax) []Token {
 				for j < len(r) && unicode.IsDigit(r[j]) {
 					j++
 				}
-				out = append(out, Token{Text: "$", Depth: depth})
+				out = append(out, Token{Text: "$", Depth: depth, Pos: start, End: j})
 				i = j
 				continue
 			}
@@ -130,30 +141,30 @@ func Tokens(sql string, syn Syntax) []Token {
 				} else {
 					i = j + 1 + end + len(tag)
 				}
-				out = append(out, Token{Text: "<literal>", Depth: depth})
+				out = append(out, Token{Text: "<literal>", Depth: depth, Pos: start, End: i})
 				continue
 			}
-			out = append(out, Token{Text: "$", Depth: depth})
+			out = append(out, Token{Text: "$", Depth: depth, Pos: start, End: i + 1})
 			i++
 		case isWordStart(c):
 			j := i
 			for j < len(r) && isWordPart(r[j]) {
 				j++
 			}
-			out = append(out, Token{Text: strings.ToUpper(string(r[i:j])), Depth: depth})
+			out = append(out, Token{Text: strings.ToUpper(string(r[i:j])), Depth: depth, Pos: i, End: j})
 			i = j
 		case c == '(':
-			out = append(out, Token{Text: "(", Depth: depth})
+			out = append(out, Token{Text: "(", Depth: depth, Pos: i, End: i + 1})
 			depth++
 			i++
 		case c == ')':
 			if depth > 0 {
 				depth--
 			}
-			out = append(out, Token{Text: ")", Depth: depth})
+			out = append(out, Token{Text: ")", Depth: depth, Pos: i, End: i + 1})
 			i++
 		default:
-			out = append(out, Token{Text: string(c), Depth: depth})
+			out = append(out, Token{Text: string(c), Depth: depth, Pos: i, End: i + 1})
 			i++
 		}
 	}

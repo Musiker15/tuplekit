@@ -17,7 +17,7 @@ import {
 } from "../components/ui";
 import { catalogs, type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
-import { parseObjectRef, type SchemaObjectRef } from "../lib/explore";
+import { objectEditHref, parseObjectRef, type SchemaObjectRef } from "../lib/explore";
 import { useTreeRefresh } from "../lib/tree";
 import { useLoad } from "../lib/useLoad";
 
@@ -173,10 +173,17 @@ export function ObjectPage() {
         title={g && k !== "trigger" ? `${o}(${g})` : o}
         description={t("obj.in", { kind: kindLabel, where })}
         actions={
-          data?.writable && (
-            <Button variant="danger" onPress={() => setDropping(true)}>
-              {t("obj.drop")}
-            </Button>
+          (data?.editable || data?.writable) && (
+            <div className="flex flex-wrap gap-2">
+              {data.editable && (
+                <Button onPress={() => void navigate(objectEditHref(ref))}>{t("obj.edit")}</Button>
+              )}
+              {data.writable && (
+                <Button variant="danger" onPress={() => setDropping(true)}>
+                  {t("obj.drop")}
+                </Button>
+              )}
+            </div>
           )
         }
       />

@@ -7,7 +7,14 @@ import { Button, type Key, Tree, TreeItem, TreeItemContent } from "react-aria-co
 import { api, call, type Connection, type Schemas } from "../api/client";
 import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
-import { accountsHref, exploreHref, newTableHref, objectHref, serverHref } from "../lib/explore";
+import {
+  accountsHref,
+  exploreHref,
+  newObjectHref,
+  newTableHref,
+  objectHref,
+  serverHref,
+} from "../lib/explore";
 import { useLoad } from "../lib/useLoad";
 import { canManageAccounts, useSession } from "../session";
 import { EnvironmentBadge } from "./Shell";
@@ -283,13 +290,19 @@ export function ObjectTree() {
       return [<Status key="l" id={key} text={t("tree.loading")} />];
     if (state.errors[key]) return [<Status key="e" id={key} text={state.errors[key] ?? ""} />];
     const list = state.objects[key] ?? [];
-    // The last entry of every schema opens the table designer for a new table.
+    // The last entries of every schema open the table designer for a new
+    // table and the definition editor for a new view, function or trigger.
     const create = (
+      [
+        ["n", t("tree.new_table"), newTableHref({ c: c.id, d, s })],
+        ["m", t("tree.new_object"), newObjectHref({ c: c.id, d, s })],
+      ] as const
+    ).map(([prefix, label, href]) => (
       <TreeItem
-        key={`n:${key}`}
-        id={`n:${key}`}
-        textValue={t("tree.new_table")}
-        href={newTableHref({ c: c.id, d, s })}
+        key={`${prefix}:${key}`}
+        id={`${prefix}:${key}`}
+        textValue={label}
+        href={href}
         className={itemClass}
       >
         <TreeItemContent>
@@ -298,12 +311,12 @@ export function ObjectTree() {
               style={indent(level)}
               className="flex min-w-0 items-center gap-2 pl-7 text-accent"
             >
-              {t("tree.new_table")}
+              {label}
             </span>
           )}
         </TreeItemContent>
       </TreeItem>
-    );
+    ));
     const groups = groupItems(c, d, s, key);
     const groupError = state.errors[`o:${key}`]
       ? [<Status key="oe" id={`o:${key}`} text={state.errors[`o:${key}`] ?? ""} />]
@@ -313,7 +326,7 @@ export function ObjectTree() {
         ...(groups.length === 0 || !query
           ? [<Status key="n" id={key} text={query ? t("tree.no_match") : t("tree.empty")} />]
           : []),
-        create,
+        ...create,
         ...groups,
         ...groupError,
       ];
@@ -341,7 +354,7 @@ export function ObjectTree() {
         </TreeItemContent>
       </TreeItem>
     ));
-    return [...items, create, ...groups, ...groupError];
+    return [...items, ...create, ...groups, ...groupError];
   };
 
   return (

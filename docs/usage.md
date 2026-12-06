@@ -32,6 +32,29 @@ as the constructors of a range type) are left out.
   shown first; objects that depend on it are not deleted with it, so the
   server refuses instead. On a production connection you type the name to
   confirm.
+- A view's page in the tree has a Definition link that opens the same kind of
+  page for the view.
+
+### Definition editor
+
+The definition editor writes views, functions, procedures, triggers and, on
+MariaDB, events as one `CREATE` statement. It needs the Developer role on the
+whole database, because the statement can name any schema.
+
+- **New object…** at the end of a schema or database opens the editor with an
+  example of the chosen kind. Names without a schema end up in the schema the
+  page shows. A new object is written without `OR REPLACE`.
+- **Edit** on an object's page starts from the server's definition with
+  `OR REPLACE`. The statement must keep the object's name (and, for a
+  PostgreSQL trigger, its table); create other objects with **New object…**.
+  Changing a PostgreSQL function's arguments creates a second function next
+  to the first, but an existing function with those arguments is not
+  overwritten. On a production connection you type the name to confirm.
+- Ctrl+Enter or **Show SQL** shows the statement before it runs. The server
+  runs exactly this one statement; a second statement after it is refused.
+  Write the object's name plainly: Unicode escapes (`U&"..."`), MariaDB's
+  executable comments (`/*! ... */`) and backslashes before the name are
+  refused, because the server may read them differently.
 
 ## Data table
 

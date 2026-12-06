@@ -22,7 +22,7 @@ import (
 
 var objectKinds = map[string]bool{
 	driver.KindFunction: true, driver.KindProcedure: true, driver.KindTrigger: true, driver.KindSequence: true,
-	driver.KindType: true, driver.KindDomain: true, driver.KindEvent: true,
+	driver.KindType: true, driver.KindDomain: true, driver.KindEvent: true, driver.KindView: true,
 }
 
 func (a *API) getSchemaObjects(w http.ResponseWriter, r *http.Request, rc *Req) error {
@@ -105,6 +105,8 @@ func (a *API) getSchemaObject(w http.ResponseWriter, r *http.Request, rc *Req) e
 	writeJSON(w, http.StatusOK, map[string]any{
 		"definition": def,
 		"writable":   rc.Principal.DataLevel(t.conn.ID, t.database, t.schema) >= authz.Structure,
+		// The definition editor needs the role on the whole database.
+		"editable": editableKind(t.drv, o.Kind) && canEditDefinitions(rc, t.conn.ID, t.database),
 	})
 	return nil
 }

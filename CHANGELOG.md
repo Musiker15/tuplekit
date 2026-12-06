@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Definition editor: create views, functions, procedures, triggers and, on
+  MariaDB, events with a `CREATE` statement, or change them with
+  `CREATE OR REPLACE` starting from the server's definition. The statement
+  is shown before it runs, the server runs only this one statement, a change
+  can only replace the object it was opened for, and on production
+  connections the name is typed to confirm it. It needs the
+  Developer role on the whole database. Views now have a page with their
+  definition and can be deleted there.
 - Functions, procedures, triggers and sequences in the object tree, on
   PostgreSQL also types and domains, on MariaDB events, each with its
   details and its definition. Developers can delete them after an SQL

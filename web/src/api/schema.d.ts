@@ -1042,6 +1042,44 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/schema-objects/write/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Check a CREATE statement of the definition editor and show what runs (Developer on the whole database) */
+    post: operations["postDefinitionPreview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/schema-objects/write/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run the CREATE statement as previewed (Developer on the whole database) */
+    post: operations["postDefinitionApply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/export": {
     parameters: {
       query?: never;
@@ -1818,7 +1856,8 @@ export interface components {
     };
     SchemaObject: {
       /** @enum {string} */
-      kind: "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event";
+      kind:
+        "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event" | "view";
       schema: string;
       name: string;
       /** @description Argument types of a PostgreSQL function or procedure */
@@ -1841,11 +1880,31 @@ export interface components {
       database: string;
       schema?: string;
       /** @enum {string} */
-      kind: "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event";
+      kind:
+        "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event" | "view";
       name: string;
       /** @description PostgreSQL: the argument types of a function or procedure, or the table of a trigger */
       signature?: string;
       /** @description The object name, required on a production connection */
+      confirm?: string;
+      /** @description From the preview; required to apply */
+      fingerprint?: string;
+    };
+    WriteDefinition: {
+      database: string;
+      /** @description PostgreSQL: required; names without a schema land here */
+      schema?: string;
+      /** @enum {string} */
+      kind: "view" | "function" | "procedure" | "trigger" | "event";
+      /** @description One CREATE statement of this kind; OR REPLACE only when replaces is set */
+      sql: string;
+      /** @description The object the statement changes; leave out for a new object */
+      replaces?: {
+        name: string;
+        /** @description PostgreSQL: the argument types of a function or procedure, or the table of a trigger */
+        signature?: string;
+      };
+      /** @description The name of the replaced object, required on a production connection */
       confirm?: string;
       /** @description From the preview; required to apply */
       fingerprint?: string;
@@ -3411,7 +3470,8 @@ export interface operations {
       query: {
         database: string;
         schema?: string;
-        kind: "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event";
+        kind:
+          "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event" | "view";
         name: string;
         /** @description PostgreSQL: the argument types of a function or procedure, or the table of a trigger */
         signature?: string;
@@ -3434,6 +3494,8 @@ export interface operations {
             definition: components["schemas"]["ObjectDefinition"];
             /** @description The user may drop it */
             writable: boolean;
+            /** @description The user may change it in the definition editor: Developer on the whole database */
+            editable: boolean;
           };
         };
       };
@@ -3488,6 +3550,62 @@ export interface operations {
     };
     responses: {
       /** @description Dropped */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postDefinitionPreview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WriteDefinition"];
+      };
+    };
+    responses: {
+      /** @description Statement */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            statements: components["schemas"]["Statement"][];
+            fingerprint: string;
+            confirm_required: boolean;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postDefinitionApply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WriteDefinition"];
+      };
+    };
+    responses: {
+      /** @description Done */
       204: {
         headers: {
           [name: string]: unknown;
