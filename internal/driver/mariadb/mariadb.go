@@ -275,7 +275,15 @@ func (Driver) ResolveTable(ctx context.Context, db *sql.DB, database, _, table s
 	if errors.Is(err, sql.ErrNoRows) {
 		return n, false, nil
 	}
-	return n, err == nil, err
+	if err != nil {
+		return n, false, err
+	}
+	// information_schema may compare without regard to case. Only the exact
+	// name counts, so a role on one database never reaches another.
+	if n.Database != database || n.Name != table {
+		return driver.TableName{}, false, nil
+	}
+	return n, true, nil
 }
 
 // Columns implements driver.Inspector.
