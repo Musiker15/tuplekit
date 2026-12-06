@@ -7,13 +7,25 @@ import { Button, type Key, Tree, TreeItem, TreeItemContent } from "react-aria-co
 import { api, call, type Connection, type Schemas } from "../api/client";
 import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
-import { accountsHref, exploreHref, newTableHref, serverHref } from "../lib/explore";
+import { accountsHref, exploreHref, newTableHref, objectHref, serverHref } from "../lib/explore";
 import { useLoad } from "../lib/useLoad";
 import { canManageAccounts, useSession } from "../session";
 import { EnvironmentBadge } from "./Shell";
 
 type DbList = Schemas["DatabaseList"];
 type DbObject = Schemas["DbObject"];
+type SchemaObject = Schemas["SchemaObject"];
+
+/** Order of the groups below the tables and views. */
+const objectKinds = [
+  "function",
+  "procedure",
+  "trigger",
+  "sequence",
+  "type",
+  "domain",
+  "event",
+] as const;
 
 const SEP = "\u0000";
 const dbKey = (c: string, d: string) => `d:${c}${SEP}${d}`;
@@ -23,11 +35,19 @@ type State = {
   databases: Record<string, DbList>;
   schemas: Record<string, Schemas["Schema"][]>;
   objects: Record<string, DbObject[]>;
+  others: Record<string, SchemaObject[]>;
   errors: Record<string, string>;
   loading: Record<string, boolean>;
 };
 
-const emptyState: State = { databases: {}, schemas: {}, objects: {}, errors: {}, loading: {} };
+const emptyState: State = {
+  databases: {},
+  schemas: {},
+  objects: {},
+  others: {},
+  errors: {},
+  loading: {},
+};
 
 function Chevron({ expanded }: { expanded: boolean }) {
   return (
@@ -82,6 +102,28 @@ export function ObjectTree() {
 
   const patch = (fn: (s: State) => State) => setState((s) => fn(s));
 
+  // Tables and views are needed; the other objects load on their own, so a
+  // failure there leaves the tables in place and only shows a note.
+  const store = useCallback(
+    (
+      key: string,
+      res: PromiseSettledResult<DbObject[]>,
+      others: PromiseSettledResult<SchemaObject[]>,
+    ) => {
+      if (res.status === "rejected") throw res.reason;
+      setState((st) => ({
+        ...st,
+        objects: { ...st.objects, [key]: res.value },
+        others: { ...st.others, [key]: others.status === "fulfilled" ? others.value : [] },
+        errors: {
+          ...st.errors,
+          [`o:${key}`]: others.status === "rejected" ? errorText(t, others.reason) : "",
+        },
+      }));
+    },
+    [t],
+  );
+
   const load = useCallback(
     async (key: string, q: string) => {
       const [kind, rest = ""] = [key.slice(0, 1), key.slice(2)];
@@ -107,20 +149,34 @@ export function ObjectTree() {
             );
             patch((st) => ({ ...st, schemas: { ...st.schemas, [key]: res } }));
           } else {
-            const res = await call(
-              api.GET("/connections/{id}/objects", {
-                params: { path: { id: c }, query: { database: d, q } },
-              }),
-            );
-            patch((st) => ({ ...st, objects: { ...st.objects, [key]: res } }));
+            const [res, others] = await Promise.allSettled([
+              call(
+                api.GET("/connections/{id}/objects", {
+                  params: { path: { id: c }, query: { database: d, q } },
+                }),
+              ),
+              call(
+                api.GET("/connections/{id}/schema-objects", {
+                  params: { path: { id: c }, query: { database: d, q } },
+                }),
+              ),
+            ]);
+            store(key, res, others);
           }
         } else if (kind === "s") {
-          const res = await call(
-            api.GET("/connections/{id}/objects", {
-              params: { path: { id: c }, query: { database: d, schema: s, q } },
-            }),
-          );
-          patch((st) => ({ ...st, objects: { ...st.objects, [key]: res } }));
+          const [res, others] = await Promise.allSettled([
+            call(
+              api.GET("/connections/{id}/objects", {
+                params: { path: { id: c }, query: { database: d, schema: s, q } },
+              }),
+            ),
+            call(
+              api.GET("/connections/{id}/schema-objects", {
+                params: { path: { id: c }, query: { database: d, schema: s, q } },
+              }),
+            ),
+          ]);
+          store(key, res, others);
         }
       } catch (e) {
         patch((st) => ({ ...st, errors: { ...st.errors, [key]: errorText(t, e) } }));
@@ -128,12 +184,13 @@ export function ObjectTree() {
         patch((st) => ({ ...st, loading: { ...st.loading, [key]: false } }));
       }
     },
-    [state.databases, t],
+    [state.databases, t, store],
   );
 
   const onExpandedChange = (keys: Set<Key>) => {
     for (const k of keys) {
-      if (!expanded.has(k)) void load(String(k), query);
+      // Groups of functions and the like are loaded with their schema.
+      if (!expanded.has(k) && !String(k).startsWith("g:")) void load(String(k), query);
     }
     setExpanded(keys);
   };
@@ -158,6 +215,68 @@ export function ObjectTree() {
     },
     [],
   );
+
+  // Functions, triggers, sequences and the other objects, one group per kind.
+  const groupItems = (c: Connection, d: string, s: string, key: string) => {
+    const others = state.others[key] ?? [];
+    return objectKinds.flatMap((kind) => {
+      const list = others.filter((o) => o.kind === kind);
+      if (list.length === 0) return [];
+      const gk = `g:${key}${SEP}${kind}`;
+      const label = t(`tree.group.${kind}`);
+      return [
+        <TreeItem key={gk} id={gk} textValue={label} hasChildItems className={itemClass}>
+          <TreeItemContent>
+            {({ isExpanded, level }) => (
+              <span style={indent(level)} className="flex min-w-0 items-center gap-1">
+                <Chevron expanded={isExpanded} />
+                <span className="truncate">{label}</span>
+                <span className="shrink-0 text-xs text-muted">{list.length}</span>
+              </span>
+            )}
+          </TreeItemContent>
+          {list.map((o) => {
+            const ok = `${gk}${SEP}${o.table ?? ""}${SEP}${o.name}${SEP}${o.signature}`;
+            return (
+              <TreeItem
+                key={ok}
+                id={ok}
+                textValue={o.name}
+                // A PostgreSQL trigger is named per table, so the table tells it apart.
+                href={objectHref({
+                  c: c.id,
+                  d,
+                  s,
+                  k: kind,
+                  o: o.name,
+                  g: kind === "trigger" ? (o.table ?? "") : o.signature,
+                })}
+                className={itemClass}
+              >
+                <TreeItemContent>
+                  {({ level }) => (
+                    <span style={indent(level)} className="flex min-w-0 items-center gap-2 pl-7">
+                      <span className="truncate" title={o.name}>
+                        {o.name}
+                      </span>
+                      {(o.signature || o.table) && (
+                        <span
+                          className="truncate text-xs text-muted"
+                          title={o.signature || o.table}
+                        >
+                          {o.signature ? `(${o.signature})` : o.table}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </TreeItemContent>
+              </TreeItem>
+            );
+          })}
+        </TreeItem>,
+      ];
+    });
+  };
 
   const objectItems = (c: Connection, d: string, s: string, key: string) => {
     if (state.loading[key] && !state.objects[key])
@@ -185,10 +304,18 @@ export function ObjectTree() {
         </TreeItemContent>
       </TreeItem>
     );
+    const groups = groupItems(c, d, s, key);
+    const groupError = state.errors[`o:${key}`]
+      ? [<Status key="oe" id={`o:${key}`} text={state.errors[`o:${key}`] ?? ""} />]
+      : [];
     if (list.length === 0)
       return [
-        <Status key="n" id={key} text={query ? t("tree.no_match") : t("tree.empty")} />,
+        ...(groups.length === 0 || !query
+          ? [<Status key="n" id={key} text={query ? t("tree.no_match") : t("tree.empty")} />]
+          : []),
         create,
+        ...groups,
+        ...groupError,
       ];
     const items = list.map((o) => (
       <TreeItem
@@ -214,7 +341,7 @@ export function ObjectTree() {
         </TreeItemContent>
       </TreeItem>
     ));
-    return [...items, create];
+    return [...items, create, ...groups, ...groupError];
   };
 
   return (

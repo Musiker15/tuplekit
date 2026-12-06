@@ -45,3 +45,23 @@ export function serverHref(connectionId: string): string {
 export function accountsHref(connectionId: string): string {
   return `/accounts?${new URLSearchParams({ c: connectionId }).toString()}`;
 }
+
+/** A function, trigger, sequence or other schema object. */
+export type SchemaObjectRef = { c: string; d: string; s: string; k: string; o: string; g: string };
+
+export function objectHref(ref: SchemaObjectRef): string {
+  const p = new URLSearchParams({ c: ref.c, d: ref.d, k: ref.k, o: ref.o });
+  if (ref.s) p.set("s", ref.s);
+  if (ref.g) p.set("g", ref.g);
+  return `/object?${p.toString()}`;
+}
+
+export function parseObjectRef(search: string): SchemaObjectRef | null {
+  const p = new URLSearchParams(search);
+  const c = p.get("c");
+  const d = p.get("d");
+  const k = p.get("k");
+  const o = p.get("o");
+  if (!c || !d || !k || !o) return null;
+  return { c, d, s: p.get("s") ?? "", k, o, g: p.get("g") ?? "" };
+}

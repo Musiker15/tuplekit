@@ -183,7 +183,7 @@ func (Driver) Schemas(context.Context, *sql.DB) ([]driver.Schema, error) {
 func (Driver) Objects(ctx context.Context, db *sql.DB, database, _, query string) ([]driver.Object, error) {
 	rows, err := db.QueryContext(ctx, `SELECT TABLE_NAME, TABLE_TYPE, TABLE_COMMENT, coalesce(TABLE_ROWS, -1)
 		FROM information_schema.TABLES
-		WHERE TABLE_SCHEMA = ? AND (? = '' OR LOCATE(LOWER(?), LOWER(TABLE_NAME)) > 0)
+		WHERE TABLE_SCHEMA = ? AND TABLE_TYPE <> 'SEQUENCE' AND (? = '' OR LOCATE(LOWER(?), LOWER(TABLE_NAME)) > 0)
 		ORDER BY TABLE_NAME`, database, query, query)
 	if err != nil {
 		return nil, err

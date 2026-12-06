@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Functions, procedures, triggers and sequences in the object tree, on
+  PostgreSQL also types and domains, on MariaDB events, each with its
+  details and its definition. Developers can delete them after an SQL
+  preview; on production connections the name is typed to confirm. MariaDB
+  sequences are no longer listed as tables.
 - Server overview: the sessions of a database server with their statements,
   durations and waits, who blocks whom, the locks, and the sizes of
   databases and their largest tables. Statements can be stopped and
