@@ -114,9 +114,18 @@ func TestTableDesignerAgainstRealServers(t *testing.T) {
 			if got := defaultOf(t, s, pg, "Kun'de", odd); got != `a'b\c` {
 				t.Fatalf("default value came back as %q", got)
 			}
-			if r := change(admin, "Kun'de", action(map[string]any{"kind": "add_column", "column": map[string]any{
-				"name": "bad", "type": "nosuchtype", "nullable": true, "default": map[string]any{"kind": "none"}, "comment": ""}}), ""); r.code() != "invalid_type" {
-				t.Fatalf("unknown type: %d %s", r.Code, r.Body.String())
+			// Unknown types, malformed names and impossible sizes are all refused
+			// as an invalid type, not as a server error.
+			badTypes := []string{"nosuchtype", "int evil"}
+			if pg {
+				// Valid on MariaDB, refused by PostgreSQL with an error, not NULL.
+				badTypes = append(badTypes, "varchar(0)", "int(5)")
+			}
+			for _, typ := range badTypes {
+				if r := change(admin, "Kun'de", action(map[string]any{"kind": "add_column", "column": map[string]any{
+					"name": "bad", "type": typ, "nullable": true, "default": map[string]any{"kind": "none"}, "comment": ""}}), ""); r.Code != http.StatusUnprocessableEntity || r.code() != "invalid_type" {
+					t.Fatalf("type %q: %d %s", typ, r.Code, r.Body.String())
+				}
 			}
 			must(change(admin, "Kun'de", action(map[string]any{"kind": "drop_column", "name": odd}), "Kun'de"))
 
@@ -282,8 +291,11 @@ func TestDesignerWithNoBackslashEscapes(t *testing.T) {
 	if got := defaultOf(t, s, false, "nbe", "note"); got != value {
 		t.Fatalf("default came back as %q, want %q", got, value)
 	}
-	var comment string
+	var comment, colComment string
 	if err := s.admin.QueryRowContext(ctx, "SELECT TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'sample' AND TABLE_NAME = 'nbe'").Scan(&comment); err != nil || comment != value {
 		t.Fatalf("comment came back as %q %v", comment, err)
+	}
+	if err := s.admin.QueryRowContext(ctx, "SELECT COLUMN_COMMENT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'sample' AND TABLE_NAME = 'nbe' AND COLUMN_NAME = 'note'").Scan(&colComment); err != nil || colComment != value {
+		t.Fatalf("column comment came back as %q %v", colComment, err)
 	}
 }
