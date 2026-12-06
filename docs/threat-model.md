@@ -55,6 +55,7 @@ before every release.
 | Threat | Measure |
 | --- | --- |
 | SQL injection through forms or object names | SQL is built on the server only; identifiers are quoted by driver functions, values are parameters; fuzz tests for quoting |
+| Free SQL in the SQL editor doing more than the role allows | The server classifies each statement with the lexical rules of the engine (MariaDB's executable comments count as code); unknown statements count as structure changes; reads run in a read-only transaction; one statement per request; fuzz test for the classifier; see ADR 0004 |
 | Cross-site request forgery | `SameSite=Strict` cookies, CSRF token on every changing request, Origin check |
 | Changing the audit log afterwards | Append-only table with triggers, hash chain over all entries, verify command |
 | Changing stored credentials on disk | Authenticated encryption (XChaCha20-Poly1305) with the record id as associated data |
@@ -81,6 +82,7 @@ before every release.
 | Threat | Measure |
 | --- | --- |
 | Huge results exhausting memory | Paged results, streamed exports, row and time limits per statement |
+| Long statements in the SQL editor | Time limit of at most 300 seconds, at most 10,000 rows and 16 MiB per result, a stop button that also stops the statement on the database server |
 | Login floods | Rate limits; Argon2id cost is bounded |
 | Slow clients holding connections | Header and idle timeouts on the HTTP server |
 
@@ -90,6 +92,7 @@ before every release.
 | --- | --- |
 | An endpoint without a permission check | Every route declares its permission; a test calls every endpoint with every role and fails on unexpected access |
 | Command execution through export or backup | External programs get argument lists, never a shell; no `COPY ... PROGRAM`, no `LOAD DATA LOCAL`, no free server paths |
+| File or program access on the database server through the SQL editor (`COPY`, `LOAD DATA`, `INTO OUTFILE`) | Counted as structure changes, so only Developer and above may run them; the grants of the database account limit them further |
 | A stolen session used for destructive actions | Passkey or TOTP confirmation before dangerous actions such as changing permissions |
 | A compromised process gaining the host | Unprivileged system user, systemd sandboxing, container without root and with a read-only file system |
 | A compromised dependency | Pinned versions, Dependabot, govulncheck, CodeQL, dependency review, signed releases with an SBOM |

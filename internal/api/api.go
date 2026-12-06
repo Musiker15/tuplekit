@@ -31,6 +31,7 @@ import (
 	"github.com/Musiker15/tuplekit/internal/dbpool"
 	"github.com/Musiker15/tuplekit/internal/driver"
 	"github.com/Musiker15/tuplekit/internal/secrets"
+	"github.com/Musiker15/tuplekit/internal/sqlexec"
 	"github.com/Musiker15/tuplekit/internal/store"
 )
 
@@ -70,6 +71,7 @@ type API struct {
 	audit     *audit.Log
 	allow     *driver.AllowList
 	pools     *dbpool.Manager
+	running   *sqlexec.Registry
 	wa        *webauthn.WebAuthn
 	oidc      *oidcClient
 	flows     *flowStore
@@ -106,7 +108,7 @@ func New(ctx context.Context, d Deps) (*API, error) {
 	}
 	a := &API{
 		cfg: d.Config, log: d.Log, data: data.New(d.DB), keys: d.Keyring, audit: d.Audit, allow: d.AllowList, pools: d.Pools,
-		wa: wa, flows: newFlowStore(d.Now), now: d.Now,
+		running: sqlexec.NewRegistry(), wa: wa, flows: newFlowStore(d.Now), now: d.Now,
 		ipLimit:   auth.NewLimiter(30, 15*time.Minute),
 		userLimit: auth.NewLimiter(10, 15*time.Minute),
 	}

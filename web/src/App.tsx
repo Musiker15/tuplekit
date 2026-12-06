@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { RouterProvider } from "react-aria-components";
 import { IntlProvider } from "react-intl";
 import { BrowserRouter, Navigate, Route, Routes, useHref, useNavigate } from "react-router";
 import { api, call, setCsrfToken, type Session } from "./api/client";
 import { ReauthProvider } from "./components/Reauth";
 import { Shell } from "./components/Shell";
-import { catalogs, detectLocale, isLocale, type Locale } from "./i18n";
+import { catalogs, detectLocale, isLocale, type Locale, useT } from "./i18n";
 import { AccountPage } from "./pages/Account";
 import { AuditPage } from "./pages/Audit";
 import {
@@ -22,9 +22,13 @@ import { HomePage, NotFoundPage } from "./pages/Home";
 import { UsersPage } from "./pages/Users";
 import { can, SessionContext, type SessionContextValue } from "./session";
 
+// The SQL editor brings CodeMirror; it loads only when the page is opened.
+const SqlPage = lazy(() => import("./pages/Sql").then((m) => ({ default: m.SqlPage })));
+
 const basename = new URL(document.baseURI).pathname.replace(/\/$/, "") || "/";
 
 function Pages({ session }: { session: Session }) {
+  const t = useT();
   const [connectionsVersion, setConnectionsVersion] = useState(0);
   if (!session.authenticated) {
     if (session.setup_required) return <SetupPage />;
@@ -49,6 +53,14 @@ function Pages({ session }: { session: Session }) {
           {can(session, "users.manage") && <Route path="/users" element={<UsersPage />} />}
           {can(session, "audit.read") && <Route path="/audit" element={<AuditPage />} />}
           <Route path="/explore" element={<ExplorePage />} />
+          <Route
+            path="/sql"
+            element={
+              <Suspense fallback={<p>{t("sql.loading")}</p>}>
+                <SqlPage />
+              </Suspense>
+            }
+          />
           <Route path="/account" element={<AccountPage />} />
           {/* Sign-in pages lead to the overview once the session exists. */}
           <Route path="/login" element={<Navigate to="/" replace />} />

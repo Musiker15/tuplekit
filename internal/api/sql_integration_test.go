@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//go:build integration
+
+package api
+
+import (
+	"context"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/Musiker15/tuplekit/internal/authz"
+	"github.com/Musiker15/tuplekit/internal/data"
+	"github.com/Musiker15/tuplekit/internal/driver"
+)
+
+type sqlAnswer struct {
+	Kind     string      `json:"kind"`
+	Columns  []sqlColumn `json:"columns"`
+	Rows     [][]*string `json:"rows"`
+	HasMore  bool        `json:"has_more"`
+	Affected *int64      `json:"affected"`
+	DryRun   bool        `json:"dry_run"`
+}
+
+func TestSQLEditorAgainstRealServers(t *testing.T) {
+	for _, image := range testImages() {
+		t.Run(image, func(t *testing.T) {
+			t.Parallel()
+			s := startServer(t, image)
+			ctx := context.Background()
+			pg := s.engine == "postgres"
+			var setup []string
+			if pg {
+				setup = []string{
+					`CREATE TABLE t (id integer PRIMARY KEY, note text, raw bytea, at date)`,
+					`INSERT INTO t VALUES (1, 'one', '\x00ff', '2026-12-06'), (2, NULL, NULL, NULL), (3, 'three', NULL, NULL)`,
+					`CREATE FUNCTION bump() RETURNS integer LANGUAGE sql AS 'UPDATE t SET note = ''bumped'' RETURNING 1'`,
+				}
+			} else {
+				setup = []string{
+					`CREATE TABLE t (id int PRIMARY KEY, note text, raw blob, at date)`,
+					`INSERT INTO t VALUES (1, 'one', x'00ff', '2026-12-06'), (2, NULL, NULL, NULL), (3, 'three', NULL, NULL)`,
+					`CREATE FUNCTION bump() RETURNS int MODIFIES SQL DATA BEGIN UPDATE t SET note = 'bumped'; RETURN 1; END`,
+				}
+			}
+			for _, q := range setup {
+				if _, err := s.admin.ExecContext(ctx, q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e := newEnv(t)
+			e.cfg.Connections.AllowedHosts = append(e.cfg.Connections.AllowedHosts, s.host)
+			e.a.allow, _ = driver.NewAllowList(e.cfg.Connections.AllowedHosts)
+			admin := e.session(e.user("ann", authz.Admin), true, true)
+			var conn connectionView
+			e.do("POST", "/connections", map[string]any{"name": "srv", "engine": s.engine, "host": s.host, "port": s.port,
+				"database": "sample", "tls_mode": "disable", "username": "app", "password": "app-pw"}, admin).json(&conn)
+			viewer := e.session(e.scopedUser("vic", authz.Viewer, conn.ID, "sample", ""), true, false)
+			schema := ""
+			if pg {
+				schema = "public"
+			}
+			run := func(sess sess, sql string, extra map[string]any) resp {
+				body := map[string]any{"database": "sample", "schema": schema, "sql": sql}
+				for k, v := range extra {
+					body[k] = v
+				}
+				return e.do("POST", "/connections/"+conn.ID+"/sql", body, sess)
+			}
+			ok := func(r resp) sqlAnswer {
+				t.Helper()
+				if r.Code != http.StatusOK {
+					t.Fatalf("got %d %s", r.Code, r.Body.String())
+				}
+				var a sqlAnswer
+				r.json(&a)
+				return a
+			}
+			note := func(id int) string {
+				var n *string
+				if err := s.admin.QueryRowContext(ctx, "SELECT note FROM t WHERE id = "+[]string{"0", "1", "2", "3", "4", "5", "6"}[id]).Scan(&n); err != nil {
+					return "<gone>"
+				}
+				if n == nil {
+					return "<null>"
+				}
+				return *n
+			}
+
+			// Reading: text values, NULL, binary as hex, dates without time.
+			a := ok(run(viewer, "SELECT id, note, raw, at FROM t ORDER BY id", nil))
+			if a.Kind != "read" || len(a.Rows) != 3 || a.Columns[0].Name != "id" {
+				t.Fatalf("read: %+v", a)
+			}
+			wantHex := `\x00ff`
+			if !pg {
+				wantHex = "0x00FF"
+			}
+			if *a.Rows[0][1] != "one" || *a.Rows[0][2] != wantHex || *a.Rows[0][3] != "2026-12-06" || a.Rows[1][1] != nil {
+				t.Fatalf("values: %q %q %q %v", *a.Rows[0][1], *a.Rows[0][2], *a.Rows[0][3], a.Rows[1][1])
+			}
+			if a = ok(run(viewer, "SELECT id FROM t ORDER BY id", map[string]any{"limit": 2})); len(a.Rows) != 2 || !a.HasMore {
+				t.Fatalf("limit: %+v", a)
+			}
+
+			// The database itself refuses writes in a read: a function that
+			// updates rows passes the keyword check but not the server.
+			if r := run(viewer, "SELECT bump()", nil); r.Code != http.StatusBadGateway {
+				t.Fatalf("write through a function: %d %s", r.Code, r.Body.String())
+			}
+			if note(1) != "one" {
+				t.Fatalf("the read-only transaction let a write through: %s", note(1))
+			}
+
+			// Writing reports affected rows.
+			if a = ok(run(admin, "UPDATE t SET note = 'uno' WHERE id = 1", nil)); a.Kind != "write" || a.Affected == nil || *a.Affected != 1 {
+				t.Fatalf("update: %+v", a)
+			}
+			// A write that returns more rows than the limit still commits completely.
+			a = ok(run(admin, "INSERT INTO t (id, note) VALUES (4, 'a'), (5, 'b'), (6, 'c') RETURNING id", map[string]any{"limit": 1}))
+			if len(a.Rows) != 1 || !a.HasMore || note(6) != "c" {
+				t.Fatalf("insert returning: %+v, row 6 %s", a, note(6))
+			}
+
+			// Dry run: the change is reported and rolled back.
+			if a = ok(run(admin, "DELETE FROM t WHERE id = 2", map[string]any{"dry_run": true})); !a.DryRun || a.Affected == nil || *a.Affected != 1 {
+				t.Fatalf("dry run: %+v", a)
+			}
+			if note(2) != "<null>" {
+				t.Fatalf("the dry run deleted the row: %s", note(2))
+			}
+			if pg {
+				ok(run(admin, "CREATE TABLE dry (x int)", map[string]any{"dry_run": true}))
+				if r := run(admin, "SELECT * FROM dry", nil); r.Code != http.StatusBadGateway {
+					t.Fatalf("the dry run kept the table: %d %s", r.Code, r.Body.String())
+				}
+			}
+
+			// Unbounded changes need a confirmation.
+			if r := run(admin, "UPDATE t SET note = 'all'", nil); r.code() != "confirm_unbounded" {
+				t.Fatalf("unbounded: %d %s", r.Code, r.Body.String())
+			}
+			if a = ok(run(admin, "UPDATE t SET note = 'all'", map[string]any{"confirm_unbounded": true})); *a.Affected != 6 {
+				t.Fatalf("confirmed unbounded: %+v", a)
+			}
+
+			// Session state never survives a statement: the connection is discarded.
+			temp := "CREATE TEMPORARY TABLE tmp1 (x int)"
+			ok(run(admin, temp, nil))
+			if r := run(admin, "SELECT * FROM tmp1", nil); r.Code != http.StatusBadGateway {
+				t.Fatalf("a temporary table survived: %d %s", r.Code, r.Body.String())
+			}
+
+			// The timeout stops long statements.
+			slow := "SELECT pg_sleep(20)"
+			if !pg {
+				slow = "SELECT sum(seq % 7) FROM seq_1_to_100000000000"
+			}
+			start := time.Now()
+			if r := run(admin, slow, map[string]any{"timeout_seconds": 1}); r.Code == http.StatusOK {
+				t.Fatalf("timeout: %d %s", r.Code, r.Body.String())
+			}
+			if d := time.Since(start); d > 8*time.Second {
+				t.Fatalf("the timeout took %s", d)
+			}
+
+			// Cancelling stops the statement on the server, too.
+			done := make(chan resp, 1)
+			go func() { done <- run(admin, slow, map[string]any{"query_id": "slow-1", "timeout_seconds": 120}) }()
+			cancelled := false
+			for i := 0; i < 100 && !cancelled; i++ {
+				time.Sleep(100 * time.Millisecond)
+				cancelled = e.do("POST", "/sql/cancel", map[string]any{"query_id": "slow-1"}, admin).Code == http.StatusNoContent
+			}
+			if !cancelled {
+				t.Fatal("the running statement was never registered")
+			}
+			select {
+			case r := <-done:
+				if r.code() != "query_cancelled" {
+					t.Fatalf("cancel: %d %s", r.Code, r.Body.String())
+				}
+			case <-time.After(15 * time.Second):
+				t.Fatal("the statement did not stop")
+			}
+			active := "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query LIKE 'SELECT pg_sleep%'"
+			if !pg {
+				active = "SELECT count(*) FROM information_schema.PROCESSLIST WHERE INFO LIKE 'SELECT sum(seq%'"
+			}
+			var left int
+			for i := 0; i < 50; i++ {
+				if err := s.admin.QueryRowContext(ctx, active).Scan(&left); err != nil {
+					t.Fatal(err)
+				}
+				if left == 0 {
+					break
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			if left != 0 {
+				t.Fatal("the statement still runs on the server after cancelling")
+			}
+
+			// Completion lists tables and columns.
+			var comp struct {
+				Tables []driver.TableColumns `json:"tables"`
+			}
+			e.do("GET", "/connections/"+conn.ID+"/completion?database=sample&schema="+schema, nil, viewer).json(&comp)
+			found := false
+			for _, tc := range comp.Tables {
+				if tc.Name == "t" && len(tc.Columns) == 4 && tc.Columns[0] == "id" {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("completion: %+v", comp.Tables)
+			}
+
+			// Every run lands in the history of its user.
+			var hist []data.HistoryEntry
+			e.do("GET", "/sql/history?connection_id="+conn.ID, nil, admin).json(&hist)
+			if len(hist) < 8 || hist[0].Status != "cancelled" {
+				t.Fatalf("history: %d entries, newest %+v", len(hist), hist[0])
+			}
+		})
+	}
+}

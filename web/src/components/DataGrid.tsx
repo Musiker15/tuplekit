@@ -4,13 +4,15 @@
 // between cells, Enter opens the row. Rows are virtualized, and every row and
 // cell carries its position (aria-rowindex, aria-colindex), so screen readers
 // announce row, column and sorting even for rows that are not rendered.
+// Without onSort the grid shows a result that cannot be sorted on the server
+// (SQL editor), and the headers are plain text.
 import { type ColumnDef, createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
-import type { Schemas } from "../api/client";
 import { useT } from "../i18n";
 
-type Column = Schemas["Column"];
+/** A column as the grid needs it; table columns and SQL results both fit. */
+export type GridColumn = { name: string; type: string; primary_key?: boolean };
 export type GridRow = { index: number; cells: (string | null)[] };
 
 const features = tableFeatures({});
@@ -41,13 +43,13 @@ export function DataGrid({
   onOpenRow,
 }: {
   label: string;
-  columns: Column[];
+  columns: GridColumn[];
   rows: GridRow[];
   offset: number;
   hasMore: boolean;
   truncated: Set<string>;
-  sorts: { column: string; desc?: boolean }[];
-  onSort: (column: string) => void;
+  sorts?: { column: string; desc?: boolean }[];
+  onSort?: (column: string) => void;
   onOpenRow?: (row: GridRow) => void;
 }) {
   const t = useT();
@@ -105,12 +107,12 @@ export function DataGrid({
       PageUp: () => move(pos.r - page, pos.c),
       Enter: () => {
         const col = columns[pos.c];
-        if (pos.r === -1 && col) onSort(col.name);
+        if (pos.r === -1 && col) onSort?.(col.name);
         else if (pos.r >= 0 && onOpenRow && rows[pos.r]) onOpenRow(rows[pos.r] as GridRow);
       },
       " ": () => {
         const col = columns[pos.c];
-        if (pos.r === -1 && col) onSort(col.name);
+        if (pos.r === -1 && col) onSort?.(col.name);
       },
     };
     const action = keys[e.key];
@@ -120,7 +122,7 @@ export function DataGrid({
     }
   };
 
-  const sortOf = (name: string) => sorts.find((s) => s.column === name);
+  const sortOf = (name: string) => sorts?.find((s) => s.column === name);
   const template = `repeat(${columns.length}, minmax(10rem, 1fr))`;
   const header = table.getHeaderGroups()[0];
   const tableRows = table.getRowModel().rows;
@@ -149,28 +151,33 @@ export function DataGrid({
             style={{ gridTemplateColumns: template }}
           >
             {header?.headers.map((h, c) => {
-              const col = columns[c] as Column;
-              const s = sortOf(col.name);
+              const col = columns[c] as GridColumn;
+              const s = onSort ? sortOf(col.name) : undefined;
+              const sortState = s ? (s.desc ? "descending" : "ascending") : "none";
               return (
                 <div
                   key={h.id}
                   role="columnheader"
                   aria-colindex={c + 1}
-                  aria-sort={s ? (s.desc ? "descending" : "ascending") : "none"}
+                  aria-sort={onSort ? sortState : undefined}
                   data-cell={`-1:${c}`}
                   tabIndex={pos.r === -1 && pos.c === c ? 0 : -1}
                   onFocus={() => setPos({ r: -1, c })}
-                  className="cursor-pointer truncate px-3 py-2 text-left text-sm font-semibold"
+                  className={`truncate px-3 py-2 text-left text-sm font-semibold ${onSort ? "cursor-pointer" : ""}`}
                   title={`${col.name} (${col.type})`}
                 >
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={() => onSort(col.name)}
-                    className="font-semibold"
-                  >
-                    {col.name}
-                  </button>
+                  {onSort ? (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => onSort(col.name)}
+                      className="font-semibold"
+                    >
+                      {col.name}
+                    </button>
+                  ) : (
+                    col.name
+                  )}
                   {col.primary_key && (
                     <span className="ml-1 text-xs font-normal text-muted">{t("data.pk")}</span>
                   )}

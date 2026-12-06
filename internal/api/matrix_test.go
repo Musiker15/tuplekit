@@ -78,6 +78,15 @@ var expected = map[string][]string{
 	"data.query":                      dataRoleUsers,
 	"data.preview":                    dataWriters,
 	"data.apply":                      dataWriters,
+	"sql.run":                         dataRoleUsers,
+	"sql.completion":                  dataRoleUsers,
+	"sql.cancel":                      signedIn,
+	"sql.history_list":                signedIn,
+	"sql.history_clear":               signedIn,
+	"sql.saved_list":                  signedIn,
+	"sql.saved_create":                signedIn,
+	"sql.saved_update":                signedIn,
+	"sql.saved_delete":                signedIn,
 	"audit.list":                      auditReaders,
 	"audit.verify":                    auditReaders,
 	"audit.export":                    auditReaders,
@@ -90,6 +99,7 @@ var hiddenAs404 = map[string]bool{
 	"connections.credentials_set": true, "connections.credentials_delete": true,
 	"explore.databases": true, "explore.schemas": true, "explore.objects": true,
 	"data.columns": true, "data.query": true, "data.preview": true, "data.apply": true,
+	"sql.run": true, "sql.completion": true,
 }
 
 // sampleQuery and sampleBody make requests that pass validation, so the
@@ -99,12 +109,17 @@ var sampleQuery = map[string]string{
 	"explore.schemas": "?database=shop",
 	"explore.objects": "?database=shop&schema=public",
 	"data.columns":    "?database=shop&schema=public&table=t",
+	"sql.completion":  "?database=shop&schema=public",
 }
 
 var sampleBody = map[string]any{
-	"data.query":   map[string]any{"database": "shop", "schema": "public", "table": "t"},
-	"data.preview": map[string]any{"database": "shop", "schema": "public", "table": "t", "changes": []any{map[string]any{"kind": "delete", "key": map[string]string{"id": "1"}}}},
-	"data.apply":   map[string]any{"database": "shop", "schema": "public", "table": "t", "changes": []any{map[string]any{"kind": "delete", "key": map[string]string{"id": "1"}}}},
+	"data.query":       map[string]any{"database": "shop", "schema": "public", "table": "t"},
+	"data.preview":     map[string]any{"database": "shop", "schema": "public", "table": "t", "changes": []any{map[string]any{"kind": "delete", "key": map[string]string{"id": "1"}}}},
+	"data.apply":       map[string]any{"database": "shop", "schema": "public", "table": "t", "changes": []any{map[string]any{"kind": "delete", "key": map[string]string{"id": "1"}}}},
+	"sql.run":          map[string]any{"database": "shop", "schema": "public", "sql": "SELECT 1"},
+	"sql.cancel":       map[string]any{"query_id": "q1"},
+	"sql.saved_create": map[string]any{"name": "q", "sql": "SELECT 1"},
+	"sql.saved_update": map[string]any{"name": "q", "sql": "SELECT 1"},
 }
 
 var denialCodes = map[string]bool{

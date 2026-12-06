@@ -773,6 +773,120 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/sql": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run one statement from the SQL editor; needs a role on the whole database
+     * @description The statement is classified as read, write or structure change by its first keyword, and the role must allow that kind. Reads run in a read-only transaction. Unknown statements count as structure changes.
+     */
+    post: operations["postSQL"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/completion": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Tables and columns for completion in the SQL editor */
+    get: operations["getCompletion"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/sql/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Stop a running statement of the current user */
+    post: operations["postSQLCancel"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/sql/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The current user's statements, newest first (the last 500 are kept) */
+    get: operations["getSQLHistory"];
+    put?: never;
+    post?: never;
+    /** Clear the current user's history */
+    delete: operations["deleteSQLHistory"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/sql/saved": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The current user's saved queries by name */
+    get: operations["getSavedQueries"];
+    put?: never;
+    /** Save a query */
+    post: operations["postSavedQuery"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/sql/saved/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /** Replace a saved query */
+    put: operations["putSavedQuery"];
+    post?: never;
+    /** Delete a saved query */
+    delete: operations["deleteSavedQuery"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/audit": {
     parameters: {
       query?: never;
@@ -1159,6 +1273,78 @@ export interface components {
       statements: components["schemas"]["Statement"][];
       fingerprint: string;
       confirm_required: boolean;
+    };
+    SQLRun: {
+      database: string;
+      /** @description Default schema for unqualified names (PostgreSQL) */
+      schema?: string;
+      /** @description Exactly one statement */
+      sql: string;
+      /**
+       * @description Rows to return
+       * @default 1000
+       */
+      limit: number;
+      /** @default 30 */
+      timeout_seconds: number;
+      /** @description Run in a transaction that is rolled back. Not for structure changes on MariaDB. */
+      dry_run?: boolean;
+      /** @description Required for UPDATE or DELETE without WHERE */
+      confirm_unbounded?: boolean;
+      /** @description Chosen by the client; needed to cancel the statement */
+      query_id?: string;
+    };
+    SQLResult: {
+      /** @enum {string} */
+      kind: "read" | "write" | "structure";
+      keyword: string;
+      columns: {
+        name: string;
+        type: string;
+      }[];
+      /** @description Every value as text, null for NULL */
+      rows: (string | null)[][];
+      /** @description [row, column] of values cut after 10000 characters */
+      truncated: number[][];
+      has_more: boolean;
+      /** @description Rows changed, when the server reports it */
+      affected: number | null;
+      duration_ms: number;
+      dry_run: boolean;
+    };
+    TableColumns: {
+      name: string;
+      columns: string[];
+    };
+    HistoryEntry: {
+      id: number;
+      connection_id: string;
+      database: string;
+      schema: string;
+      sql: string;
+      /** @enum {string} */
+      status: "success" | "error" | "cancelled" | "dry_run";
+      row_count: number;
+      duration_ms: number;
+      /** Format: date-time */
+      executed_at: string;
+    };
+    SavedQueryInput: {
+      name: string;
+      sql: string;
+      connection_id?: string;
+      database?: string;
+    };
+    SavedQuery: {
+      id: string;
+      name: string;
+      sql: string;
+      connection_id: string;
+      database: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
     };
     AuditEntry: {
       seq: number;
@@ -2228,6 +2414,206 @@ export interface operations {
           };
         };
       };
+      default: components["responses"]["Error"];
+    };
+  };
+  postSQL: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SQLRun"];
+      };
+    };
+    responses: {
+      /** @description Result */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SQLResult"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getCompletion: {
+    parameters: {
+      query: {
+        database: string;
+        /** @description Required for PostgreSQL */
+        schema?: string;
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Tables */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            tables: components["schemas"]["TableColumns"][];
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postSQLCancel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          query_id: string;
+        };
+      };
+    };
+    responses: {
+      204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getSQLHistory: {
+    parameters: {
+      query?: {
+        connection_id?: string;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Entries */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HistoryEntry"][];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteSQLHistory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getSavedQueries: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Saved queries */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SavedQuery"][];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postSavedQuery: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SavedQueryInput"];
+      };
+    };
+    responses: {
+      /** @description Saved */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SavedQuery"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  putSavedQuery: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SavedQueryInput"];
+      };
+    };
+    responses: {
+      /** @description Saved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SavedQuery"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteSavedQuery: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: components["responses"]["NoContent"];
       default: components["responses"]["Error"];
     };
   };

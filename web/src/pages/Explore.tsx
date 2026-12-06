@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { api, call, type Schemas } from "../api/client";
 import { DataView } from "../components/DataView";
 import { Alert, PageHeader, Section } from "../components/ui";
@@ -43,7 +43,15 @@ export function ExplorePage() {
           ))}
         </ol>
       </nav>
-      <PageHeader title={ref.o} description={data?.object?.comment || undefined} />
+      <PageHeader
+        title={ref.o}
+        description={data?.object?.comment || undefined}
+        actions={
+          <Link to={sqlHref(ref)} className="text-accent underline">
+            {t("explore.open_sql")}
+          </Link>
+        }
+      />
       {error !== null && <Alert>{errorText(t, error)}</Alert>}
       {data && !data.object && <Alert>{t("explore.not_found")}</Alert>}
       {data?.object && ref && (
@@ -69,6 +77,12 @@ export function ExplorePage() {
       )}
     </>
   );
+}
+
+function sqlHref(ref: ObjectRef): string {
+  const p = new URLSearchParams({ c: ref.c, d: ref.d });
+  if (ref.s) p.set("s", ref.s);
+  return `/sql?${p.toString()}`;
 }
 
 function Structure({ target, object }: { target: ObjectRef; object: Schemas["DbObject"] }) {

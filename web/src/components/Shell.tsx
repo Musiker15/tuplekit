@@ -73,6 +73,11 @@ export function Shell({
                 {t("nav.connections")}
               </NavLink>
             </li>
+            <li>
+              <NavLink to="/sql" className={navClass}>
+                {t("nav.sql")}
+              </NavLink>
+            </li>
             {can(session, "users.manage") && (
               <li>
                 <NavLink to="/users" className={navClass}>

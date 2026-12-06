@@ -1,0 +1,75 @@
+# Using Tuplekit
+
+This guide covers the data features. Installing and configuring the server is
+in [install.md](install.md) and [configuration.md](configuration.md).
+
+## Object tree
+
+The sidebar lists your connections with their databases, schemas (PostgreSQL),
+tables and views. It loads each level when you open it and shows only what
+your roles let you see. The search field below a schema finds tables and views
+by name. Selecting an object opens its page with the tabs Data and Structure.
+
+## Data table
+
+The Data tab shows the rows of a table or view, 100 per page by default.
+
+- Click a column header, or press Enter or Space on it, to sort. A second
+  click reverses the order, a third removes the sorting.
+- Filters combine with AND. "contains" searches the text of the value and
+  ignores case on PostgreSQL.
+- The grid is one tab stop. Arrow keys, Home, End, Page Up and Page Down move
+  between cells, and Enter opens the row.
+- With the Editor role or higher you can add, change and delete rows of tables
+  that have a primary key. Every change shows its SQL before it runs. If
+  someone else changed or deleted the row in the meantime, nothing is saved.
+- On a production connection, deleting rows asks you to type the table name.
+
+Reading always runs in a read-only transaction. Values longer than 10,000
+characters are cut and marked.
+
+## SQL editor
+
+Open the SQL editor from the main navigation, or from an object page with
+"Open in SQL editor". Pick a connection, a database and, on PostgreSQL, the
+schema that unqualified names refer to.
+
+### What your role allows
+
+The editor needs a role on the whole database; a role on a single schema is
+not enough. The server looks at the first keyword of the statement:
+
+| Statement | Role needed |
+| --- | --- |
+| `SELECT`, `WITH`, `SHOW`, `EXPLAIN`, `VALUES`, `TABLE`, `DESCRIBE` | Viewer |
+| `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `REPLACE`, `CALL`, `DO`, `EXPLAIN ANALYZE` of a change | Editor |
+| Everything else, including `CREATE`, `ALTER`, `DROP`, `GRANT`, `SET`, `COPY`, `LOAD DATA`, `SELECT ... INTO` | Developer |
+
+Reads run in a read-only transaction, so the database itself refuses a write,
+for example one inside a function. The grants of the database account behind
+the connection still apply on top of your role. The reasons are in
+[ADR 0004](adr/0004-sql-editor-rights.md).
+
+### Running statements
+
+- Ctrl+Enter (Cmd+Enter on a Mac) runs the statement. Tab and Shift+Tab leave
+  the editor, Ctrl+Space shows suggestions for tables and columns.
+- One statement runs at a time. A trailing semicolon is fine.
+- `UPDATE` and `DELETE` without `WHERE` ask for a confirmation first.
+- "Try only (roll back)" runs the statement in a transaction and rolls it back,
+  so you see how many rows it would change. MariaDB commits structure changes
+  at once, so it cannot try them.
+- The result shows at most the chosen number of rows (100, 1,000 or 10,000)
+  and at most 16 MiB. The time limit is 10 to 300 seconds.
+- Stop ends a running statement, on the database server as well.
+- Each statement runs on its own database connection, which is closed
+  afterwards. Settings such as `SET search_path` or temporary tables do not
+  carry over to the next statement.
+
+### Tabs, history and saved queries
+
+Every tab has its own statement and result. The history keeps your last 500
+statements with their outcome, and you can open any of them in a new tab or
+clear the history. Saved queries have a name and are visible only to you.
+
+The audit log records every statement as typed, values included.

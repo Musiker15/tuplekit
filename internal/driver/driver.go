@@ -243,4 +243,52 @@ type Inspector interface {
 	ReadOnlyTx(ctx context.Context, db *sql.DB) (*sql.Tx, error)
 	// StatementTimeout limits statements in tx to d.
 	StatementTimeout(ctx context.Context, tx *sql.Tx, d time.Duration) error
+	// SessionTimeout limits statements on a pinned connection. The SQL editor
+	// discards the connection afterwards, so the setting never reaches the pool.
+	SessionTimeout(ctx context.Context, conn *sql.Conn, d time.Duration) error
+	// UseDatabase makes database the current one on a pinned connection
+	// (MariaDB); PostgreSQL pools are bound to a database already.
+	UseDatabase(ctx context.Context, conn *sql.Conn, database string) error
+	// SearchPath makes schema the default for unqualified names on a pinned
+	// connection (PostgreSQL).
+	SearchPath(ctx context.Context, conn *sql.Conn, schema string) error
+	// SessionID returns the server's id of a pinned connection.
+	SessionID(ctx context.Context, conn *sql.Conn) (string, error)
+	// CancelSession stops the statement running in that session, using another connection.
+	CancelSession(ctx context.Context, db *sql.DB, sessionID string) error
+	// DDLCommits reports whether structure changes commit at once and cannot
+	// be rolled back (MariaDB), which rules out a dry run for them.
+	DDLCommits() bool
+	// TableColumns lists table and column names of a schema (PostgreSQL) or
+	// database (MariaDB) for completion in the SQL editor.
+	TableColumns(ctx context.Context, db *sql.DB, database, schema string) ([]TableColumns, error)
+}
+
+// TableColumns is a table with the names of its columns.
+type TableColumns struct {
+	Name    string   `json:"name"`
+	Columns []string `json:"columns"`
+}
+
+// QueryTableColumns runs a query that returns (table, column) rows ordered by
+// table and groups the columns by table.
+func QueryTableColumns(ctx context.Context, db *sql.DB, query string, args ...any) ([]TableColumns, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []TableColumns{}
+	for rows.Next() {
+		var table, column string
+		if err := rows.Scan(&table, &column); err != nil {
+			return nil, err
+		}
+		if len(out) == 0 || out[len(out)-1].Name != table {
+			out = append(out, TableColumns{Name: table})
+		}
+		last := &out[len(out)-1]
+		last.Columns = append(last.Columns, column)
+	}
+	return out, rows.Err()
 }
