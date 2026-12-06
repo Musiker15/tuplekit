@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Database users: list the users and roles of a server, create and drop
+  them, set passwords, properties and memberships, and grant or revoke
+  privileges on the server, databases, schemas, tables and sequences, each
+  with a short explanation. Every change shows its SQL first and needs a
+  passkey or TOTP confirmation; powerful rights such as `SUPERUSER` or
+  MariaDB's `FILE` also need the account name. Passwords leave Tuplekit only
+  as a SCRAM-SHA-256 verifier or a `mysql_native_password` hash and are
+  masked in the preview and the audit log. Managing accounts needs a role on
+  the whole connection.
+
 ## [0.1.0] - 2026-12-06
 
 The first release: milestone M1 of the plan. Tuplekit can browse and edit

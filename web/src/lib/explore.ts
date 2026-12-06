@@ -35,3 +35,8 @@ export function parseSchemaRef(search: string): SchemaRef | null {
   if (!c || !d) return null;
   return { c, d, s: p.get("s") ?? "" };
 }
+
+/** The page with the database users and roles of a connection's server. */
+export function accountsHref(connectionId: string): string {
+  return `/accounts?${new URLSearchParams({ c: connectionId }).toString()}`;
+}

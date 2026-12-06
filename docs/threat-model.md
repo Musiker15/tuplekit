@@ -55,6 +55,7 @@ before every release.
 | Threat | Measure |
 | --- | --- |
 | SQL injection through forms or object names | SQL is built on the server only; identifiers are quoted by driver functions, values are parameters; fuzz tests for quoting |
+| SQL injection through the database user pages | Intents instead of SQL; privilege names from a fixed list per engine and object kind; names, hosts and values quoted by the database server; see ADR 0005 |
 | SQL injection through the table designer | The interface sends intents, not SQL; names of existing columns, constraints and tables come from the server; new names, comments, values and type names reach the server as parameters and come back quoted by it (PostgreSQL `quote_literal`, `to_regtype`; MariaDB `QUOTE()` with `NO_BACKSLASH_ESCAPES` switched off for that connection, types from a fixed list); `CHECK` constraints are built from conditions, not free SQL |
 | Free SQL in the SQL editor doing more than the role allows | The server classifies each statement with the lexical rules of the engine (MariaDB's executable comments count as code); unknown statements count as structure changes; reads run in a read-only transaction; one statement per request; fuzz test for the classifier; see ADR 0004 |
 | Cross-site request forgery | `SameSite=Strict` cookies, CSRF token on every changing request, Origin check |
@@ -72,6 +73,7 @@ before every release.
 | Threat | Measure |
 | --- | --- |
 | Stored XSS through object names or cell values | Names and values are always rendered as text, never as HTML; strict Content Security Policy without inline scripts |
+| Passwords of database users in logs | Tuplekit sends only a SCRAM-SHA-256 verifier or a `mysql_native_password` hash; the hash is masked in the preview, the audit log and error messages |
 | Credentials reaching the browser | The API never returns passwords; responses only say whether a password is set |
 | Reading the SQLite file or a backup of it | Credentials and TOTP secrets are encrypted; the master key lives outside the database (file with mode 0600, environment variable or systemd-creds) |
 | Sniffing traffic to the database | TLS with certificate verification is the default for new connections |
@@ -96,6 +98,7 @@ before every release.
 | Command execution through export or backup | External programs get argument lists, never a shell; no `COPY ... PROGRAM`, no `LOAD DATA LOCAL`, no free server paths |
 | An SQL file running statements the role does not allow | The whole file is split and every statement checked before the first one runs; the splitter and the classifier are fuzz-tested against each other |
 | File or program access on the database server through the SQL editor (`COPY`, `LOAD DATA`, `INTO OUTFILE`) | Counted as structure changes, so only Developer and above may run them; the grants of the database account limit them further |
+| Granting server-wide rights by mistake or with a stolen session | Managing database users needs a role on the whole connection and a passkey or TOTP confirmation; powerful rights also need the account name typed in; see ADR 0005 |
 | A stolen session used for destructive actions | Passkey or TOTP confirmation before dangerous actions such as changing permissions |
 | A compromised process gaining the host | Unprivileged system user, systemd sandboxing, container without root and with a read-only file system |
 | A compromised dependency | Pinned versions, Dependabot, govulncheck, CodeQL, dependency review, signed releases with an SBOM |

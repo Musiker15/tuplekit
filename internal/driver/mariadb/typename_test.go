@@ -47,3 +47,19 @@ func FuzzTypeName(f *testing.F) {
 		}
 	})
 }
+
+func TestGlobalPrivileges(t *testing.T) {
+	lines := []string{
+		"GRANT RELOAD, SHOW DATABASES ON *.* TO `r1` WITH GRANT OPTION",
+		"GRANT USAGE ON *.* TO `u'x`@`%` IDENTIFIED BY PASSWORD '*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19'",
+		"GRANT SELECT ON `d1`.* TO `r1`",
+		"GRANT `a ON *.* TO ` TO `u`@`%`",
+		"GRANT SELECT ON `x ON *.* TO `.* TO `u`@`%`",
+		"GRANT ALL PRIVILEGES ON *.* TO `allp`@`%`",
+		"SET DEFAULT ROLE `r1` FOR `u'x`@`%`",
+	}
+	got := strings.Join(GlobalPrivileges(lines), ",")
+	if got != "RELOAD,SHOW DATABASES,ALL PRIVILEGES" {
+		t.Fatalf("got %s", got)
+	}
+}

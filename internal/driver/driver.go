@@ -125,6 +125,7 @@ type Object struct {
 type Driver interface {
 	Dialect
 	Inspector
+	AccountReader
 	Engine() Engine
 	DefaultPort() int
 	// HasSchemas reports whether databases contain schemas (PostgreSQL) or

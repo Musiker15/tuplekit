@@ -1,0 +1,59 @@
+# 5. Managing database users and privileges
+
+Date: 2026-12-06
+Status: Accepted
+
+## Context
+
+Milestone M2 lets users create database users and roles and grant or revoke
+privileges from the interface (plan item 13). Accounts and their privileges
+belong to the whole database server, not to one database or schema, so the
+scopes of ADR 0003 do not map onto them directly. Some privileges hand over
+the server itself: PostgreSQL's `SUPERUSER`, `REPLICATION` and `BYPASSRLS`,
+MariaDB's `SUPER`, `FILE` or any write access to the `mysql` database. New
+passwords must not end up in the preview, the audit log or the server's
+statement log.
+
+## Decision
+
+- Managing accounts needs Owner, Admin or Developer on the whole connection.
+  A role limited to one database or schema is not enough, because accounts
+  are not limited that way either. The same holds for reading the list.
+- Every change is previewed as SQL and runs only with the fingerprint of that
+  preview. Running it needs a fresh confirmation with a passkey or TOTP code
+  (plan, section 4: "Rechte ändern").
+- A change that gives powerful rights needs the account name typed in as well.
+  Powerful are the PostgreSQL attributes above, membership in a role that has
+  one of them, membership in the predefined roles for server files, programs
+  or all data, every MariaDB privilege on `*.*` except a few harmless ones
+  (`SHOW DATABASES`, `CREATE TEMPORARY TABLES`, `LOCK TABLES`, `SHOW VIEW`,
+  `BINLOG MONITOR`, `SLAVE MONITOR`), a grant option on `*.*`, every privilege
+  on a database pattern that matches `mysql`, and membership in a MariaDB role
+  that holds any of these. Dropping an account on a production connection also
+  needs the name.
+- Passwords are hashed by Tuplekit before anything is sent: a SCRAM-SHA-256
+  verifier for PostgreSQL (SASLprep, 4096 iterations, random salt, as the
+  server does it) and a `mysql_native_password` hash for MariaDB
+  (`IDENTIFIED BY PASSWORD`). The hash is quoted by the server like every
+  other value and masked as `'********'` in the preview, the audit log and
+  error messages.
+- The form sends intents, not SQL. Privilege names come from a fixed list per
+  engine and object kind; names, hosts and literals are quoted by the database
+  server, as in the table designer.
+- Accounts of the server itself (PostgreSQL's `pg_` roles, MariaDB's
+  `mariadb.sys` and `PUBLIC`) are listed but cannot be changed.
+- Default privileges (`ALTER DEFAULT PRIVILEGES`) and row-level security
+  follow with plan item 20.
+
+## Consequences
+
+MariaDB users created or changed here use `mysql_native_password`. Accounts
+that need `ed25519` or `parsec` have to be set up in the SQL editor. On
+PostgreSQL, the list of privileges shows explicit grants only: an owner's
+rights over its own objects and rights received through a role are not
+repeated there.
+
+The grants of the database account behind the connection still decide what
+works: without `CREATEROLE` on PostgreSQL, or without `CREATE USER` and access
+to the `mysql` database on MariaDB, the server refuses the change and the
+interface shows its message.

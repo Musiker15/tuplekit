@@ -25,3 +25,16 @@ export function can(
 ) {
   return session.permissions.includes(permission);
 }
+
+/**
+ * Database users belong to the whole server, so managing them needs a role
+ * with structure rights on the whole connection. The server checks this too.
+ */
+export function canManageAccounts(session: Session, connectionId: string) {
+  return (session.user?.roles ?? []).some(
+    (r) =>
+      (r.role === "owner" || r.role === "admin" || r.role === "developer") &&
+      (!r.connection_id || r.connection_id === connectionId) &&
+      !r.database,
+  );
+}
