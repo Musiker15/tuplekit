@@ -32,5 +32,4 @@ web/e2e/.state/
 
 # Conflict copies of the file sync client
 *Edit conflict*
-/dist/
 web/tsconfig.tsbuildinfo
