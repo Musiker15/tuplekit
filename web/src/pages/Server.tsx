@@ -158,16 +158,32 @@ function Sessions({ connection, engine }: { connection: string; engine: Engine }
     [connection],
   );
   const { data, error, reload } = useLoad(fetchSessions);
-  // Auto refresh waits five seconds after each answer, so requests never
-  // pile up, and skips while the page is hidden.
-  const answeredAt = data?.at.getTime() ?? (error === null ? 0 : -1);
+  // Auto refresh starts the next request five seconds after the previous
+  // one settled, successful or not, so requests never pile up. While the
+  // page is hidden it only waits.
   useEffect(() => {
-    if (!auto || answeredAt === 0) return;
-    const timer = setTimeout(() => {
-      if (!document.hidden) reload();
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, [auto, reload, answeredAt]);
+    if (!auto) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let active = true;
+    const tick = async () => {
+      if (!document.hidden) await reload();
+      if (active) timer = setTimeout(() => void tick(), 5000);
+    };
+    timer = setTimeout(() => void tick(), 5000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [auto, reload]);
+  // After a stop, the row may be gone; once the dialog has closed and given
+  // the focus back, the focus moves to the result.
+  useEffect(() => {
+    if (!done || stop !== null) return;
+    const frame = requestAnimationFrame(() =>
+      requestAnimationFrame(() => statusRef.current?.focus()),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [done, stop]);
   const statusRef = useRef<HTMLDivElement>(null);
   const openStop = (s: Stop) => {
     setDone(false);
@@ -189,7 +205,7 @@ function Sessions({ connection, engine }: { connection: string; engine: Engine }
     <>
       <Section title={t("srv.sessions")} description={t("srv.sessions_intro")}>
         <div className="mb-4 flex flex-wrap items-center gap-4">
-          <Button onPress={reload}>{t("srv.refresh")}</Button>
+          <Button onPress={() => void reload()}>{t("srv.refresh")}</Button>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
             {t("srv.auto_refresh")}
@@ -386,9 +402,7 @@ function Sessions({ connection, engine }: { connection: string; engine: Engine }
           onDone={() => {
             setStop(null);
             setDone(true);
-            reload();
-            // The row may be gone; keep the keyboard focus near the result.
-            statusRef.current?.focus();
+            void reload();
           }}
         />
       )}
@@ -577,13 +591,13 @@ export function ServerPage() {
       {error !== null && <Alert>{errorText(t, error)}</Alert>}
       {conn &&
         (canManageAccounts(session, connId) ? (
-          <Sessions key={connId} connection={connId} engine={engine} />
+          <Sessions key={`sessions:${connId}`} connection={connId} engine={engine} />
         ) : (
           <p className="mb-6 text-muted">{t("srv.sessions_hidden")}</p>
         ))}
       {conn && (
         <Sizes
-          key={connId}
+          key={`sizes:${connId}`}
           connection={connId}
           engine={engine}
           database={database}

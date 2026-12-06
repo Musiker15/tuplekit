@@ -9,14 +9,14 @@ type State<T> = { source: unknown; data: T | null; error: unknown };
  * useCallback). Data and errors belong to the fetcher that produced them:
  * after the fetcher changes, the old result is not returned anymore, and a
  * result that arrives after a newer call started, or after the component
- * unmounted, is dropped.
+ * unmounted, is dropped. reload() resolves once its call has settled.
  */
 export function useLoad<T>(fetcher: () => Promise<T>) {
   const [state, setState] = useState<State<T>>({ source: null, data: null, error: null });
   const latest = useRef(0);
-  const run = useCallback(() => {
+  const run = useCallback((): Promise<void> => {
     const call = ++latest.current;
-    fetcher().then(
+    return fetcher().then(
       (data) => {
         if (call === latest.current) setState({ source: fetcher, data, error: null });
       },
@@ -28,7 +28,7 @@ export function useLoad<T>(fetcher: () => Promise<T>) {
     );
   }, [fetcher]);
   useEffect(() => {
-    run();
+    void run();
     // Invalidates the call in flight when the fetcher changes or the
     // component unmounts.
     const counter = latest;
