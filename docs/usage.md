@@ -97,6 +97,52 @@ schema in the object tree creates a table.
 - Dropping a table or a column on a production connection asks you to type
   the table name.
 
+## Database users
+
+"Database users" at the end of a connection in the object tree lists the
+users and roles of the database server. It needs the Owner, Admin or
+Developer role on the whole connection, because accounts belong to the
+whole server.
+
+- Choose an account to see its properties, memberships and privileges.
+  Every privilege comes with a short explanation of what it allows.
+- New users and roles, new passwords, properties, memberships, grants,
+  revokes and dropping an account all show their SQL first. Running them
+  asks for your passkey or a TOTP code.
+- Passwords are never stored by Tuplekit. PostgreSQL gets a SCRAM-SHA-256
+  verifier that Tuplekit computes. MariaDB hashes the password itself
+  (`mysql_native_password`) on a connection that is kept out of its slow and
+  general log. The change is refused when the general log is on and the
+  account lacks `SUPER` to switch it off for the session, and while the
+  `server_audit` plugin logs queries. The preview and the
+  audit log show `'********'` in place of the hash.
+- Powerful rights need the account name typed in: superuser, replication
+  and bypassing row-level security on PostgreSQL, privileges on the whole
+  server (`*.*`) or on the `mysql` database on MariaDB, and memberships in
+  roles that carry such rights, also through other roles. So do a new
+  password, `LOGIN` or unlocking for an account that already holds such
+  rights, changes that can lock the connection out of its own account, and
+  dropping an account on a production connection.
+- On PostgreSQL, privileges on schemas, tables and sequences are kept per
+  database. Choose the database at the top of the page. "All tables in a
+  schema" covers the tables that exist now, not those created later. The
+  list shows privileges granted to the account itself; an owner's rights and
+  rights received through a role are not repeated there.
+- On MariaDB, a role's privileges count once the user turns the role on with
+  `SET ROLE` or has it as default role, which you can set on the page. A new
+  password keeps other sign-in methods of the account such as `unix_socket`,
+  and an account that only signs in through `unix_socket` gets a password
+  login in addition;
+  for accounts with `ed25519` or `parsec`, change it in the SQL editor. In
+  database names of a grant, `_` and `%` are wildcards; write `\_` for an
+  underscore.
+- Accounts of the server itself (`pg_` roles, `mariadb.sys`) are shown but
+  cannot be changed. Default privileges and row-level security policies
+  follow in a later version.
+- The database account of the connection needs the rights to do this:
+  `CREATEROLE` on PostgreSQL, `CREATE USER` and access to the `mysql`
+  database on MariaDB.
+
 ## SQL editor
 
 Open the SQL editor from the main navigation, or from an object page with

@@ -47,3 +47,32 @@ func FuzzTypeName(f *testing.F) {
 		}
 	})
 }
+
+func TestGlobalPrivileges(t *testing.T) {
+	lines := []string{
+		"GRANT RELOAD, SHOW DATABASES ON *.* TO `r1` WITH GRANT OPTION",
+		"GRANT USAGE ON *.* TO `u'x`@`%` IDENTIFIED BY PASSWORD '*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19'",
+		"GRANT SELECT ON `d1`.* TO `r1`",
+		"GRANT `a ON *.* TO ` TO `u`@`%`",
+		"GRANT SELECT ON `x ON *.* TO `.* TO `u`@`%`",
+		"GRANT ALL PRIVILEGES ON *.* TO `allp`@`%`",
+		"SET DEFAULT ROLE `r1` FOR `u'x`@`%`",
+	}
+	got := strings.Join(GlobalPrivileges(lines), ",")
+	if got != "RELOAD,SHOW DATABASES,ALL PRIVILEGES" {
+		t.Fatalf("got %s", got)
+	}
+}
+
+func TestAuthPlugins(t *testing.T) {
+	for _, c := range []struct{ plugin, alt, want string }{
+		{"", "", "mysql_native_password"},
+		{"mysql_native_password", `[{"plugin":"unix_socket"},{}]`, "unix_socket,mysql_native_password"},
+		{"ed25519", "", "ed25519"},
+		{"mysql_native_password", "not json", "mysql_native_password"},
+	} {
+		if got := strings.Join(AuthPlugins(c.plugin, c.alt), ","); got != c.want {
+			t.Errorf("%q %q: got %s", c.plugin, c.alt, got)
+		}
+	}
+}

@@ -830,6 +830,85 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/accounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Database users and roles of the server (Developer on the whole connection) */
+    get: operations["getAccounts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/accounts/grants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /**
+     * Privileges an account holds directly (Developer on the whole connection)
+     * @description On PostgreSQL these are the privileges on databases and on the schemas, tables and sequences of the given database. An owner's rights over its own objects are not listed.
+     */
+    get: operations["getAccountGrants"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/accounts/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Show the statements of an account change (Developer on the whole connection) */
+    post: operations["postAccountPreview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/accounts/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run a previewed account change (Developer on the whole connection, confirmed by passkey or TOTP) */
+    post: operations["postAccountApply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/export": {
     parameters: {
       query?: never;
@@ -1447,6 +1526,103 @@ export interface components {
         actions?: components["schemas"]["DesignerAction"][];
       };
       /** @description The table name, required to drop a table or column on a production connection */
+      confirm?: string;
+      /** @description From the preview; required to apply */
+      fingerprint?: string;
+    };
+    AccountName: {
+      name: string;
+      /** @description MariaDB users only; empty for roles and on PostgreSQL */
+      host: string;
+    };
+    Account: {
+      name: string;
+      host: string;
+      /** @description Cannot sign in: a PostgreSQL role without LOGIN or a MariaDB role */
+      role: boolean;
+      /** @description Belongs to the server itself and cannot be changed here */
+      system: boolean;
+      /** @description The account this connection signs in with */
+      current: boolean;
+      attributes: string[];
+      /** @description -1 for no limit */
+      connection_limit: number;
+      /** @description End of the password's validity (PostgreSQL, RFC 3339) */
+      valid_until?: string;
+      /** @description MariaDB users */
+      default_role?: string;
+      /** @description Authentication plugins of a MariaDB user */
+      auth_plugins?: string[];
+      member_of: {
+        role: string;
+        admin_option: boolean;
+      }[];
+    };
+    ObjectRef: {
+      /** @enum {string} */
+      kind:
+        "global" | "database" | "schema" | "table" | "sequence" | "all_tables" | "all_sequences";
+      database?: string;
+      schema?: string;
+      name?: string;
+    };
+    Grant: {
+      object: components["schemas"]["ObjectRef"];
+      privilege: string;
+      grant_option: boolean;
+    };
+    AccountCatalog: {
+      attributes: {
+        name: string;
+        powerful: boolean;
+      }[];
+      /** @description Privileges per object kind */
+      objects: {
+        [key: string]: {
+          name: string;
+          powerful: boolean;
+        }[];
+      };
+    };
+    AccountAction: {
+      /** @enum {string} */
+      kind:
+        | "set_attributes"
+        | "set_password"
+        | "grant"
+        | "revoke"
+        | "grant_role"
+        | "revoke_role"
+        | "set_default_role";
+      attributes?: {
+        [key: string]: boolean;
+      };
+      connection_limit?: number;
+      valid_until?: string;
+      /** @description Sent as a hash only; never shown or logged */
+      password?: string;
+      privileges?: string[];
+      object?: components["schemas"]["ObjectRef"];
+      grant_option?: boolean;
+      role?: string;
+      admin_option?: boolean;
+    };
+    AccountChange: {
+      /** @description PostgreSQL: the database whose schemas, tables and sequences are meant */
+      database?: string;
+      change: {
+        account: components["schemas"]["AccountName"];
+        create?: {
+          role?: boolean;
+          password?: string;
+          attributes?: string[];
+          connection_limit?: number;
+          valid_until?: string;
+        };
+        drop?: boolean;
+        actions?: components["schemas"]["AccountAction"][];
+      };
+      /** @description The account name, required for powerful rights and for dropping on a production connection */
       confirm?: string;
       /** @description From the preview; required to apply */
       fingerprint?: string;
@@ -2754,6 +2930,136 @@ export interface operations {
             applied: number;
             /** @description The table's name afterwards; empty after it was dropped */
             table: string;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getAccounts: {
+    parameters: {
+      query?: {
+        database?: string;
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accounts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            accounts: components["schemas"]["Account"][];
+            catalog: components["schemas"]["AccountCatalog"];
+            database: string;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getAccountGrants: {
+    parameters: {
+      query: {
+        database?: string;
+        name: string;
+        host?: string;
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Privileges */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            account: components["schemas"]["Account"];
+            grants: components["schemas"]["Grant"][];
+            /** @description Per grant */
+            powerful: boolean[];
+            truncated: boolean;
+            database: string;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postAccountPreview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccountChange"];
+      };
+    };
+    responses: {
+      /** @description Statements, with password hashes masked */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            statements: components["schemas"]["Statement"][];
+            fingerprint: string;
+            confirm_required: boolean;
+            powerful: {
+              /** @enum {string} */
+              kind: "attribute" | "privilege" | "role" | "takeover" | "current";
+              name: string;
+              object?: components["schemas"]["ObjectRef"];
+            }[];
+            transactional: boolean;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postAccountApply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccountChange"];
+      };
+    };
+    responses: {
+      /** @description Applied */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            applied: number;
           };
         };
       };

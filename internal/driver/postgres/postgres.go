@@ -296,6 +296,9 @@ func (Driver) QuoteValues(ctx context.Context, conn *sql.Conn, items []driver.Qu
 				exprs = append(exprs, fmt.Sprintf(`'"' || replace($%d::text, '"', '""') || '"'`, n))
 			case driver.QuoteLiteral:
 				exprs = append(exprs, fmt.Sprintf("quote_literal($%d::text)", n))
+			case driver.QuotePassword:
+				// Tuplekit sends PostgreSQL a SCRAM verifier it computed itself.
+				return nil, errors.New("PostgreSQL passwords are hashed by Tuplekit")
 			default:
 				exprs = append(exprs, fmt.Sprintf("format_type(to_regtype($%d::text), to_regtypemod($%d::text))", n, n))
 			}

@@ -7,8 +7,9 @@ import { Button, type Key, Tree, TreeItem, TreeItemContent } from "react-aria-co
 import { api, call, type Connection, type Schemas } from "../api/client";
 import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
-import { exploreHref, newTableHref } from "../lib/explore";
+import { accountsHref, exploreHref, newTableHref } from "../lib/explore";
 import { useLoad } from "../lib/useLoad";
+import { canManageAccounts, useSession } from "../session";
 import { EnvironmentBadge } from "./Shell";
 
 type DbList = Schemas["DatabaseList"];
@@ -70,6 +71,7 @@ function Status({ id, text }: { id: string; text: string }) {
 
 export function ObjectTree() {
   const t = useT();
+  const { session } = useSession();
   const fetchConnections = useCallback(() => call(api.GET("/connections")), []);
   const { data: connections } = useLoad(fetchConnections);
   const [expanded, setExpanded] = useState<Set<Key>>(new Set());
@@ -330,6 +332,26 @@ export function ObjectTree() {
                     </TreeItem>
                   );
                 })}
+                {canManageAccounts(session, c.id) && (
+                  <TreeItem
+                    key={`u:${c.id}`}
+                    id={`u:${c.id}`}
+                    textValue={t("tree.accounts")}
+                    href={accountsHref(c.id)}
+                    className={itemClass}
+                  >
+                    <TreeItemContent>
+                      {({ level }) => (
+                        <span
+                          style={indent(level)}
+                          className="flex min-w-0 items-center gap-2 pl-5 text-accent"
+                        >
+                          {t("tree.accounts")}
+                        </span>
+                      )}
+                    </TreeItemContent>
+                  </TreeItem>
+                )}
               </TreeItem>
             );
           })}

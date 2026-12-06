@@ -125,6 +125,7 @@ type Object struct {
 type Driver interface {
 	Dialect
 	Inspector
+	AccountReader
 	Engine() Engine
 	DefaultPort() int
 	// HasSchemas reports whether databases contain schemas (PostgreSQL) or
@@ -310,6 +311,10 @@ const (
 	QuoteIdent   QuoteKind = iota // a quoted identifier
 	QuoteLiteral                  // a string literal
 	QuoteType                     // a type name, checked and written the server's way
+	// QuotePassword turns a password into the quoted hash the server stores
+	// for it (MariaDB: PASSWORD()). The connection is kept out of the
+	// server's logs first, see ErrPasswordWouldBeLogged.
+	QuotePassword
 )
 
 // QuoteItem is one value for QuoteValues.
@@ -320,6 +325,11 @@ type QuoteItem struct {
 
 // ErrUnknownType is a type name the server does not know.
 var ErrUnknownType = errors.New("unknown type")
+
+// ErrPasswordWouldBeLogged means the server's general log is on and the
+// account cannot switch it off for its session, so a password sent for
+// hashing would end up in the log.
+var ErrPasswordWouldBeLogged = errors.New("the general query log is on and cannot be switched off for this session")
 
 // ErrUnknownDatabase means the database does not exist on the server.
 var ErrUnknownDatabase = errors.New("unknown database")

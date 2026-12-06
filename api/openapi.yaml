@@ -480,6 +480,108 @@ components:
             actions: { type: array, items: { $ref: "#/components/schemas/DesignerAction" } }
         confirm: { type: string, description: "The table name, required to drop a table or column on a production connection" }
         fingerprint: { type: string, description: From the preview; required to apply }
+    AccountName:
+      type: object
+      required: [name, host]
+      properties:
+        name: { type: string }
+        host: { type: string, description: "MariaDB users only; empty for roles and on PostgreSQL" }
+    Account:
+      type: object
+      required: [name, host, role, system, current, attributes, connection_limit, member_of]
+      properties:
+        name: { type: string }
+        host: { type: string }
+        role: { type: boolean, description: "Cannot sign in: a PostgreSQL role without LOGIN or a MariaDB role" }
+        system: { type: boolean, description: "Belongs to the server itself and cannot be changed here" }
+        current: { type: boolean, description: "The account this connection signs in with" }
+        attributes: { type: array, items: { type: string } }
+        connection_limit: { type: integer, description: "-1 for no limit" }
+        valid_until: { type: string, description: "End of the password's validity (PostgreSQL, RFC 3339)" }
+        default_role: { type: string, description: "MariaDB users" }
+        auth_plugins: { type: array, items: { type: string }, description: "Authentication plugins of a MariaDB user" }
+        member_of:
+          type: array
+          items:
+            type: object
+            required: [role, admin_option]
+            properties:
+              role: { type: string }
+              admin_option: { type: boolean }
+    ObjectRef:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [global, database, schema, table, sequence, all_tables, all_sequences] }
+        database: { type: string }
+        schema: { type: string }
+        name: { type: string }
+    Grant:
+      type: object
+      required: [object, privilege, grant_option]
+      properties:
+        object: { $ref: "#/components/schemas/ObjectRef" }
+        privilege: { type: string }
+        grant_option: { type: boolean }
+    AccountCatalog:
+      type: object
+      required: [attributes, objects]
+      properties:
+        attributes:
+          type: array
+          items:
+            type: object
+            required: [name, powerful]
+            properties:
+              name: { type: string }
+              powerful: { type: boolean }
+        objects:
+          type: object
+          description: Privileges per object kind
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              required: [name, powerful]
+              properties:
+                name: { type: string }
+                powerful: { type: boolean }
+    AccountAction:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [set_attributes, set_password, grant, revoke, grant_role, revoke_role, set_default_role] }
+        attributes: { type: object, additionalProperties: { type: boolean } }
+        connection_limit: { type: integer }
+        valid_until: { type: string }
+        password: { type: string, description: "Sent as a hash only; never shown or logged" }
+        privileges: { type: array, items: { type: string } }
+        object: { $ref: "#/components/schemas/ObjectRef" }
+        grant_option: { type: boolean }
+        role: { type: string }
+        admin_option: { type: boolean }
+    AccountChange:
+      type: object
+      required: [change]
+      properties:
+        database: { type: string, description: "PostgreSQL: the database whose schemas, tables and sequences are meant" }
+        change:
+          type: object
+          required: [account]
+          properties:
+            account: { $ref: "#/components/schemas/AccountName" }
+            create:
+              type: object
+              properties:
+                role: { type: boolean }
+                password: { type: string }
+                attributes: { type: array, items: { type: string } }
+                connection_limit: { type: integer }
+                valid_until: { type: string }
+            drop: { type: boolean }
+            actions: { type: array, items: { $ref: "#/components/schemas/AccountAction" } }
+        confirm: { type: string, description: "The account name, required for powerful rights and for dropping on a production connection" }
+        fingerprint: { type: string, description: From the preview; required to apply }
     ColumnList:
       type: object
       required: [columns, editable, writable]
@@ -1226,6 +1328,103 @@ paths:
                 properties:
                   applied: { type: integer }
                   table: { type: string, description: "The table's name afterwards; empty after it was dropped" }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/accounts:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getAccounts
+      summary: Database users and roles of the server (Developer on the whole connection)
+      parameters:
+        - { name: database, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accounts, catalog, database]
+                properties:
+                  accounts: { type: array, items: { $ref: "#/components/schemas/Account" } }
+                  catalog: { $ref: "#/components/schemas/AccountCatalog" }
+                  database: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/accounts/grants:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getAccountGrants
+      summary: Privileges an account holds directly (Developer on the whole connection)
+      description: >
+        On PostgreSQL these are the privileges on databases and on the schemas, tables and sequences
+        of the given database. An owner's rights over its own objects are not listed.
+      parameters:
+        - { name: database, in: query, schema: { type: string } }
+        - { name: name, in: query, required: true, schema: { type: string } }
+        - { name: host, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Privileges
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [account, grants, powerful, truncated, database]
+                properties:
+                  account: { $ref: "#/components/schemas/Account" }
+                  grants: { type: array, items: { $ref: "#/components/schemas/Grant" } }
+                  powerful: { type: array, items: { type: boolean }, description: Per grant }
+                  truncated: { type: boolean }
+                  database: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/accounts/preview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postAccountPreview
+      summary: Show the statements of an account change (Developer on the whole connection)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AccountChange" } } }
+      responses:
+        "200":
+          description: Statements, with password hashes masked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statements, fingerprint, confirm_required, powerful, transactional]
+                properties:
+                  statements: { type: array, items: { $ref: "#/components/schemas/Statement" } }
+                  fingerprint: { type: string }
+                  confirm_required: { type: boolean }
+                  powerful:
+                    type: array
+                    items:
+                      type: object
+                      required: [kind, name]
+                      properties:
+                        kind: { type: string, enum: [attribute, privilege, role, takeover, current] }
+                        name: { type: string }
+                        object: { $ref: "#/components/schemas/ObjectRef" }
+                  transactional: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/accounts/apply:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postAccountApply
+      summary: Run a previewed account change (Developer on the whole connection, confirmed by passkey or TOTP)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AccountChange" } } }
+      responses:
+        "200":
+          description: Applied
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [applied]
+                properties:
+                  applied: { type: integer }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/export:
     parameters: [{ $ref: "#/components/parameters/id" }]

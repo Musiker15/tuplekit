@@ -82,6 +82,10 @@ var expected = map[string][]string{
 	"structure.get":                   dataRoleUsers,
 	"ddl.preview":                     designers,
 	"ddl.apply":                       designers,
+	"accounts.list":                   designers,
+	"accounts.grants":                 designers,
+	"accounts.preview":                designers,
+	"accounts.apply":                  designers,
 	"sql.run":                         dataRoleUsers,
 	"sql.script":                      dataRoleUsers,
 	"data.export":                     dataRoleUsers,
@@ -108,6 +112,7 @@ var hiddenAs404 = map[string]bool{
 	"data.columns": true, "data.query": true, "data.preview": true, "data.apply": true,
 	"sql.run": true, "sql.completion": true, "structure.get": true, "ddl.preview": true, "ddl.apply": true,
 	"sql.script": true, "data.export": true, "data.import": true,
+	"accounts.list": true, "accounts.grants": true, "accounts.preview": true, "accounts.apply": true,
 }
 
 // sampleQuery and sampleBody make requests that pass validation, so the
@@ -122,6 +127,7 @@ var sampleQuery = map[string]string{
 	"data.export":     "?database=shop&schema=public&table=t&format=csv",
 	"data.import":     "?database=shop&schema=public&table=t&format=json",
 	"sql.script":      "?database=shop&schema=public",
+	"accounts.grants": "?name=app",
 }
 
 var sampleBody = map[string]any{
@@ -132,9 +138,13 @@ var sampleBody = map[string]any{
 	"sql.cancel":       map[string]any{"query_id": "q1"},
 	"ddl.preview":      sampleCreate,
 	"ddl.apply":        sampleCreate,
+	"accounts.preview": sampleAccount,
+	"accounts.apply":   sampleAccount,
 	"sql.saved_create": map[string]any{"name": "q", "sql": "SELECT 1"},
 	"sql.saved_update": map[string]any{"name": "q", "sql": "SELECT 1"},
 }
+
+var sampleAccount = map[string]any{"change": map[string]any{"account": map[string]any{"name": "app"}, "drop": true}}
 
 var sampleCreate = map[string]any{"database": "shop", "schema": "public",
 	"change": map[string]any{"create": map[string]any{"name": "t", "columns": []any{map[string]any{"name": "id", "type": "integer"}}}}}

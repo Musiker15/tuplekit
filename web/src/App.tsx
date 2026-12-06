@@ -27,6 +27,9 @@ import { can, SessionContext, type SessionContextValue } from "./session";
 const NewTablePage = lazy(() =>
   import("./pages/NewTable").then((m) => ({ default: m.NewTablePage })),
 );
+const AccountsPage = lazy(() =>
+  import("./pages/Accounts").then((m) => ({ default: m.AccountsPage })),
+);
 const SqlPage = lazy(() => import("./pages/Sql").then((m) => ({ default: m.SqlPage })));
 
 const basename = new URL(document.baseURI).pathname.replace(/\/$/, "") || "/";
@@ -72,6 +75,14 @@ function Pages({ session }: { session: Session }) {
               element={
                 <Suspense fallback={<p>{t("sql.loading")}</p>}>
                   <SqlPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/accounts"
+              element={
+                <Suspense fallback={<p>{t("data.loading")}</p>}>
+                  <AccountsPage />
                 </Suspense>
               }
             />

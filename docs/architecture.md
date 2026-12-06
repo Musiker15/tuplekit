@@ -67,6 +67,7 @@ with its own permissions.
 | Path | Contents |
 | --- | --- |
 | `cmd/tuplekit` | Entry point and command line (`serve`, `doctor`, ...) |
+| `internal/accounts` | Database users and roles: turns intents into `CREATE`/`ALTER`/`DROP` and `GRANT`/`REVOKE` for each engine, hashes passwords, decides which rights are powerful |
 | `internal/api` | REST API: route table, sessions, CSRF, permission checks, audit per request |
 | `internal/auth` | Password hashing, TOTP, tokens, rate limits |
 | `internal/authz` | Roles and permission checks |

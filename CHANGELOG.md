@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Database users: list the users and roles of a server, create and drop
+  them, set passwords, properties and memberships, and grant or revoke
+  privileges on the server, databases, schemas, tables and sequences, each
+  with a short explanation. Every change shows its SQL first and needs a
+  passkey or TOTP confirmation; powerful rights such as `SUPERUSER` or
+  MariaDB's `FILE` also need the account name. PostgreSQL gets passwords
+  only as a SCRAM-SHA-256 verifier; MariaDB hashes them on a connection
+  kept out of its general and slow log, and refuses while its audit plugin
+  logs queries. Hashes are masked in the preview and the audit log.
+  Managing accounts needs a role on the whole connection.
+
 ## [0.1.0] - 2026-12-06
 
 The first release: milestone M1 of the plan. Tuplekit can browse and edit

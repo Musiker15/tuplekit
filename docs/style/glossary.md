@@ -58,3 +58,11 @@ German texts avoid addressing the user directly: "Tabelle löschen", not
 | history | Verlauf | Statements run in the SQL editor |
 | roll back | zurückrollen | |
 | dry run | Nur testen (zurückrollen) | Runs a statement and rolls it back |
+| database user | Datenbank-Benutzer | An account on the database server, not in Tuplekit; also the name of the page |
+| database role | Rolle | A database account that cannot sign in and passes its privileges on; say "Datenbank-Rolle" where it could be mistaken for a Tuplekit role |
+| account (database) | Konto | User or role on the database server |
+| privilege | Recht | What `GRANT` gives; plain wording first, then the SQL name |
+| grant option | Weitergaberecht | `WITH GRANT OPTION` |
+| admin option | Admin-Option | `WITH ADMIN OPTION` on a role membership |
+| member of (a role) | Mitglied von | |
+| powerful (right) | weitreichend | Rights over the whole server or other accounts; need the account name as confirmation |
