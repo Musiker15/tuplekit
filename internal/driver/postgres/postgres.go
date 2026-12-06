@@ -274,6 +274,45 @@ func kindOf(category, typname string) string {
 	return driver.KindOther
 }
 
+// QuoteValues implements driver.Inspector. Identifiers are always quoted,
+// as QuoteIdentifier does; literals go through quote_literal; types through
+// to_regtype and to_regtypemod, which also refuse unknown types.
+func (Driver) QuoteValues(ctx context.Context, conn *sql.Conn, items []driver.QuoteItem) ([]string, error) {
+	out := make([]string, 0, len(items))
+	for start := 0; start < len(items); start += 1000 {
+		end := min(start+1000, len(items))
+		exprs := make([]string, 0, end-start)
+		args := make([]any, 0, end-start)
+		for i, it := range items[start:end] {
+			n := i + 1
+			switch it.Kind {
+			case driver.QuoteIdent:
+				exprs = append(exprs, fmt.Sprintf(`'"' || replace($%d::text, '"', '""') || '"'`, n))
+			case driver.QuoteLiteral:
+				exprs = append(exprs, fmt.Sprintf("quote_literal($%d::text)", n))
+			default:
+				exprs = append(exprs, fmt.Sprintf("format_type(to_regtype($%d::text), to_regtypemod($%d::text))", n, n))
+			}
+			args = append(args, it.Value)
+		}
+		vals := make([]sql.NullString, len(exprs))
+		ptrs := make([]any, len(vals))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := conn.QueryRowContext(ctx, "SELECT "+strings.Join(exprs, ", "), args...).Scan(ptrs...); err != nil {
+			return nil, err
+		}
+		for i, v := range vals {
+			if !v.Valid {
+				return nil, fmt.Errorf("%w: %q", driver.ErrUnknownType, items[start+i].Value)
+			}
+			out = append(out, v.String)
+		}
+	}
+	return out, nil
+}
+
 // ResolveSchema implements driver.Inspector.
 func (Driver) ResolveSchema(ctx context.Context, db *sql.DB, _, schema string) (driver.TableName, bool, error) {
 	var n driver.TableName

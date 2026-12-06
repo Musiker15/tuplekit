@@ -118,11 +118,21 @@ type ddlRequest struct {
 }
 
 type ddlPlan struct {
-	t       *target
-	db      *sql.DB
+	t  *target
+	db *sql.DB
+	// conn quoted the values of the change and runs it; it carries session
+	// settings and never returns to the pool (close).
+	conn    *sql.Conn
 	res     ddl.Result
 	table   string // the table the change starts from (or creates)
 	confirm bool
+}
+
+func (p *ddlPlan) close() {
+	if p.conn != nil {
+		_ = p.conn.Raw(func(any) error { return sqldriver.ErrBadConn })
+		_ = p.conn.Close()
+	}
 }
 
 // planDDL checks access and builds the statements of a designer change.
@@ -157,6 +167,23 @@ func (a *API) planDDL(ctx context.Context, r *http.Request, rc *Req, in *ddlRequ
 	}
 	if p.res, err = ddl.Build(t.drv, name, current, in.Change); err != nil {
 		return nil, ddlError(err)
+	}
+	// The server quotes new names, comments, default values and type names.
+	if p.conn, err = db.Conn(ctx); err != nil {
+		return nil, dbError(rc, err)
+	}
+	values, err := t.drv.QuoteValues(ctx, p.conn, p.res.Pending)
+	if errors.Is(err, driver.ErrUnknownType) {
+		p.close()
+		return nil, &Error{Status: http.StatusUnprocessableEntity, Code: "invalid_type", Field: "type", Message: err.Error()}
+	}
+	if err != nil {
+		p.close()
+		return nil, dbError(rc, err)
+	}
+	if p.res, err = ddl.Fill(p.res, values); err != nil {
+		p.close()
+		return nil, err
 	}
 	rc.Statement = joinStatements(p.res.Statements)
 	p.confirm = p.res.Destructive && t.conn.Environment == data.EnvProduction
@@ -228,6 +255,7 @@ func (a *API) postDDLPreview(w http.ResponseWriter, r *http.Request, rc *Req) er
 	if err != nil {
 		return err
 	}
+	defer p.close()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"statements":       p.res.Statements,
 		"fingerprint":      sqlgen.Fingerprint(p.res.Statements),
@@ -248,6 +276,7 @@ func (a *API) postDDLApply(w http.ResponseWriter, r *http.Request, rc *Req) erro
 	if err != nil {
 		return err
 	}
+	defer p.close()
 	if in.Fingerprint != sqlgen.Fingerprint(p.res.Statements) {
 		return errorf(http.StatusConflict, "preview_outdated", "the statements differ from the preview; show the preview again")
 	}
@@ -255,15 +284,7 @@ func (a *API) postDDLApply(w http.ResponseWriter, r *http.Request, rc *Req) erro
 		return &Error{Status: http.StatusUnprocessableEntity, Code: "confirm_name", Field: "confirm",
 			Message: "type the table name to drop a table or column on a production connection"}
 	}
-	conn, err := p.db.Conn(ctx)
-	if err != nil {
-		return dbError(rc, err)
-	}
-	// The session timeout must not reach the pool.
-	defer func() {
-		_ = conn.Raw(func(any) error { return sqldriver.ErrBadConn })
-		_ = conn.Close()
-	}()
+	conn := p.conn
 	if err := p.t.drv.SessionTimeout(ctx, conn, ddlTimeout); err != nil {
 		return dbError(rc, err)
 	}

@@ -298,6 +298,25 @@ type Dialect interface {
 	LimitOffset(limitParam, offsetParam int) string
 }
 
+// QuoteKind tells QuoteValues what a value becomes.
+type QuoteKind int
+
+// Quote kinds.
+const (
+	QuoteIdent   QuoteKind = iota // a quoted identifier
+	QuoteLiteral                  // a string literal
+	QuoteType                     // a type name, checked and written the server's way
+)
+
+// QuoteItem is one value for QuoteValues.
+type QuoteItem struct {
+	Kind  QuoteKind
+	Value string
+}
+
+// ErrUnknownType is a type name the server does not know.
+var ErrUnknownType = errors.New("unknown type")
+
 // ErrUnknownDatabase means the database does not exist on the server.
 var ErrUnknownDatabase = errors.New("unknown database")
 
@@ -317,6 +336,12 @@ type Inspector interface {
 	// ResolveSchema looks up a schema (PostgreSQL) or database (MariaDB) by
 	// its exact name and returns the names as the server stores them.
 	ResolveSchema(ctx context.Context, db *sql.DB, database, schema string) (name TableName, found bool, err error)
+	// QuoteValues lets the server turn values into SQL text: identifiers,
+	// string literals and type names. The values travel as parameters, so
+	// text from a request never becomes SQL in Tuplekit itself. It may change
+	// the session (MariaDB: sql_mode); statements that use the result must
+	// run on the same connection.
+	QuoteValues(ctx context.Context, conn *sql.Conn, items []QuoteItem) ([]string, error)
 	// Structure reads keys, indexes, constraints and the comment of a table.
 	Structure(ctx context.Context, db *sql.DB, name TableName) (Structure, error)
 	// ReadOnlyTx starts a transaction in which the server rejects writes.

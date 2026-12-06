@@ -96,6 +96,25 @@ func TestTableDesignerAgainstRealServers(t *testing.T) {
 				t.Fatalf("created: %+v", st)
 			}
 
+			// Names and types are quoted and checked by the server.
+			odd := "na`me\"x'"
+			must(change(admin, "Kun'de", action(map[string]any{"kind": "add_column", "column": map[string]any{
+				"name": odd, "type": "varchar(20)", "nullable": true, "default": map[string]any{"kind": "value", "value": `a'b\c`}, "comment": `x'\y`}}), ""))
+			var oddCol *driver.Column
+			for _, c := range structure("Kun'de").Columns {
+				if c.Name == odd {
+					oddCol = &c
+				}
+			}
+			if oddCol == nil || oddCol.Comment != `x'\y` || !strings.Contains(oddCol.Default, `a`) {
+				t.Fatalf("column with an odd name: %+v", oddCol)
+			}
+			if r := change(admin, "Kun'de", action(map[string]any{"kind": "add_column", "column": map[string]any{
+				"name": "bad", "type": "nosuchtype", "nullable": true, "default": map[string]any{"kind": "none"}, "comment": ""}}), ""); r.code() != "invalid_type" {
+				t.Fatalf("unknown type: %d %s", r.Code, r.Body.String())
+			}
+			must(change(admin, "Kun'de", action(map[string]any{"kind": "drop_column", "name": odd}), "Kun'de"))
+
 			// Add, change and index columns.
 			must(change(admin, "Kun'de", action(map[string]any{"kind": "add_column", "column": map[string]any{
 				"name": "seen", "type": "timestamp", "nullable": true, "default": map[string]any{"kind": "expression", "value": "current_timestamp"}, "comment": "Last visit"}}), ""))
