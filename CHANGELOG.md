@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-06
+
+The first release: milestone M1 of the plan. Tuplekit can browse and edit
+data, run SQL, design tables and import and export them, on PostgreSQL 17 to
+19 and MariaDB 10.6 to 11.8.
+
 ### Security
 
 - Updated github.com/klauspost/compress to 1.20.5 (GO-2026-6865) and every other Go module the build uses to its latest version.
@@ -60,3 +66,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Docker image without root, with example configurations for Apache2 and nginx
   on an own host name or under a sub path. The CI tests every example.
 - Release workflow with checksums, SBOMs and cosign signatures.
+
+[Unreleased]: https://github.com/Musiker15/tuplekit/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Musiker15/tuplekit/releases/tag/v0.1.0
