@@ -6,8 +6,7 @@ anyone else learns about them.
 
 ## Supported versions
 
-Until version 1.0, only the latest release (currently 0.1.x) receives
-security fixes.
+Until version 1.0, only the latest release receives security fixes.
 
 | Version | Supported |
 | --- | --- |
