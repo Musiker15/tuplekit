@@ -267,6 +267,16 @@ var mariaKinds = map[string]string{
 	"mediumblob": driver.KindBinary, "longblob": driver.KindBinary,
 }
 
+// ResolveSchema implements driver.Inspector; the database is the schema.
+func (Driver) ResolveSchema(ctx context.Context, db *sql.DB, database, _ string) (driver.TableName, bool, error) {
+	var n driver.TableName
+	err := db.QueryRowContext(ctx, `SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?`, database).Scan(&n.Database)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && n.Database != database) {
+		return driver.TableName{}, false, nil
+	}
+	return n, err == nil, err
+}
+
 // ResolveTable implements driver.Inspector.
 func (Driver) ResolveTable(ctx context.Context, db *sql.DB, database, _, table string) (driver.TableName, bool, error) {
 	var n driver.TableName
@@ -289,7 +299,7 @@ func (Driver) ResolveTable(ctx context.Context, db *sql.DB, database, _, table s
 // Columns implements driver.Inspector.
 func (Driver) Columns(ctx context.Context, db *sql.DB, database, _, table string) ([]driver.Column, error) {
 	rows, err := db.QueryContext(ctx, `SELECT COLUMN_NAME, COLUMN_TYPE, DATA_TYPE, IS_NULLABLE = 'YES',
-			COLUMN_DEFAULT, EXTRA, COLUMN_KEY = 'PRI', COLUMN_COMMENT
+			COLUMN_DEFAULT, EXTRA, COLUMN_KEY = 'PRI', COLUMN_COMMENT, coalesce(COLLATION_NAME, '')
 		FROM information_schema.COLUMNS
 		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
 		ORDER BY ORDINAL_POSITION`, database, table)
@@ -302,13 +312,18 @@ func (Driver) Columns(ctx context.Context, db *sql.DB, database, _, table string
 		var c driver.Column
 		var dataType, extra string
 		var def sql.NullString
-		if err := rows.Scan(&c.Name, &c.Type, &dataType, &c.Nullable, &def, &extra, &c.PrimaryKey, &c.Comment); err != nil {
+		if err := rows.Scan(&c.Name, &c.Type, &dataType, &c.Nullable, &def, &extra, &c.PrimaryKey, &c.Comment, &c.Collation); err != nil {
 			return nil, err
 		}
 		extra = strings.ToLower(extra)
 		c.Default = def.String
 		c.HasDefault = (def.Valid && def.String != "NULL") || strings.Contains(extra, "auto_increment")
 		c.Generated = strings.Contains(extra, "generated")
+		c.Computed = c.Generated
+		c.Identity = strings.Contains(extra, "auto_increment")
+		if i := strings.Index(extra, "on update "); i >= 0 {
+			c.OnUpdate = strings.TrimSpace(extra[i+len("on update "):])
+		}
 		c.Kind = mariaKinds[strings.ToLower(dataType)]
 		if c.Kind == "" {
 			c.Kind = driver.KindOther
@@ -384,3 +399,132 @@ func (d Driver) UseDatabase(ctx context.Context, conn *sql.Conn, database string
 
 // SearchPath implements driver.Inspector; MariaDB has no schemas inside databases.
 func (Driver) SearchPath(context.Context, *sql.Conn, string) error { return nil }
+
+var mariaRefActions = map[string]string{
+	"NO ACTION": driver.RefNoAction, "RESTRICT": driver.RefRestrict, "CASCADE": driver.RefCascade,
+	"SET NULL": driver.RefSetNull, "SET DEFAULT": driver.RefSetDefault,
+}
+
+// Structure implements driver.Inspector.
+func (d Driver) Structure(ctx context.Context, db *sql.DB, name driver.TableName) (driver.Structure, error) {
+	s := driver.Structure{Uniques: []driver.Constraint{}, ForeignKeys: []driver.ForeignKey{}, Checks: []driver.Check{}, Indexes: []driver.Index{}}
+	var err error
+	if s.Columns, err = d.Columns(ctx, db, name.Database, "", name.Name); err != nil {
+		return s, err
+	}
+	if err := db.QueryRowContext(ctx, `SELECT TABLE_COMMENT FROM information_schema.TABLES
+		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`, name.Database, name.Name).Scan(&s.Comment); err != nil {
+		return s, err
+	}
+	if err := keyConstraints(ctx, db, name, &s); err != nil {
+		return s, err
+	}
+	if err := checks(ctx, db, name, &s); err != nil {
+		return s, err
+	}
+	return s, indexes(ctx, db, name, &s)
+}
+
+func keyConstraints(ctx context.Context, db *sql.DB, name driver.TableName, s *driver.Structure) error {
+	rows, err := db.QueryContext(ctx, `SELECT tc.CONSTRAINT_NAME, tc.CONSTRAINT_TYPE, kcu.COLUMN_NAME,
+			coalesce(kcu.REFERENCED_TABLE_SCHEMA, ''), coalesce(kcu.REFERENCED_TABLE_NAME, ''), coalesce(kcu.REFERENCED_COLUMN_NAME, ''),
+			coalesce(rc.UPDATE_RULE, ''), coalesce(rc.DELETE_RULE, '')
+		FROM information_schema.TABLE_CONSTRAINTS tc
+		JOIN information_schema.KEY_COLUMN_USAGE kcu ON kcu.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA
+			AND kcu.TABLE_NAME = tc.TABLE_NAME AND kcu.CONSTRAINT_NAME = tc.CONSTRAINT_NAME
+		LEFT JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON rc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA
+			AND rc.TABLE_NAME = tc.TABLE_NAME AND rc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME
+		WHERE tc.TABLE_SCHEMA = ? AND tc.TABLE_NAME = ? AND tc.CONSTRAINT_TYPE IN ('PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY')
+		ORDER BY tc.CONSTRAINT_NAME, kcu.ORDINAL_POSITION`, name.Database, name.Name)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cname, kind, col, refSchema, refTable, refCol, upd, del string
+		if err := rows.Scan(&cname, &kind, &col, &refSchema, &refTable, &refCol, &upd, &del); err != nil {
+			return err
+		}
+		switch kind {
+		case "PRIMARY KEY":
+			if s.PrimaryKey == nil {
+				s.PrimaryKey = &driver.Constraint{Name: cname}
+			}
+			s.PrimaryKey.Columns = append(s.PrimaryKey.Columns, col)
+		case "UNIQUE":
+			if n := len(s.Uniques); n == 0 || s.Uniques[n-1].Name != cname {
+				s.Uniques = append(s.Uniques, driver.Constraint{Name: cname})
+			}
+			u := &s.Uniques[len(s.Uniques)-1]
+			u.Columns = append(u.Columns, col)
+		case "FOREIGN KEY":
+			if n := len(s.ForeignKeys); n == 0 || s.ForeignKeys[n-1].Name != cname {
+				s.ForeignKeys = append(s.ForeignKeys, driver.ForeignKey{Name: cname, RefSchema: refSchema, RefTable: refTable,
+					OnUpdate: mariaRefActions[upd], OnDelete: mariaRefActions[del]})
+			}
+			f := &s.ForeignKeys[len(s.ForeignKeys)-1]
+			f.Columns = append(f.Columns, col)
+			f.RefColumns = append(f.RefColumns, refCol)
+		}
+	}
+	return rows.Err()
+}
+
+func checks(ctx context.Context, db *sql.DB, name driver.TableName, s *driver.Structure) error {
+	rows, err := db.QueryContext(ctx, `SELECT CONSTRAINT_NAME, CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS
+		WHERE CONSTRAINT_SCHEMA = ? AND TABLE_NAME = ? ORDER BY CONSTRAINT_NAME`, name.Database, name.Name)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c driver.Check
+		if err := rows.Scan(&c.Name, &c.Expression); err != nil {
+			return err
+		}
+		s.Checks = append(s.Checks, c)
+	}
+	return rows.Err()
+}
+
+func indexes(ctx context.Context, db *sql.DB, name driver.TableName, s *driver.Structure) error {
+	rows, err := db.QueryContext(ctx, `SELECT INDEX_NAME, NON_UNIQUE = 0, coalesce(COLUMN_NAME, ''), coalesce(SUB_PART, 0)
+		FROM information_schema.STATISTICS
+		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY INDEX_NAME, SEQ_IN_INDEX`, name.Database, name.Name)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	constraint := map[string]bool{"PRIMARY": true}
+	for _, u := range s.Uniques {
+		constraint[u.Name] = true
+	}
+	for rows.Next() {
+		var iname, col string
+		var unique bool
+		var sub int
+		if err := rows.Scan(&iname, &unique, &col, &sub); err != nil {
+			return err
+		}
+		if sub > 0 {
+			col = fmt.Sprintf("%s(%d)", col, sub)
+		}
+		if n := len(s.Indexes); n == 0 || s.Indexes[n-1].Name != iname {
+			s.Indexes = append(s.Indexes, driver.Index{Name: iname, Unique: unique, Constraint: constraint[iname]})
+		}
+		x := &s.Indexes[len(s.Indexes)-1]
+		x.Columns = append(x.Columns, col)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range s.Indexes {
+		x := &s.Indexes[i]
+		kind := "INDEX"
+		if x.Unique {
+			kind = "UNIQUE INDEX"
+		}
+		x.Definition = kind + " (" + strings.Join(x.Columns, ", ") + ")"
+	}
+	return nil
+}

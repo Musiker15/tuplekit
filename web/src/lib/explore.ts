@@ -18,3 +18,20 @@ export function parseExplore(search: string): ObjectRef | null {
   if (!c || !d || !o) return null;
   return { c, d, s: p.get("s") ?? "", o };
 }
+
+/** A schema (PostgreSQL) or database (MariaDB) as the place for a new table. */
+export type SchemaRef = { c: string; d: string; s: string };
+
+export function newTableHref(ref: SchemaRef): string {
+  const p = new URLSearchParams({ c: ref.c, d: ref.d });
+  if (ref.s) p.set("s", ref.s);
+  return `/tables/new?${p.toString()}`;
+}
+
+export function parseSchemaRef(search: string): SchemaRef | null {
+  const p = new URLSearchParams(search);
+  const c = p.get("c");
+  const d = p.get("d");
+  if (!c || !d) return null;
+  return { c, d, s: p.get("s") ?? "" };
+}

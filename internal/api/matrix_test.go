@@ -23,6 +23,7 @@ var (
 	auditReaders  = []string{"owner", "admin", "auditor"}
 	dataRoleUsers = []string{"owner", "admin", "developer", "editor", "viewer"}
 	dataWriters   = []string{"owner", "admin", "developer", "editor"}
+	designers     = []string{"owner", "admin", "developer"}
 )
 
 // expected lists, for every operation, the personas that must get through
@@ -78,6 +79,9 @@ var expected = map[string][]string{
 	"data.query":                      dataRoleUsers,
 	"data.preview":                    dataWriters,
 	"data.apply":                      dataWriters,
+	"structure.get":                   dataRoleUsers,
+	"ddl.preview":                     designers,
+	"ddl.apply":                       designers,
 	"sql.run":                         dataRoleUsers,
 	"sql.completion":                  dataRoleUsers,
 	"sql.cancel":                      signedIn,
@@ -99,7 +103,7 @@ var hiddenAs404 = map[string]bool{
 	"connections.credentials_set": true, "connections.credentials_delete": true,
 	"explore.databases": true, "explore.schemas": true, "explore.objects": true,
 	"data.columns": true, "data.query": true, "data.preview": true, "data.apply": true,
-	"sql.run": true, "sql.completion": true,
+	"sql.run": true, "sql.completion": true, "structure.get": true, "ddl.preview": true, "ddl.apply": true,
 }
 
 // sampleQuery and sampleBody make requests that pass validation, so the
@@ -110,6 +114,7 @@ var sampleQuery = map[string]string{
 	"explore.objects": "?database=shop&schema=public",
 	"data.columns":    "?database=shop&schema=public&table=t",
 	"sql.completion":  "?database=shop&schema=public",
+	"structure.get":   "?database=shop&schema=public&table=t",
 }
 
 var sampleBody = map[string]any{
@@ -118,9 +123,14 @@ var sampleBody = map[string]any{
 	"data.apply":       map[string]any{"database": "shop", "schema": "public", "table": "t", "changes": []any{map[string]any{"kind": "delete", "key": map[string]string{"id": "1"}}}},
 	"sql.run":          map[string]any{"database": "shop", "schema": "public", "sql": "SELECT 1"},
 	"sql.cancel":       map[string]any{"query_id": "q1"},
+	"ddl.preview":      sampleCreate,
+	"ddl.apply":        sampleCreate,
 	"sql.saved_create": map[string]any{"name": "q", "sql": "SELECT 1"},
 	"sql.saved_update": map[string]any{"name": "q", "sql": "SELECT 1"},
 }
+
+var sampleCreate = map[string]any{"database": "shop", "schema": "public",
+	"change": map[string]any{"create": map[string]any{"name": "t", "columns": []any{map[string]any{"name": "id", "type": "integer"}}}}}
 
 var denialCodes = map[string]bool{
 	"unauthorized": true, "forbidden": true, "csrf_failed": true,

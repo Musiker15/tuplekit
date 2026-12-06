@@ -19,7 +19,7 @@ type Statement = Schemas["Statement"];
 const ops: Filter["op"][] = ["eq", "ne", "lt", "le", "gt", "ge", "contains", "is_null", "not_null"];
 const pageSizes = ["50", "100", "250", "500"];
 
-function SqlBlock({ statements }: { statements: Statement[] }) {
+export function SqlBlock({ statements }: { statements: Statement[] }) {
   const t = useT();
   return (
     <div className="flex flex-col gap-2">

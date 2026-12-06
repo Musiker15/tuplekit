@@ -49,6 +49,11 @@ German texts avoid addressing the user directly: "Tabelle löschen", not
 | filter | Filter | |
 | default value | Standardwert | |
 | SQL editor | SQL-Editor | |
+| table designer | Tabellen-Designer | |
+| data type | Datentyp | |
+| foreign key | Fremdschlüssel | |
+| index | Index (Plural Indizes) | |
+| constraint | Constraint | `UNIQUE` and `CHECK`; plain wording first, as in "Eindeutige Werte (UNIQUE)" |
 | query (saved) | Abfrage | A named statement in the SQL editor |
 | history | Verlauf | Statements run in the SQL editor |
 | roll back | zurückrollen | |

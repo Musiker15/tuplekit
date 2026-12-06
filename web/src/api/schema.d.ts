@@ -773,6 +773,63 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/structure": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Columns, keys, indexes, constraints and comment of a table */
+    get: operations["getStructure"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/ddl/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Show the statements of a table designer change (Developer) */
+    post: operations["postDDLPreview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/ddl/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run a previewed table designer change (Developer) */
+    post: operations["postDDLApply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/sql": {
     parameters: {
       query?: never;
@@ -1205,6 +1262,123 @@ export interface components {
       generated: boolean;
       primary_key: boolean;
       comment: string;
+      /** @description Identity column (PostgreSQL) or AUTO_INCREMENT (MariaDB) */
+      identity: boolean;
+      /** @description The server calculates the value */
+      computed: boolean;
+      collation?: string;
+      /** @description MariaDB's ON UPDATE clause */
+      on_update?: string;
+    };
+    Constraint: {
+      name: string;
+      columns: string[];
+    };
+    /** @enum {string} */
+    ReferentialAction: "no_action" | "restrict" | "cascade" | "set_null" | "set_default";
+    ForeignKey: {
+      name: string;
+      columns: string[];
+      /** @description Schema (PostgreSQL) or database (MariaDB) of the referenced table */
+      ref_schema: string;
+      ref_table: string;
+      ref_columns: string[];
+      on_update: components["schemas"]["ReferentialAction"];
+      on_delete: components["schemas"]["ReferentialAction"];
+    };
+    Check: {
+      name: string;
+      expression: string;
+    };
+    Index: {
+      name: string;
+      columns: string[];
+      unique: boolean;
+      /** @description The index belongs to a primary key or unique constraint */
+      constraint: boolean;
+      definition: string;
+    };
+    Structure: {
+      comment: string;
+      columns: components["schemas"]["Column"][];
+      primary_key: components["schemas"]["Constraint"] | null;
+      uniques: components["schemas"]["Constraint"][];
+      foreign_keys: components["schemas"]["ForeignKey"][];
+      checks: components["schemas"]["Check"][];
+      indexes: components["schemas"]["Index"][];
+    };
+    ColumnDefault: {
+      /** @enum {string} */
+      kind: "keep" | "none" | "null" | "value" | "expression";
+      /** @description A literal (value) or one of CURRENT_TIMESTAMP, CURRENT_DATE, CURRENT_TIME, LOCALTIMESTAMP, LOCALTIME, NOW(), TRUE, FALSE, GEN_RANDOM_UUID() (PostgreSQL), UUID() (MariaDB) (expression) */
+      value?: string;
+    };
+    ColumnSpec: {
+      name: string;
+      /** @description A type name with an optional size, such as varchar(100), or the column's current type */
+      type: string;
+      nullable: boolean;
+      default: components["schemas"]["ColumnDefault"];
+      comment: string;
+      /** @description New columns only */
+      identity?: boolean;
+    };
+    ForeignKeySpec: {
+      name?: string;
+      columns: string[];
+      ref_schema?: string;
+      ref_table: string;
+      ref_columns: string[];
+      on_update?: components["schemas"]["ReferentialAction"];
+      on_delete?: components["schemas"]["ReferentialAction"];
+    };
+    DesignerAction: {
+      /** @enum {string} */
+      kind:
+        | "add_column"
+        | "drop_column"
+        | "alter_column"
+        | "set_primary_key"
+        | "drop_primary_key"
+        | "add_foreign_key"
+        | "add_unique"
+        | "add_check"
+        | "drop_constraint"
+        | "create_index"
+        | "drop_index"
+        | "rename_table"
+        | "set_comment"
+        | "drop_table";
+      /** @description Existing column, constraint or index, or the name of a new constraint or index */
+      name?: string;
+      column?: components["schemas"]["ColumnSpec"];
+      columns?: string[];
+      unique?: boolean;
+      foreign_key?: components["schemas"]["ForeignKeySpec"];
+      /** @description Check expression */
+      expression?: string;
+      new_name?: string;
+      comment?: string;
+    };
+    CreateTable: {
+      name: string;
+      columns: components["schemas"]["ColumnSpec"][];
+      primary_key?: string[];
+      comment?: string;
+    };
+    DesignerChange: {
+      database: string;
+      schema?: string;
+      /** @description Empty when a table is created */
+      table?: string;
+      change: {
+        create?: components["schemas"]["CreateTable"];
+        actions?: components["schemas"]["DesignerAction"][];
+      };
+      /** @description The table name, required to drop a table or column on a production connection */
+      confirm?: string;
+      /** @description From the preview; required to apply */
+      fingerprint?: string;
     };
     ColumnList: {
       columns: components["schemas"]["Column"][];
@@ -2411,6 +2585,102 @@ export interface operations {
         content: {
           "application/json": {
             affected: number;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getStructure: {
+    parameters: {
+      query: {
+        database: string;
+        schema?: string;
+        table: string;
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Structure */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            structure: components["schemas"]["Structure"];
+            /** @description The user may change the structure */
+            writable: boolean;
+            /** @description Structure changes run in one transaction (PostgreSQL) */
+            transactional: boolean;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postDDLPreview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DesignerChange"];
+      };
+    };
+    responses: {
+      /** @description Statements */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            statements: components["schemas"]["Statement"][];
+            fingerprint: string;
+            confirm_required: boolean;
+            transactional: boolean;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postDDLApply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DesignerChange"];
+      };
+    };
+    responses: {
+      /** @description Applied */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            applied: number;
+            /** @description The table's name afterwards; empty after it was dropped */
+            table: string;
           };
         };
       };

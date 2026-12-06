@@ -26,6 +26,13 @@ func TestErrorCodesAreTranslated(t *testing.T) {
 		regexp.MustCompile(`code = "([a-z_]+)"`),
 	}
 	codes := map[string]bool{"validation_failed": true}
+	// The table designer's builder returns its own codes.
+	ddlFiles, err := filepath.Glob(filepath.Join("..", "ddl", "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, ddlFiles...)
+	patterns = append(patterns, regexp.MustCompile(`bad\("([a-z_]+)"`))
 	for _, f := range files {
 		if filepath.Ext(f) != ".go" || regexp.MustCompile(`_test\.go$`).MatchString(f) {
 			continue

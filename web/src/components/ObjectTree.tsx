@@ -7,7 +7,7 @@ import { Button, type Key, Tree, TreeItem, TreeItemContent } from "react-aria-co
 import { api, call, type Connection, type Schemas } from "../api/client";
 import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
-import { exploreHref } from "../lib/explore";
+import { exploreHref, newTableHref } from "../lib/explore";
 import { useLoad } from "../lib/useLoad";
 import { EnvironmentBadge } from "./Shell";
 
@@ -162,9 +162,33 @@ export function ObjectTree() {
       return [<Status key="l" id={key} text={t("tree.loading")} />];
     if (state.errors[key]) return [<Status key="e" id={key} text={state.errors[key] ?? ""} />];
     const list = state.objects[key] ?? [];
+    // The last entry of every schema opens the table designer for a new table.
+    const create = (
+      <TreeItem
+        key={`n:${key}`}
+        id={`n:${key}`}
+        textValue={t("tree.new_table")}
+        href={newTableHref({ c: c.id, d, s })}
+        className={itemClass}
+      >
+        <TreeItemContent>
+          {({ level }) => (
+            <span
+              style={indent(level)}
+              className="flex min-w-0 items-center gap-2 pl-7 text-accent"
+            >
+              {t("tree.new_table")}
+            </span>
+          )}
+        </TreeItemContent>
+      </TreeItem>
+    );
     if (list.length === 0)
-      return [<Status key="n" id={key} text={query ? t("tree.no_match") : t("tree.empty")} />];
-    return list.map((o) => (
+      return [
+        <Status key="n" id={key} text={query ? t("tree.no_match") : t("tree.empty")} />,
+        create,
+      ];
+    const items = list.map((o) => (
       <TreeItem
         key={`o:${key}${SEP}${o.name}`}
         id={`o:${key}${SEP}${o.name}`}
@@ -188,6 +212,7 @@ export function ObjectTree() {
         </TreeItemContent>
       </TreeItem>
     ));
+    return [...items, create];
   };
 
   return (
