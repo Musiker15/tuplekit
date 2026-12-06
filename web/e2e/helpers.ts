@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHmac } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
@@ -41,7 +41,12 @@ function totpAt(secret: string, step: number): string {
  */
 export async function freshCode(secret: string): Promise<string> {
   const file = join(stateDir, "totp-last-step.txt");
-  const last = existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
+  let last = 0;
+  try {
+    last = Number(readFileSync(file, "utf8"));
+  } catch {
+    // No code was used yet.
+  }
   let step = Math.floor(Date.now() / 30_000);
   while (step <= last) {
     await new Promise((r) => setTimeout(r, 1_000));

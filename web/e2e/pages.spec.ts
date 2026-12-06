@@ -73,7 +73,7 @@ test.describe("signed in as owner", () => {
     await page.goto("./");
     await expect(
       page.getByRole("link", { name: "Source code of this version", exact: true }),
-    ).toHaveAttribute("href", /github\.com\/Musiker15\/tuplekit/);
+    ).toHaveAttribute("href", /^https:\/\/github\.com\/Musiker15\/tuplekit(\/|$)/);
   });
 });
 
