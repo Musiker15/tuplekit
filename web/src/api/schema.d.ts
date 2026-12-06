@@ -640,6 +640,63 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/databases": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Databases on the server that the user may see */
+    get: operations["getDatabases"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/schemas": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Schemas of a PostgreSQL database that the user may see (empty for MariaDB) */
+    get: operations["getSchemas"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/objects": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Tables and views of a schema (PostgreSQL) or database (MariaDB) */
+    get: operations["getObjects"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/audit": {
     parameters: {
       query?: never;
@@ -922,6 +979,28 @@ export interface components {
       code?: "connection_failed" | "host_not_allowed" | "unsupported_server";
       message?: string;
     };
+    Database: {
+      name: string;
+      system: boolean;
+    };
+    DatabaseList: {
+      /** @description true for PostgreSQL; MariaDB databases are schemas themselves */
+      has_schemas: boolean;
+      databases: components["schemas"]["Database"][];
+    };
+    Schema: {
+      name: string;
+      system: boolean;
+    };
+    DbObject: {
+      schema: string;
+      name: string;
+      /** @enum {string} */
+      type: "table" | "view" | "materialized_view" | "foreign_table";
+      comment: string;
+      /** @description -1 when the server has no statistics */
+      estimated_rows: number;
+    };
     AuditEntry: {
       seq: number;
       /** Format: date-time */
@@ -983,6 +1062,9 @@ export interface components {
   };
   parameters: {
     id: string;
+    database: string;
+    /** @description Required for PostgreSQL, ignored for MariaDB. */
+    schemaName: string;
   };
   requestBodies: never;
   headers: never;
@@ -1799,6 +1881,83 @@ export interface operations {
     requestBody?: never;
     responses: {
       204: components["responses"]["NoContent"];
+      default: components["responses"]["Error"];
+    };
+  };
+  getDatabases: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Databases */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabaseList"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getSchemas: {
+    parameters: {
+      query: {
+        database: components["parameters"]["database"];
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Schemas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Schema"][];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getObjects: {
+    parameters: {
+      query: {
+        database: components["parameters"]["database"];
+        /** @description Required for PostgreSQL, ignored for MariaDB. */
+        schema?: components["parameters"]["schemaName"];
+        /** @description Part of the name to search for, ignoring case */
+        q?: string;
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Objects */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DbObject"][];
+        };
+      };
       default: components["responses"]["Error"];
     };
   };

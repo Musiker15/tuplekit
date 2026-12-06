@@ -104,3 +104,30 @@ func TestSecondFactorRequired(t *testing.T) {
 		}
 	}
 }
+
+func TestDatabaseAndSchemaVisibility(t *testing.T) {
+	p := Principal{Assignments: []Assignment{
+		{Role: Viewer, ConnectionID: "c1", Database: "shop", Schema: "public"},
+		{Role: Editor, ConnectionID: "c2", Database: "crm"},
+		{Role: Auditor},
+	}}
+	cases := []struct {
+		conn, db, schema string
+		db_, schema_     bool
+	}{
+		{"c1", "shop", "public", true, true},
+		{"c1", "shop", "sales", true, false},
+		{"c1", "other", "public", false, false},
+		{"c2", "crm", "", true, true},
+		{"c2", "crm", "any", true, true},
+		{"c3", "crm", "", false, false},
+	}
+	for _, c := range cases {
+		if got := p.CanSeeDatabase(c.conn, c.db); got != c.db_ {
+			t.Errorf("CanSeeDatabase(%s,%s) = %v", c.conn, c.db, got)
+		}
+		if got := p.CanSeeSchema(c.conn, c.db, c.schema); got != c.schema_ {
+			t.Errorf("CanSeeSchema(%s,%s,%s) = %v", c.conn, c.db, c.schema, got)
+		}
+	}
+}

@@ -28,6 +28,16 @@ components:
       in: path
       required: true
       schema: { type: string }
+    database:
+      name: database
+      in: query
+      required: true
+      schema: { type: string }
+    schemaName:
+      name: schema
+      in: query
+      description: Required for PostgreSQL, ignored for MariaDB.
+      schema: { type: string }
   responses:
     Error:
       description: Error
@@ -308,6 +318,33 @@ components:
         info: { $ref: "#/components/schemas/ServerInfo" }
         code: { type: string, enum: [connection_failed, host_not_allowed, unsupported_server] }
         message: { type: string }
+    Database:
+      type: object
+      required: [name, system]
+      properties:
+        name: { type: string }
+        system: { type: boolean }
+    DatabaseList:
+      type: object
+      required: [has_schemas, databases]
+      properties:
+        has_schemas: { type: boolean, description: "true for PostgreSQL; MariaDB databases are schemas themselves" }
+        databases: { type: array, items: { $ref: "#/components/schemas/Database" } }
+    Schema:
+      type: object
+      required: [name, system]
+      properties:
+        name: { type: string }
+        system: { type: boolean }
+    DbObject:
+      type: object
+      required: [schema, name, type, comment, estimated_rows]
+      properties:
+        schema: { type: string }
+        name: { type: string }
+        type: { type: string, enum: [table, view, materialized_view, foreign_table] }
+        comment: { type: string }
+        estimated_rows: { type: integer, description: "-1 when the server has no statistics" }
     AuditEntry:
       type: object
       required: [seq, time, user_id, username, ip, connection_id, action, target, statement, result, detail, hash]
@@ -735,6 +772,41 @@ paths:
       summary: Remove the own database account
       responses:
         "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/databases:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getDatabases
+      summary: Databases on the server that the user may see
+      responses:
+        "200":
+          description: Databases
+          content: { application/json: { schema: { $ref: "#/components/schemas/DatabaseList" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/schemas:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getSchemas
+      summary: Schemas of a PostgreSQL database that the user may see (empty for MariaDB)
+      parameters: [{ $ref: "#/components/parameters/database" }]
+      responses:
+        "200":
+          description: Schemas
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Schema" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/objects:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getObjects
+      summary: Tables and views of a schema (PostgreSQL) or database (MariaDB)
+      parameters:
+        - { $ref: "#/components/parameters/database" }
+        - { $ref: "#/components/parameters/schemaName" }
+        - { name: q, in: query, description: "Part of the name to search for, ignoring case", schema: { type: string } }
+      responses:
+        "200":
+          description: Objects
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DbObject" } } } }
         default: { $ref: "#/components/responses/Error" }
   /audit:
     get:

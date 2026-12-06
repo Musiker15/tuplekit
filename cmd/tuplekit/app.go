@@ -15,6 +15,7 @@ import (
 	"github.com/Musiker15/tuplekit/internal/audit"
 	"github.com/Musiker15/tuplekit/internal/config"
 	"github.com/Musiker15/tuplekit/internal/data"
+	"github.com/Musiker15/tuplekit/internal/dbpool"
 	"github.com/Musiker15/tuplekit/internal/driver"
 	_ "github.com/Musiker15/tuplekit/internal/driver/mariadb"  // registers the MariaDB driver
 	_ "github.com/Musiker15/tuplekit/internal/driver/postgres" // registers the PostgreSQL driver
@@ -36,6 +37,7 @@ type services struct {
 	keys  *secrets.Keyring
 	audit *audit.Log
 	allow *driver.AllowList
+	pools *dbpool.Manager
 	api   *api.API
 }
 
@@ -72,8 +74,8 @@ func openServices(ctx context.Context, cfg *config.Config, log *slog.Logger) (*s
 		_ = db.Close()
 		return nil, err
 	}
-	s := &services{db: db, keys: keys, audit: audit.New(db, cfg.Audit.MaskValues, fw), allow: allow}
-	s.api, err = api.New(ctx, api.Deps{Config: cfg, Log: log, DB: db, Keyring: keys, Audit: s.audit, AllowList: allow})
+	s := &services{db: db, keys: keys, audit: audit.New(db, cfg.Audit.MaskValues, fw), allow: allow, pools: dbpool.New(5 * time.Minute)}
+	s.api, err = api.New(ctx, api.Deps{Config: cfg, Log: log, DB: db, Keyring: keys, Audit: s.audit, AllowList: allow, Pools: s.pools})
 	if err != nil {
 		_ = db.Close()
 		return nil, err

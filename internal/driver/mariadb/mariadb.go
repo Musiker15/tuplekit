@@ -59,8 +59,14 @@ func (Driver) QuoteIdentifier(name string) (string, error) {
 	return "`" + strings.ReplaceAll(name, "`", "``") + "`", nil
 }
 
-// Connect implements driver.Driver.
-func (Driver) Connect(ctx context.Context, p driver.Params) (driver.Conn, error) {
+// HasSchemas implements driver.Driver: in MariaDB a database is a schema.
+func (Driver) HasSchemas() bool { return false }
+
+// PerDatabasePool implements driver.Driver: one pool reaches every database.
+func (Driver) PerDatabasePool() bool { return false }
+
+// Open implements driver.Driver.
+func (Driver) Open(p driver.Params) (*sql.DB, error) {
 	cfg := mysql.NewConfig()
 	cfg.Net = "tcp"
 	cfg.Addr = net.JoinHostPort(p.Host, strconv.Itoa(p.Port))
@@ -91,20 +97,8 @@ func (Driver) Connect(ctx context.Context, p driver.Params) (driver.Conn, error)
 	if err != nil {
 		return nil, err
 	}
-	db := sql.OpenDB(connector)
-	db.SetMaxOpenConns(1)
-	if err := db.PingContext(ctx); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	return &Conn{db: db}, nil
+	return sql.OpenDB(connector), nil
 }
-
-// Conn is an open MariaDB connection.
-type Conn struct{ db *sql.DB }
-
-// Close implements driver.Conn.
-func (c *Conn) Close() error { return c.db.Close() }
 
 // ParseVersion splits "11.8.2-MariaDB-ubu2404" into major and minor and
 // reports whether the server is MariaDB at all.
@@ -118,16 +112,16 @@ func ParseVersion(v string) (major, minor int, isMariaDB bool) {
 	return major, minor, isMariaDB
 }
 
-// ServerInfo implements driver.Conn.
-func (c *Conn) ServerInfo(ctx context.Context) (driver.ServerInfo, error) {
+// ServerInfo implements driver.Driver.
+func (Driver) ServerInfo(ctx context.Context, db *sql.DB) (driver.ServerInfo, error) {
 	var info driver.ServerInfo
-	var db sql.NullString
-	if err := c.db.QueryRowContext(ctx, `SELECT VERSION(), CURRENT_USER(), DATABASE()`).Scan(&info.Version, &info.User, &db); err != nil {
+	var current sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT VERSION(), CURRENT_USER(), DATABASE()`).Scan(&info.Version, &info.User, &current); err != nil {
 		return info, err
 	}
-	info.Database = db.String
+	info.Database = current.String
 	var name, cipher string
-	if err := c.db.QueryRowContext(ctx, `SHOW SESSION STATUS LIKE 'Ssl_cipher'`).Scan(&name, &cipher); err == nil {
+	if err := db.QueryRowContext(ctx, `SHOW SESSION STATUS LIKE 'Ssl_cipher'`).Scan(&name, &cipher); err == nil {
 		info.TLS = cipher != ""
 	}
 	var isMariaDB bool
@@ -151,4 +145,58 @@ func Capabilities(major, minor int) []string {
 		caps = append(caps, "vector")
 	}
 	return caps
+}
+
+// systemDatabases belong to the server itself.
+var systemDatabases = map[string]bool{"information_schema": true, "performance_schema": true, "mysql": true, "sys": true}
+
+// Databases implements driver.Driver.
+func (Driver) Databases(ctx context.Context, db *sql.DB) ([]driver.Database, error) {
+	rows, err := db.QueryContext(ctx, `SELECT SCHEMA_NAME FROM information_schema.SCHEMATA ORDER BY SCHEMA_NAME`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []driver.Database{}
+	for rows.Next() {
+		var d driver.Database
+		if err := rows.Scan(&d.Name); err != nil {
+			return nil, err
+		}
+		d.System = systemDatabases[d.Name]
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// Schemas implements driver.Driver; MariaDB has no schemas inside databases.
+func (Driver) Schemas(context.Context, *sql.DB) ([]driver.Schema, error) {
+	return []driver.Schema{}, nil
+}
+
+// Objects implements driver.Driver.
+func (Driver) Objects(ctx context.Context, db *sql.DB, database, _, query string) ([]driver.Object, error) {
+	rows, err := db.QueryContext(ctx, `SELECT TABLE_NAME, TABLE_TYPE, TABLE_COMMENT, coalesce(TABLE_ROWS, -1)
+		FROM information_schema.TABLES
+		WHERE TABLE_SCHEMA = ? AND (? = '' OR LOCATE(LOWER(?), LOWER(TABLE_NAME)) > 0)
+		ORDER BY TABLE_NAME`, database, query, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []driver.Object{}
+	for rows.Next() {
+		var o driver.Object
+		var kind string
+		if err := rows.Scan(&o.Name, &kind, &o.Comment, &o.EstimatedRows); err != nil {
+			return nil, err
+		}
+		o.Schema = database
+		o.Type = driver.ObjectTable
+		if kind == "VIEW" || kind == "SYSTEM VIEW" {
+			o.Type = driver.ObjectView
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
 }

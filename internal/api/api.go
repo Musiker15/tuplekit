@@ -28,6 +28,7 @@ import (
 	"github.com/Musiker15/tuplekit/internal/authz"
 	"github.com/Musiker15/tuplekit/internal/config"
 	"github.com/Musiker15/tuplekit/internal/data"
+	"github.com/Musiker15/tuplekit/internal/dbpool"
 	"github.com/Musiker15/tuplekit/internal/driver"
 	"github.com/Musiker15/tuplekit/internal/secrets"
 	"github.com/Musiker15/tuplekit/internal/store"
@@ -54,6 +55,8 @@ type Deps struct {
 	Keyring   *secrets.Keyring
 	Audit     *audit.Log
 	AllowList *driver.AllowList
+	// Pools holds connections to the managed servers; New creates one if nil.
+	Pools *dbpool.Manager
 	// Now is replaced in tests.
 	Now func() time.Time
 }
@@ -66,6 +69,7 @@ type API struct {
 	keys      *secrets.Keyring
 	audit     *audit.Log
 	allow     *driver.AllowList
+	pools     *dbpool.Manager
 	wa        *webauthn.WebAuthn
 	oidc      *oidcClient
 	flows     *flowStore
@@ -83,6 +87,9 @@ func New(ctx context.Context, d Deps) (*API, error) {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
+	if d.Pools == nil {
+		d.Pools = dbpool.New(5 * time.Minute)
+	}
 	u := d.Config.PublicURLParsed()
 	wa, err := webauthn.New(&webauthn.Config{
 		RPID:          u.Hostname(),
@@ -98,7 +105,7 @@ func New(ctx context.Context, d Deps) (*API, error) {
 		return nil, err
 	}
 	a := &API{
-		cfg: d.Config, log: d.Log, data: data.New(d.DB), keys: d.Keyring, audit: d.Audit, allow: d.AllowList,
+		cfg: d.Config, log: d.Log, data: data.New(d.DB), keys: d.Keyring, audit: d.Audit, allow: d.AllowList, pools: d.Pools,
 		wa: wa, flows: newFlowStore(d.Now), now: d.Now,
 		ipLimit:   auth.NewLimiter(30, 15*time.Minute),
 		userLimit: auth.NewLimiter(10, 15*time.Minute),

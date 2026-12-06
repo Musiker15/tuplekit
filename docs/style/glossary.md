@@ -42,3 +42,6 @@ German texts avoid addressing the user directly: "Tabelle löschen", not
 | viewer (role) | Viewer (Rolle) | Read only |
 | auditor (role) | Auditor (Rolle) | Reads the audit log only |
 | admin (role) | Admin (Rolle) | |
+| view | View | |
+| materialized view | Materialized View | PostgreSQL |
+| object tree | Objektbaum | |

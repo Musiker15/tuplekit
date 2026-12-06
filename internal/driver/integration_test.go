@@ -103,15 +103,11 @@ func TestDrivers(t *testing.T) {
 				Password: "tuplekit-test", TLS: driver.TLSDisable, Timeout: 10 * time.Second, Dial: allow.Dialer(nil)}
 
 			t.Run("server info", func(t *testing.T) {
-				conn, err := d.Connect(ctx, params)
+				db, info, err := driver.Connect(ctx, d, params)
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer conn.Close()
-				info, err := conn.ServerInfo(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
+				defer db.Close()
 				if info.Major != s.major || !info.Supported || info.User == "" || len(info.Capabilities) == 0 {
 					t.Fatalf("unexpected info %+v", info)
 				}
@@ -120,8 +116,8 @@ func TestDrivers(t *testing.T) {
 			t.Run("wrong password", func(t *testing.T) {
 				p := params
 				p.Password = "wrong"
-				if conn, err := d.Connect(ctx, p); err == nil {
-					_ = conn.Close()
+				if db, _, err := driver.Connect(ctx, d, p); err == nil {
+					_ = db.Close()
 					t.Fatal("wrong password accepted")
 				}
 			})
@@ -129,8 +125,8 @@ func TestDrivers(t *testing.T) {
 			t.Run("verify-full fails without a trusted certificate", func(t *testing.T) {
 				p := params
 				p.TLS = driver.TLSVerifyFull
-				if conn, err := d.Connect(ctx, p); err == nil {
-					_ = conn.Close()
+				if db, _, err := driver.Connect(ctx, d, p); err == nil {
+					_ = db.Close()
 					t.Fatal("must not connect without a verified TLS certificate")
 				}
 			})
@@ -139,9 +135,68 @@ func TestDrivers(t *testing.T) {
 				p := params
 				strict, _ := driver.NewAllowList([]string{"db.example.invalid"})
 				p.Dial = strict.Dialer(nil)
-				if conn, err := d.Connect(ctx, p); err == nil {
-					_ = conn.Close()
+				if db, _, err := driver.Connect(ctx, d, p); err == nil {
+					_ = db.Close()
 					t.Fatal("dial outside the allow list succeeded")
+				}
+			})
+
+			t.Run("introspection", func(t *testing.T) {
+				db, _, err := driver.Connect(ctx, d, params)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer db.Close()
+				for _, stmt := range []string{
+					"CREATE TABLE intro_orders (id int PRIMARY KEY)",
+					"CREATE VIEW intro_view AS SELECT id FROM intro_orders",
+				} {
+					if _, err := db.ExecContext(ctx, stmt); err != nil {
+						t.Fatal(err)
+					}
+				}
+				dbs, err := d.Databases(ctx, db)
+				if err != nil {
+					t.Fatal(err)
+				}
+				found := false
+				for _, x := range dbs {
+					found = found || x.Name == "sample"
+				}
+				if !found {
+					t.Fatalf("database sample missing in %+v", dbs)
+				}
+				schema := ""
+				if d.HasSchemas() {
+					schemas, err := d.Schemas(ctx, db)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, s := range schemas {
+						if s.Name == "public" {
+							schema = "public"
+						}
+						if s.Name == "pg_catalog" && !s.System {
+							t.Fatal("pg_catalog must be marked as system schema")
+						}
+					}
+					if schema == "" {
+						t.Fatalf("schema public missing in %+v", schemas)
+					}
+				}
+				objs, err := d.Objects(ctx, db, "sample", schema, "INTRO_")
+				if err != nil {
+					t.Fatal(err)
+				}
+				types := map[string]string{}
+				for _, o := range objs {
+					types[o.Name] = o.Type
+				}
+				if types["intro_orders"] != driver.ObjectTable || types["intro_view"] != driver.ObjectView || len(objs) != 2 {
+					t.Fatalf("objects %+v", objs)
+				}
+				if none, _ := d.Objects(ctx, db, "sample", schema, "%"); len(none) != 0 {
+					t.Fatalf("a percent sign must not act as a wildcard: %+v", none)
 				}
 			})
 

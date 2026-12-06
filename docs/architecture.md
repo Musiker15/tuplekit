@@ -73,6 +73,7 @@ with its own permissions.
 | `internal/audit` | Append-only audit log with hash chain |
 | `internal/config` | Configuration from TOML and environment variables |
 | `internal/data` | Queries on the internal database |
+| `internal/dbpool` | Connection pools to the managed servers, per connection, account and database |
 | `internal/driver` | Driver interface, host allow list, PostgreSQL and MariaDB drivers |
 | `internal/secrets` | Master key and encryption of stored credentials |
 | `internal/server` | HTTP server, security headers, static files |

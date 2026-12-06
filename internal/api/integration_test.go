@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -88,6 +89,45 @@ func TestConnectionTestAgainstRealServers(t *testing.T) {
 			e.do("POST", "/connections/"+v.ID+"/test", map[string]any{}, viewer).json(&res)
 			if !res.OK {
 				t.Fatalf("own account: %+v", res)
+			}
+
+			// Object tree: databases, schemas and objects, filtered by role.
+			e.do("PATCH", "/connections/"+v.ID, map[string]any{"credential_mode": "stored", "username": "app", "password": "app-pw"}, admin)
+			var dbs struct {
+				HasSchemas bool `json:"has_schemas"`
+				Databases  []struct {
+					Name string `json:"name"`
+				} `json:"databases"`
+			}
+			e.do("GET", "/connections/"+v.ID+"/databases", nil, admin).json(&dbs)
+			names := map[string]bool{}
+			for _, d := range dbs.Databases {
+				names[d.Name] = true
+			}
+			if !names["sample"] || dbs.HasSchemas != (engine == "postgres") {
+				t.Fatalf("databases: %+v", dbs)
+			}
+			schema := ""
+			if dbs.HasSchemas {
+				schema = "public"
+			}
+			q := "/connections/" + v.ID + "/objects?database=sample&schema=" + schema
+			var objs []map[string]any
+			if r := e.do("GET", q, nil, admin); r.Code != 200 {
+				t.Fatalf("objects: %d %s", r.Code, r.Body.String())
+			} else {
+				r.json(&objs)
+			}
+
+			scoped := e.user("scoped")
+			_ = e.st.ReplaceAssignments(context.Background(), scoped.ID, "local", []authz.Assignment{{ID: "s1", Role: authz.Viewer, ConnectionID: v.ID, Database: "sample"}})
+			ss := e.session(scoped, false, false)
+			e.do("GET", "/connections/"+v.ID+"/databases", nil, ss).json(&dbs)
+			if len(dbs.Databases) != 1 || dbs.Databases[0].Name != "sample" {
+				t.Fatalf("a viewer limited to sample must only see sample: %+v", dbs)
+			}
+			if r := e.do("GET", "/connections/"+v.ID+"/objects?database=mysql&schema=public", nil, ss); r.Code != http.StatusNotFound {
+				t.Fatalf("other databases must stay hidden: %d", r.Code)
 			}
 
 			// verify-full against a server without a trusted certificate fails.
