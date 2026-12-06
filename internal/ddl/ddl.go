@@ -797,10 +797,9 @@ func (b *builder) alterColumn(a Action) error {
 	if err != nil {
 		return err
 	}
-	spec.Type = typ
 	if b.engine == driver.MariaDB {
 		if typeChanged || nullChanged || defaultChanged || commentChanged {
-			return b.modifyMariaDB(q, cur, spec)
+			return b.modifyMariaDB(q, typ, cur, spec)
 		}
 		return nil
 	}
@@ -836,9 +835,10 @@ func (b *builder) alterColumn(a Action) error {
 
 // modifyMariaDB restates the whole column, because MODIFY COLUMN replaces
 // it: collation, AUTO_INCREMENT and ON UPDATE are kept from the server.
-func (b *builder) modifyMariaDB(q string, cur driver.Column, spec ColumnSpec) error {
-	def := []string{q, spec.Type}
-	if spec.Type == cur.Type && cur.Collation != "" {
+// typ is the type from typeSQL; spec.Type is never read here.
+func (b *builder) modifyMariaDB(q, typ string, cur driver.Column, spec ColumnSpec) error {
+	def := []string{q, typ}
+	if typ == cur.Type && cur.Collation != "" {
 		if !collationPattern.MatchString(cur.Collation) {
 			return bad("invalid_type", "type", "unexpected collation %q", cur.Collation)
 		}

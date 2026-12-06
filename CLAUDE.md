@@ -89,6 +89,17 @@ every page in CI. Graphical views need an equivalent table view.
 - Conventional Commits, signed off with `git commit -s` (DCO).
 - Every source file carries the SPDX header `AGPL-3.0-only`.
 - Repository layout and required files: section 10 of the plan.
+- Before every push, review the change with the superpowers skill
+  `requesting-code-review` and fix what it finds. Order: tests and lint
+  green, review, fixes, then commit and push. This also applies to fixes
+  made while Auto-fix watches a pull request.
+- Turn on the desktop app's Auto-fix for every pull request right after
+  opening it, without asking.
+- Fix code scanning alerts in the code. Never dismiss or hide them. The
+  data-flow path is in the analysis SARIF
+  (`gh api -H "Accept: application/sarif+json" repos/Musiker15/tuplekit/code-scanning/analyses/<id>`).
+  Scorecard alerts that are not about code (best practices badge, project
+  age, reviews by a second person) go to Moritz instead.
 
 ## A feature is done when
 
