@@ -661,7 +661,11 @@ func (b *builder) object(o driver.ObjectRef) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return strings.ToUpper(o.Kind) + " " + s + "." + t, nil
+		kw := "TABLE "
+		if o.Kind == driver.ObjSequence {
+			kw = "SEQUENCE "
+		}
+		return kw + s + "." + t, nil
 	}
 	return "", bad("invalid_object", "object", "unknown object kind %q", o.Kind)
 }
@@ -680,9 +684,10 @@ func (b *builder) privileges(a Action) error {
 	}
 	seen := map[string]bool{}
 	var names []string
-	for _, p := range a.Privileges {
-		if !b.cat.hasPrivilege(a.Object.Kind, p) {
-			return bad("invalid_privilege", "privileges", "%q cannot be granted on this kind of object", p)
+	for _, requested := range a.Privileges {
+		p, ok := b.cat.privilege(a.Object.Kind, requested)
+		if !ok {
+			return bad("invalid_privilege", "privileges", "%q cannot be granted on this kind of object", requested)
 		}
 		if !seen[p] {
 			seen[p] = true

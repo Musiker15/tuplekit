@@ -31,7 +31,7 @@ type Catalog struct {
 	Attributes []Attribute            `json:"attributes"`
 	Objects    map[string][]Privilege `json:"objects"`
 	Powerful   map[string]bool        `json:"-"`
-	byKind     map[string]map[string]bool
+	byKind     map[string]map[string]string
 }
 
 var pgTable = []string{"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"}
@@ -97,11 +97,11 @@ func CatalogFor(e driver.Engine) Catalog {
 			driver.ObjTable:    privileges(mariaTable, never),
 		}
 	}
-	c.byKind = map[string]map[string]bool{}
+	c.byKind = map[string]map[string]string{}
 	for kind, ps := range c.Objects {
-		c.byKind[kind] = map[string]bool{}
+		c.byKind[kind] = map[string]string{}
 		for _, p := range ps {
-			c.byKind[kind][p.Name] = true
+			c.byKind[kind][p.Name] = p.Name
 		}
 	}
 	c.Powerful = map[string]bool{}
@@ -116,7 +116,13 @@ func (c Catalog) hasAttribute(name string) bool {
 	return ok
 }
 
-func (c Catalog) hasPrivilege(kind, name string) bool { return c.byKind[kind][name] }
+// privilege returns the catalog's own spelling of a privilege that can be
+// granted on a kind of object. The statement is built from this string, not
+// from the request, so only names of the catalog reach the SQL.
+func (c Catalog) privilege(kind, name string) (string, bool) {
+	p, ok := c.byKind[kind][name]
+	return p, ok
+}
 
 // PowerfulGrant reports whether a privilege gives rights over the whole
 // server or over other accounts. On MariaDB that is every privilege on *.*
