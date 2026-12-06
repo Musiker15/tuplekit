@@ -153,6 +153,9 @@ type Req struct {
 	Result string
 	// Params are the statement parameters; the audit log masks them if configured.
 	Params []any
+	// abort drops the connection after the audit entry is written, so a
+	// client notices that a streamed download broke off.
+	abort bool
 }
 
 func (rc *Req) note(k string, v any) {
@@ -226,6 +229,9 @@ func (a *API) wrap(rt *Route) http.Handler {
 			}
 		}
 		a.writeAudit(r.Context(), rc, rec.status)
+		if rc.abort {
+			panic(http.ErrAbortHandler)
+		}
 	})
 }
 

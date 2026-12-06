@@ -830,6 +830,72 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /**
+     * Download all rows of a table as CSV, JSON or SQL, streamed
+     * @description CSV has a header row; NULL is an empty field without quotes and empty text is "". JSON is an array of objects whose values are text or null. SQL is one INSERT per row. If reading fails after the download started, the connection is closed, so the file is visibly incomplete.
+     */
+    get: operations["getExport"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/import": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Insert the rows of a CSV or JSON file (at most 1 GiB) in one transaction
+     * @description CSV maps columns by its header row, or takes the columns in table order without one. An empty field without quotes and \N are NULL. JSON is an array of objects or one object per line; keys are column names. Binary columns take hex as the export writes it.
+     */
+    post: operations["postImport"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/sql/script": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run an SQL file (at most 1 GiB)
+     * @description Every statement is checked against the role before the first one runs. PostgreSQL runs the file in one transaction; MariaDB runs it statement by statement.
+     */
+    post: operations["postScript"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/sql": {
     parameters: {
       query?: never;
@@ -1425,6 +1491,8 @@ export interface components {
       statement: components["schemas"]["Statement"];
       editable: boolean;
       writable: boolean;
+      /** @description The user may add rows */
+      insertable: boolean;
     };
     RowChange: {
       /** @enum {string} */
@@ -2686,6 +2754,111 @@ export interface operations {
             applied: number;
             /** @description The table's name afterwards; empty after it was dropped */
             table: string;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getExport: {
+    parameters: {
+      query: {
+        database: string;
+        schema?: string;
+        table: string;
+        format: "csv" | "json" | "sql";
+        delimiter?: "comma" | "semicolon" | "tab";
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": string;
+          "application/json": string;
+          "application/sql": string;
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postImport: {
+    parameters: {
+      query: {
+        database: string;
+        schema?: string;
+        table: string;
+        format: "csv" | "json";
+        delimiter?: "comma" | "semicolon" | "tab";
+        header?: "true" | "false";
+        /** @description What an empty unquoted CSV field means */
+        empty?: "null" | "text";
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": string;
+      };
+    };
+    responses: {
+      /** @description Imported */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            rows: number;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postScript: {
+    parameters: {
+      query: {
+        database: string;
+        schema?: string;
+        confirm_unbounded?: "true" | "false";
+        /** @description Needed to stop the file */
+        query_id?: string;
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": string;
+      };
+    };
+    responses: {
+      /** @description Done */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            statements: number;
+            executed: number;
           };
         };
       };

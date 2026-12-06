@@ -21,6 +21,11 @@ export function setCsrfToken(token: string | undefined) {
   csrfToken = token ?? "";
 }
 
+/** The CSRF token for requests that do not go through the API client (uploads). */
+export function getCsrfToken(): string {
+  return csrfToken;
+}
+
 export const api = createClient<paths>({ baseUrl: apiBase, credentials: "same-origin" });
 
 api.use({

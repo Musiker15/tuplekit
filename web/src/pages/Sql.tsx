@@ -8,6 +8,7 @@ import { useSearchParams } from "react-router";
 import { ApiError, api, call, type Schemas } from "../api/client";
 import { DataGrid, type GridRow } from "../components/DataGrid";
 import { type Engine, SqlEditor } from "../components/SqlEditor";
+import { ScriptRunner } from "../components/Transfer";
 import {
   Alert,
   Button,
@@ -240,6 +241,12 @@ export function SqlPage() {
           </TabPanel>
         ))}
       </Tabs>
+
+      <div className="mt-8">
+        <Section title={t("transfer.run_file")}>
+          <ScriptRunner target={target} ready={ready} />
+        </Section>
+      </div>
 
       <div className="mt-8 grid grid-cols-1 gap-6 xl:grid-cols-2">
         <Section title={t("sql.saved")}>

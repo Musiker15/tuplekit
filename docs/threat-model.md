@@ -83,6 +83,7 @@ before every release.
 | Threat | Measure |
 | --- | --- |
 | Huge results exhausting memory | Paged results, streamed exports, row and time limits per statement |
+| Large imports and exports exhausting memory or disk | Files are streamed in both directions; at most 1 GiB per upload; an SQL file is stored in the data directory only while it runs |
 | Long statements in the SQL editor | Time limit of at most 300 seconds, at most 10,000 rows and 16 MiB per result, a stop button that also stops the statement on the database server |
 | Login floods | Rate limits; Argon2id cost is bounded |
 | Slow clients holding connections | Header and idle timeouts on the HTTP server |
@@ -93,6 +94,7 @@ before every release.
 | --- | --- |
 | An endpoint without a permission check | Every route declares its permission; a test calls every endpoint with every role and fails on unexpected access |
 | Command execution through export or backup | External programs get argument lists, never a shell; no `COPY ... PROGRAM`, no `LOAD DATA LOCAL`, no free server paths |
+| An SQL file running statements the role does not allow | The whole file is split and every statement checked before the first one runs; the splitter and the classifier are fuzz-tested against each other |
 | File or program access on the database server through the SQL editor (`COPY`, `LOAD DATA`, `INTO OUTFILE`) | Counted as structure changes, so only Developer and above may run them; the grants of the database account limit them further |
 | A stolen session used for destructive actions | Passkey or TOTP confirmation before dangerous actions such as changing permissions |
 | A compromised process gaining the host | Unprivileged system user, systemd sandboxing, container without root and with a read-only file system |

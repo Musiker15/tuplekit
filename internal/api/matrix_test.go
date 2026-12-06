@@ -83,6 +83,9 @@ var expected = map[string][]string{
 	"ddl.preview":                     designers,
 	"ddl.apply":                       designers,
 	"sql.run":                         dataRoleUsers,
+	"sql.script":                      dataRoleUsers,
+	"data.export":                     dataRoleUsers,
+	"data.import":                     dataWriters,
 	"sql.completion":                  dataRoleUsers,
 	"sql.cancel":                      signedIn,
 	"sql.history_list":                signedIn,
@@ -104,6 +107,7 @@ var hiddenAs404 = map[string]bool{
 	"explore.databases": true, "explore.schemas": true, "explore.objects": true,
 	"data.columns": true, "data.query": true, "data.preview": true, "data.apply": true,
 	"sql.run": true, "sql.completion": true, "structure.get": true, "ddl.preview": true, "ddl.apply": true,
+	"sql.script": true, "data.export": true, "data.import": true,
 }
 
 // sampleQuery and sampleBody make requests that pass validation, so the
@@ -115,6 +119,9 @@ var sampleQuery = map[string]string{
 	"data.columns":    "?database=shop&schema=public&table=t",
 	"sql.completion":  "?database=shop&schema=public",
 	"structure.get":   "?database=shop&schema=public&table=t",
+	"data.export":     "?database=shop&schema=public&table=t&format=csv",
+	"data.import":     "?database=shop&schema=public&table=t&format=json",
+	"sql.script":      "?database=shop&schema=public",
 }
 
 var sampleBody = map[string]any{

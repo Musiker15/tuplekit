@@ -44,6 +44,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	cfg := config.Default()
 	cfg.PublicURL = testOrigin
+	cfg.DataDir = t.TempDir()
 	cfg.Connections.AllowedHosts = []string{"localhost", "127.0.0.0/8", "::1", "host.docker.internal", "db.example.com"}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)

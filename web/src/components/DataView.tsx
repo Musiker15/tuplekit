@@ -8,6 +8,7 @@ import { type MessageId, useT } from "../i18n";
 import { errorText, fieldErrors } from "../lib/errors";
 import { type ObjectRef } from "../lib/explore";
 import { DataGrid, type GridRow } from "./DataGrid";
+import { ExportDialog, ImportDialog } from "./Transfer";
 import { Alert, Button, DialogFrame, Field, SelectField, Status } from "./ui";
 
 type Column = Schemas["Column"];
@@ -267,6 +268,7 @@ export function DataView({ target, production }: { target: ObjectRef; production
   const [offset, setOffset] = useState(0);
   const [editing, setEditing] = useState<GridRow | "new" | null>(null);
   const [notice, setNotice] = useState("");
+  const [transfer, setTransfer] = useState<"export" | "import" | null>(null);
   const [version, setVersion] = useState(0);
 
   // The request for the current page; a new object loads again.
@@ -414,6 +416,10 @@ export function DataView({ target, production }: { target: ObjectRef; production
             {t("data.add_row")}
           </Button>
         )}
+        <Button onPress={() => setTransfer("export")}>{t("transfer.export")}</Button>
+        {result?.insertable && (
+          <Button onPress={() => setTransfer("import")}>{t("transfer.import")}</Button>
+        )}
       </div>
       {result && !result.editable && <p className="text-sm text-muted">{t("data.no_pk")}</p>}
       {error && <Alert>{error}</Alert>}
@@ -456,6 +462,19 @@ export function DataView({ target, production }: { target: ObjectRef; production
             <SqlBlock statements={[result.statement]} />
           </div>
         </details>
+      )}
+      {transfer === "export" && (
+        <ExportDialog target={{ ...target, table: target.o }} onClose={() => setTransfer(null)} />
+      )}
+      {transfer === "import" && (
+        <ImportDialog
+          target={{ ...target, table: target.o }}
+          onClose={() => setTransfer(null)}
+          onImported={(count) => {
+            setNotice(t("transfer.imported", { n: count }));
+            setVersion((v) => v + 1);
+          }}
+        />
       )}
       <DialogFrame
         isOpen={editing !== null}

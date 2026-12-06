@@ -86,6 +86,8 @@ func TestClassifyMariaDB(t *testing.T) {
 		{"SELECT * FROM t INTO OUTFILE '/tmp/x'", Structure, false, 1},
 		{"SELECT a INTO @x FROM t", Read, false, 1},
 		{"LOAD DATA INFILE '/etc/passwd' INTO TABLE t", Structure, false, 1},
+		// "/*/*/" is a complete comment in MariaDB: the inner "/*" does not nest.
+		{"/*/*/ DELETE FROM t", Write, true, 1},
 	})
 }
 

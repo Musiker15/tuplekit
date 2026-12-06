@@ -13,7 +13,7 @@ database, the audit log and the identity provider.
 | --- | --- | --- | --- |
 | `listen` | `TUPLEKIT_LISTEN` | `127.0.0.1:8080` | TCP address or `unix:/path/to.sock` |
 | `public_url` | `TUPLEKIT_PUBLIC_URL` | `http://localhost:8080` | Address users open, with a sub path if any (`https://example.com/db`). Must be HTTPS unless the host is localhost. Passkeys and OIDC depend on it. |
-| `data_dir` | `TUPLEKIT_DATA_DIR` | `/var/lib/tuplekit` | Internal SQLite database |
+| `data_dir` | `TUPLEKIT_DATA_DIR` | `/var/lib/tuplekit` | Internal SQLite database, and `tmp/` for SQL files while they run |
 | `trusted_proxies` | `TUPLEKIT_TRUSTED_PROXIES` | `127.0.0.1/32`, `::1/128`, `unix` | Peers whose `X-Forwarded-For` header counts. `unix` trusts clients on the Unix socket. |
 | `log_level` | `TUPLEKIT_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
