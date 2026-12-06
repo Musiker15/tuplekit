@@ -62,3 +62,31 @@ Linting Go code with the toolbox image:
 ```sh
 docker compose run --rm --no-deps app golangci-lint run
 ```
+
+## Browser tests
+
+The browser tests start their own Tuplekit server under the sub path `/db`,
+with an empty data directory, and run in Chromium and Firefox. Every page is
+checked with axe-core against WCAG 2.2 A and AA, and the tests fail on any
+console error, so a Content Security Policy violation is caught too.
+
+They need a built binary in `bin/` (with the frontend embedded), Dex from
+`docker compose up` and a PostgreSQL server:
+
+```sh
+cd web
+npm run build
+cd ..
+scripts/go.sh build -o bin/tuplekit ./cmd/tuplekit
+cd web
+npx playwright install chromium firefox
+E2E_PG_PORT=5418 E2E_PG_PASSWORD=tuplekit-dev npx playwright test
+```
+
+On Windows, build `bin/tuplekit.exe` with `GOOS=windows`. Passkeys are tested
+with Chromium's virtual authenticator only, because Firefox has no such
+interface. Set `E2E_NO_OIDC=1` to skip the single sign-on test when Dex is not
+reachable.
+
+Screen reader tests with NVDA and Orca are done by hand before larger
+releases; automated checks cannot replace them.

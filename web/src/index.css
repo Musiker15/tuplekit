@@ -1,2 +1,185 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 @import "tailwindcss";
+
+/*
+ * Design tokens. Every color pair used for text meets 4.5:1, borders of
+ * controls meet 3:1. The theme follows the system unless the user picks one
+ * (data-theme on <html>).
+ */
+:root {
+  --tk-bg: #ffffff;
+  --tk-surface: #f5f6f8;
+  --tk-raised: #ffffff;
+  --tk-fg: #111827;
+  --tk-muted: #4b5563;
+  --tk-border: #d1d5db;
+  --tk-control: #6b7280;
+  --tk-accent: #1d4ed8;
+  --tk-accent-hover: #1e40af;
+  --tk-on-accent: #ffffff;
+  --tk-accent-soft: #e8efff;
+  --tk-danger: #b91c1c;
+  --tk-danger-soft: #fdecec;
+  --tk-success: #166534;
+  --tk-success-soft: #e9f7ee;
+  --tk-warning: #92400e;
+  --tk-warning-soft: #fdf3e3;
+  --tk-focus: #1d4ed8;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --tk-bg: #0f1115;
+    --tk-surface: #171a20;
+    --tk-raised: #1d2128;
+    --tk-fg: #e8eaed;
+    --tk-muted: #a3aab5;
+    --tk-border: #353b45;
+    --tk-control: #8b93a1;
+    --tk-accent: #7cb0ff;
+    --tk-accent-hover: #a5c8ff;
+    --tk-on-accent: #0b1220;
+    --tk-accent-soft: #1b2a45;
+    --tk-danger: #ff8a8a;
+    --tk-danger-soft: #3a1c1f;
+    --tk-success: #6ee69a;
+    --tk-success-soft: #15301f;
+    --tk-warning: #ffc861;
+    --tk-warning-soft: #3a2c12;
+    --tk-focus: #7cb0ff;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --tk-bg: #0f1115;
+  --tk-surface: #171a20;
+  --tk-raised: #1d2128;
+  --tk-fg: #e8eaed;
+  --tk-muted: #a3aab5;
+  --tk-border: #353b45;
+  --tk-control: #8b93a1;
+  --tk-accent: #7cb0ff;
+  --tk-accent-hover: #a5c8ff;
+  --tk-on-accent: #0b1220;
+  --tk-accent-soft: #1b2a45;
+  --tk-danger: #ff8a8a;
+  --tk-danger-soft: #3a1c1f;
+  --tk-success: #6ee69a;
+  --tk-success-soft: #15301f;
+  --tk-warning: #ffc861;
+  --tk-warning-soft: #3a2c12;
+  --tk-focus: #7cb0ff;
+  color-scheme: dark;
+}
+
+@media (prefers-contrast: more) {
+  :root:not([data-theme]) {
+    --tk-bg: #000000;
+    --tk-surface: #000000;
+    --tk-raised: #000000;
+    --tk-fg: #ffffff;
+    --tk-muted: #ffffff;
+    --tk-border: #ffffff;
+    --tk-control: #ffffff;
+    --tk-accent: #ffff00;
+    --tk-accent-hover: #ffffff;
+    --tk-on-accent: #000000;
+    --tk-accent-soft: #000000;
+    --tk-danger: #ff9b9b;
+    --tk-danger-soft: #000000;
+    --tk-success: #8dffb0;
+    --tk-success-soft: #000000;
+    --tk-warning: #ffe08a;
+    --tk-warning-soft: #000000;
+    --tk-focus: #ffff00;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="contrast"] {
+  --tk-bg: #000000;
+  --tk-surface: #000000;
+  --tk-raised: #000000;
+  --tk-fg: #ffffff;
+  --tk-muted: #ffffff;
+  --tk-border: #ffffff;
+  --tk-control: #ffffff;
+  --tk-accent: #ffff00;
+  --tk-accent-hover: #ffffff;
+  --tk-on-accent: #000000;
+  --tk-accent-soft: #000000;
+  --tk-danger: #ff9b9b;
+  --tk-danger-soft: #000000;
+  --tk-success: #8dffb0;
+  --tk-success-soft: #000000;
+  --tk-warning: #ffe08a;
+  --tk-warning-soft: #000000;
+  --tk-focus: #ffff00;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--tk-bg);
+  --color-surface: var(--tk-surface);
+  --color-raised: var(--tk-raised);
+  --color-fg: var(--tk-fg);
+  --color-muted: var(--tk-muted);
+  --color-line: var(--tk-border);
+  --color-control: var(--tk-control);
+  --color-accent: var(--tk-accent);
+  --color-accent-hover: var(--tk-accent-hover);
+  --color-on-accent: var(--tk-on-accent);
+  --color-accent-soft: var(--tk-accent-soft);
+  --color-danger: var(--tk-danger);
+  --color-danger-soft: var(--tk-danger-soft);
+  --color-success: var(--tk-success);
+  --color-success-soft: var(--tk-success-soft);
+  --color-warning: var(--tk-warning);
+  --color-warning-soft: var(--tk-warning-soft);
+  --color-focus: var(--tk-focus);
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+}
+
+html,
+body {
+  background: var(--tk-bg);
+  color: var(--tk-fg);
+}
+
+/* Same rule React Aria injects; see internal/server/headers.go. */
+[data-react-aria-pressable] {
+  touch-action: pan-x pan-y pinch-zoom;
+}
+
+body {
+  font-family: var(--font-sans);
+  line-height: 1.5;
+}
+
+/* One visible focus style for everything, also for React Aria's data-focus-visible. */
+:focus-visible,
+[data-focus-visible] {
+  outline: 3px solid var(--tk-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  :focus-visible,
+  [data-focus-visible] {
+    outline-color: Highlight;
+  }
+}
