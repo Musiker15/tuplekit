@@ -65,14 +65,23 @@ func (a *API) loadTable(ctx context.Context, r *http.Request, rc *Req, ref table
 	if err != nil {
 		return nil, nil, sqlgen.Table{}, dbError(rc, err)
 	}
-	cols, err := d.Columns(ctx, db, ref.Database, ref.Schema, ref.Table)
+	// Statements are built from the names the server returns, so nothing
+	// from the request reaches the SQL text, not even quoted.
+	name, found, err := d.ResolveTable(ctx, db, ref.Database, ref.Schema, ref.Table)
+	if err != nil {
+		return nil, nil, sqlgen.Table{}, dbError(rc, err)
+	}
+	if !found {
+		return nil, nil, sqlgen.Table{}, errNotFound
+	}
+	cols, err := d.Columns(ctx, db, name.Database, name.Schema, name.Name)
 	if err != nil {
 		return nil, nil, sqlgen.Table{}, dbError(rc, err)
 	}
 	if len(cols) == 0 {
 		return nil, nil, sqlgen.Table{}, errNotFound
 	}
-	return t, db, sqlgen.Table{Database: ref.Database, Schema: ref.Schema, Name: ref.Table, Columns: cols}, nil
+	return t, db, sqlgen.Table{Database: name.Database, Schema: name.Schema, Name: name.Name, Columns: cols}, nil
 }
 
 // genError turns a statement builder error into a 422 answer.

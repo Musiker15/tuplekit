@@ -273,6 +273,19 @@ func kindOf(category, typname string) string {
 	return driver.KindOther
 }
 
+// ResolveTable implements driver.Inspector.
+func (Driver) ResolveTable(ctx context.Context, db *sql.DB, _, schema, table string) (driver.TableName, bool, error) {
+	var n driver.TableName
+	err := db.QueryRowContext(ctx, `SELECT current_database(), n.nspname, c.relname
+		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'f')`, schema, table).
+		Scan(&n.Database, &n.Schema, &n.Name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return n, false, nil
+	}
+	return n, err == nil, err
+}
+
 // Columns implements driver.Inspector.
 func (Driver) Columns(ctx context.Context, db *sql.DB, _, schema, table string) ([]driver.Column, error) {
 	rows, err := db.QueryContext(ctx, `SELECT a.attname, format_type(a.atttypid, a.atttypmod), t.typcategory::text, t.typname,
