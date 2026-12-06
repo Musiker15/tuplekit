@@ -36,14 +36,22 @@ statement log.
   holds such rights (a new password, `LOGIN`, unlocking it) and for changes
   that can lock the connection out of its own account (a new password,
   switching `LOGIN` off, locking or dropping it).
-- Passwords are hashed by Tuplekit before anything is sent: a SCRAM-SHA-256
-  verifier for PostgreSQL (SASLprep, 4096 iterations, random salt, as the
-  server does it) and a `mysql_native_password` hash for MariaDB. On MariaDB a
-  new password rewrites the account's chain of sign-in methods in its order
-  with the new hash, so `unix_socket` (root on Debian) stays; accounts that use
-  another plugin such as `ed25519` are refused. The hash is quoted by the
-  server like every other value and masked as `'********'` in the preview, the audit log and
-  error messages.
+- For PostgreSQL, Tuplekit hashes the password itself and sends only a
+  SCRAM-SHA-256 verifier (SASLprep, 4096 iterations, random salt, as the
+  server does it). MariaDB's `mysql_native_password` hash is built on SHA-1,
+  which Tuplekit does not use for passwords; MariaDB computes it with
+  `PASSWORD()` on the pinned connection, with the password as a parameter.
+  That connection first keeps out of the slow log (`long_query_time` at its
+  maximum, the slow log off where the session may switch it) and switches the
+  general log off for the session (`sql_log_off`, needs `SUPER`), and back on
+  once the hash is there. The change is refused when the general log is on
+  and cannot be switched off, or when the `server_audit` plugin logs queries,
+  since it ignores `sql_log_off`. Other tools on the server, such as
+  `performance_schema`, are not covered. A new MariaDB
+  password rewrites the account's chain of sign-in methods in its order with
+  the new hash, so `unix_socket` (root on Debian) stays; accounts that use
+  another plugin such as `ed25519` are refused. The hash is masked as
+  `'********'` in the preview, the audit log and error messages.
 - The form sends intents, not SQL. Privilege names come from a fixed list per
   engine and object kind; names, hosts and literals are quoted by the database
   server, as in the table designer.

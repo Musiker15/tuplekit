@@ -286,6 +286,16 @@ func (Driver) QuoteValues(ctx context.Context, conn *sql.Conn, items []driver.Qu
 	if _, err := conn.ExecContext(ctx, "SET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, 'NO_BACKSLASH_ESCAPES', '')"); err != nil {
 		return nil, err
 	}
+	for _, it := range items {
+		if it.Kind == driver.QuotePassword {
+			restore, err := keepOutOfLogs(ctx, conn)
+			defer restore()
+			if err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
 	out := make([]string, len(items))
 	for start := 0; start < len(items); start += 1000 {
 		end := min(start+1000, len(items))
@@ -299,6 +309,8 @@ func (Driver) QuoteValues(ctx context.Context, conn *sql.Conn, items []driver.Qu
 				exprs = append(exprs, "CONCAT('`', REPLACE(?, '`', '``'), '`')")
 			case driver.QuoteLiteral:
 				exprs = append(exprs, "QUOTE(?)")
+			case driver.QuotePassword:
+				exprs = append(exprs, "QUOTE(PASSWORD(?))")
 			default:
 				name, ok := TypeName(it.Value)
 				if !ok {
@@ -325,11 +337,68 @@ func (Driver) QuoteValues(ctx context.Context, conn *sql.Conn, items []driver.Qu
 			if !v.Valid {
 				return nil, errors.New("the server returned no quoted text")
 			}
+			if items[at[k]].Kind == driver.QuotePassword && !nativeHash.MatchString(v.String) {
+				return nil, errors.New("the server returned no mysql_native_password hash")
+			}
 			out[at[k]] = v.String
 		}
 	}
 	return out, nil
 }
+
+// keepOutOfLogs makes sure statements on conn reach neither the slow log,
+// the general log nor the audit plugin's log, before a password is sent
+// there for hashing. It returns a function that switches the general log
+// back on for the session, so the statements of the change itself are logged
+// as usual. The connection is discarded afterwards, so the settings never
+// reach the pool.
+func keepOutOfLogs(ctx context.Context, conn *sql.Conn) (restore func(), err error) {
+	restore = func() {}
+	// The longest time MariaDB accepts; no statement of this session is slow.
+	if _, err := conn.ExecContext(ctx, "SET SESSION long_query_time = 31536000"); err != nil {
+		return restore, err
+	}
+	// Other slow log filters do not depend on the time; the variable has
+	// another name before 10.11, so errors are ignored here.
+	_, _ = conn.ExecContext(ctx, "SET SESSION log_slow_query = OFF")
+	_, _ = conn.ExecContext(ctx, "SET SESSION slow_query_log = OFF")
+	// PASSWORD() must return the 41-character hash, not the pre-4.1 one.
+	if _, err := conn.ExecContext(ctx, "SET SESSION old_passwords = 0"); err != nil {
+		return restore, err
+	}
+	// The audit plugin logs the statement with its values and ignores
+	// sql_log_off, so a password is not sent while it logs queries.
+	var audit int
+	if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'SERVER_AUDIT' AND PLUGIN_STATUS = 'ACTIVE'").Scan(&audit); err != nil {
+		return restore, err
+	}
+	if audit > 0 {
+		var logging, events string
+		if err := conn.QueryRowContext(ctx, "SELECT @@GLOBAL.server_audit_logging, @@GLOBAL.server_audit_events").Scan(&logging, &events); err != nil {
+			return restore, err
+		}
+		if (logging == "1" || strings.EqualFold(logging, "ON")) && (events == "" || strings.Contains(strings.ToUpper(events), "QUERY")) {
+			return restore, driver.ErrPasswordWouldBeLogged
+		}
+	}
+	// Switching the general log off for the session needs SUPER. It is
+	// tried even when the log is off, so switching it on in between does not
+	// matter; only when it fails and the log is on, the password stays here.
+	if _, err := conn.ExecContext(ctx, "SET SESSION sql_log_off = ON"); err == nil {
+		return func() { _, _ = conn.ExecContext(context.Background(), "SET SESSION sql_log_off = OFF") }, nil
+	}
+	var general bool
+	if err := conn.QueryRowContext(ctx, "SELECT @@GLOBAL.general_log").Scan(&general); err != nil {
+		return restore, err
+	}
+	if general {
+		return restore, driver.ErrPasswordWouldBeLogged
+	}
+	return restore, nil
+}
+
+// nativeHash matches a quoted mysql_native_password hash as PASSWORD() returns it.
+var nativeHash = regexp.MustCompile(`^'\*[0-9A-F]{40}'$`)
 
 // mariaTypes are the type names a new column may have, written as MariaDB
 // writes them.

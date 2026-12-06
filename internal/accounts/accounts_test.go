@@ -30,12 +30,6 @@ func TestScramVerifierMatchesRFC7677(t *testing.T) {
 	}
 }
 
-func TestNativeHash(t *testing.T) {
-	if got := NativeHash("password"); got != "*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19" {
-		t.Fatalf("hash %s", got)
-	}
-}
-
 // fill stands in for the server's quoting.
 func fill(t *testing.T, e driver.Engine, res Result, mask bool) []string {
 	t.Helper()
@@ -46,6 +40,9 @@ func fill(t *testing.T, e driver.Engine, res Result, mask bool) []string {
 			vals[i] = `"` + strings.ReplaceAll(it.Value, `"`, `""`) + `"`
 		case it.Kind == driver.QuoteIdent:
 			vals[i] = "`" + strings.ReplaceAll(it.Value, "`", "``") + "`"
+		case it.Kind == driver.QuotePassword:
+			// MariaDB hashes the password itself.
+			vals[i] = "'*HASH-OF-" + it.Value + "'"
 		default:
 			vals[i] = "'" + strings.ReplaceAll(it.Value, "'", "''") + "'"
 		}
@@ -143,7 +140,7 @@ func TestPasswordIsMaskedButRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := fill(t, driver.MariaDB, m, false)[0]; got != `CREATE USER 'u'@'%' IDENTIFIED BY PASSWORD '*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19'` {
+	if got := fill(t, driver.MariaDB, m, false)[0]; got != `CREATE USER 'u'@'%' IDENTIFIED BY PASSWORD '*HASH-OF-password'` {
 		t.Fatalf("got %s", got)
 	}
 }
@@ -354,9 +351,9 @@ func TestSignInToPowerfulOrOwnAccountNeedsConfirmation(t *testing.T) {
 
 func TestMariaDBPasswordKeepsOtherSignInMethods(t *testing.T) {
 	for plugins, want := range map[string]string{
-		"unix_socket,mysql_native_password": `ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING '*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19'`,
-		"mysql_native_password":             `ALTER USER 'root'@'localhost' IDENTIFIED VIA mysql_native_password USING '*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19'`,
-		"unix_socket":                       `ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING '*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19'`,
+		"unix_socket,mysql_native_password": `ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING '*HASH-OF-password'`,
+		"mysql_native_password":             `ALTER USER 'root'@'localhost' IDENTIFIED VIA mysql_native_password USING '*HASH-OF-password'`,
+		"unix_socket":                       `ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING '*HASH-OF-password'`,
 	} {
 		root := &driver.Account{AccountName: driver.AccountName{Name: "root", Host: "localhost"}, AuthPlugins: strings.Split(plugins, ",")}
 		res, err := Build(Input{Engine: driver.MariaDB, Target: root}, Change{Account: root.AccountName, Actions: []Action{{Kind: SetPassword, Password: "password"}}})

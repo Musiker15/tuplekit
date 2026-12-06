@@ -16,7 +16,6 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
-	"github.com/Musiker15/tuplekit/internal/accounts"
 	"github.com/Musiker15/tuplekit/internal/authz"
 	"github.com/Musiker15/tuplekit/internal/data"
 	"github.com/Musiker15/tuplekit/internal/driver"
@@ -170,7 +169,7 @@ func TestDatabaseAccountsAgainstRealServers(t *testing.T) {
 			logged := auditStatements(t, e)
 			joined := strings.Join(logged, "\n")
 			if !strings.Contains(joined, "'********'") || strings.Contains(joined, "SCRAM") || strings.Contains(joined, "wörd") ||
-				strings.Contains(joined, accounts.NativeHash(password)) {
+				(!pg && strings.Contains(joined, mariaHash(t, s, password))) {
 				t.Fatalf("audit log: %s", joined)
 			}
 			if find(user, host) == nil {
@@ -322,6 +321,51 @@ func TestDatabaseAccountsAgainstRealServers(t *testing.T) {
 				}
 			}
 
+			// With the general log on, the password still does not reach it.
+			if !pg {
+				addr := net.JoinHostPort(s.host, strconv.Itoa(s.port))
+				root, err := sql.Open("mysql", "root:app-pw@tcp("+addr+")/")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer root.Close()
+				if _, err := root.ExecContext(ctx, "SET GLOBAL log_output = 'TABLE', GLOBAL general_log = ON"); err != nil {
+					t.Fatal(err)
+				}
+				must(change(admin, map[string]any{"account": map[string]any{"name": "sock", "host": "%"}, "actions": []any{
+					map[string]any{"kind": "set_password", "password": "Logprobe-77"}}}, ""))
+				if _, err := root.ExecContext(ctx, "SET GLOBAL general_log = OFF"); err != nil {
+					t.Fatal(err)
+				}
+				var leaked int
+				if err := root.QueryRowContext(ctx, "SELECT COUNT(*) FROM mysql.general_log WHERE CONVERT(argument USING utf8mb4) LIKE '%Logprobe-77%'").Scan(&leaked); err != nil || leaked != 0 {
+					t.Fatalf("password in the general log: %d %v", leaked, err)
+				}
+				if err := s.signIn(t, "sock", "Logprobe-77", "SELECT 1"); err != nil {
+					t.Fatalf("sock after the logged change: %v", err)
+				}
+				// The audit plugin ignores sql_log_off, so a password is refused
+				// while it logs queries.
+				if _, err := root.ExecContext(ctx, "INSTALL SONAME 'server_audit'"); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := root.ExecContext(ctx, "SET GLOBAL server_audit_logging = ON"); err != nil {
+					t.Fatal(err)
+				}
+				audited := map[string]any{"account": map[string]any{"name": "sock", "host": "%"}, "actions": []any{
+					map[string]any{"kind": "set_password", "password": "Auditprobe-88"}}}
+				if r, _ := preview(admin, audited); r.code() != "password_logged" {
+					t.Fatalf("password with the audit plugin logging: %d %s", r.Code, r.Body.String())
+				}
+				if _, err := root.ExecContext(ctx, "SET GLOBAL server_audit_events = 'CONNECT'"); err != nil {
+					t.Fatal(err)
+				}
+				must(change(admin, audited, ""))
+				if _, err := root.ExecContext(ctx, "SET GLOBAL server_audit_logging = OFF"); err != nil {
+					t.Fatal(err)
+				}
+			}
+
 			// The statements must match the preview.
 			ch := map[string]any{"account": acct, "actions": []any{map[string]any{"kind": "set_attributes", "connection_limit": 4}}}
 			_, fp := preview(admin, ch)
@@ -380,4 +424,14 @@ func auditStatements(t *testing.T, e *env) []string {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// mariaHash asks MariaDB for the hash it stores for a password.
+func mariaHash(t *testing.T, s server, password string) string {
+	t.Helper()
+	var h string
+	if err := s.admin.QueryRowContext(context.Background(), "SELECT PASSWORD(?)", password).Scan(&h); err != nil || !strings.HasPrefix(h, "*") {
+		t.Fatalf("hash: %q %v", h, err)
+	}
+	return h
 }

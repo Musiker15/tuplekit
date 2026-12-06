@@ -6,12 +6,9 @@ import (
 	"crypto/hmac"
 	"crypto/pbkdf2"
 	"crypto/rand"
-	"crypto/sha1" //nolint:gosec // mysql_native_password is defined with SHA-1.
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"strconv"
-	"strings"
 
 	"github.com/xdg-go/stringprep"
 )
@@ -48,12 +45,4 @@ func scramVerifier(password string, salt []byte, iterations int) (string, error)
 	server := mac(salted, "Server Key")
 	enc := base64.StdEncoding.EncodeToString
 	return "SCRAM-SHA-256$" + strconv.Itoa(iterations) + ":" + enc(salt) + "$" + enc(stored[:]) + ":" + enc(server), nil
-}
-
-// NativeHash returns the mysql_native_password hash MariaDB stores for a
-// password, for IDENTIFIED BY PASSWORD.
-func NativeHash(password string) string {
-	first := sha1.Sum([]byte(password)) //nolint:gosec // see import
-	second := sha1.Sum(first[:])        //nolint:gosec // see import
-	return "*" + strings.ToUpper(hex.EncodeToString(second[:]))
 }

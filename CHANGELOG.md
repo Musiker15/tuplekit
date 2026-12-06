@@ -14,10 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   privileges on the server, databases, schemas, tables and sequences, each
   with a short explanation. Every change shows its SQL first and needs a
   passkey or TOTP confirmation; powerful rights such as `SUPERUSER` or
-  MariaDB's `FILE` also need the account name. Passwords leave Tuplekit only
-  as a SCRAM-SHA-256 verifier or a `mysql_native_password` hash and are
-  masked in the preview and the audit log. Managing accounts needs a role on
-  the whole connection.
+  MariaDB's `FILE` also need the account name. PostgreSQL gets passwords
+  only as a SCRAM-SHA-256 verifier; MariaDB hashes them on a connection
+  kept out of its general and slow log, and refuses while its audit plugin
+  logs queries. Hashes are masked in the preview and the audit log.
+  Managing accounts needs a role on the whole connection.
 
 ## [0.1.0] - 2026-12-06
 

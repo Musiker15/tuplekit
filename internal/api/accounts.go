@@ -175,7 +175,9 @@ func (e *redactedError) Unwrap() error { return e.err }
 func (p *accountPlan) redact(err error) error {
 	msg := err.Error()
 	for i, it := range p.res.Pending {
-		if p.res.Secret[i] && it.Value != "" {
+		// A short password could be found by where it was masked; the
+		// server never echoes a parameter, so only longer values are masked.
+		if p.res.Secret[i] && len(it.Value) >= 8 {
 			msg = strings.ReplaceAll(msg, it.Value, "********")
 		}
 	}
@@ -326,9 +328,13 @@ func (a *API) planAccount(ctx context.Context, r *http.Request, rc *Req, in *acc
 		return nil, dbError(rc, err)
 	}
 	values, err := t.drv.QuoteValues(ctx, p.conn, res.Pending)
+	if errors.Is(err, driver.ErrPasswordWouldBeLogged) {
+		p.close()
+		return nil, &Error{Status: http.StatusUnprocessableEntity, Code: "password_logged", Field: "password", Message: err.Error()}
+	}
 	if err != nil {
 		p.close()
-		return nil, dbError(rc, err)
+		return nil, dbError(rc, p.redact(err))
 	}
 	if p.shown, err = accounts.Fill(res, values, true); err != nil {
 		p.close()

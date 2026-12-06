@@ -109,9 +109,13 @@ whole server.
 - New users and roles, new passwords, properties, memberships, grants,
   revokes and dropping an account all show their SQL first. Running them
   asks for your passkey or a TOTP code.
-- Passwords are hashed in Tuplekit before they are sent: as a SCRAM-SHA-256
-  verifier for PostgreSQL and a `mysql_native_password` hash for MariaDB.
-  The preview and the audit log show `'********'` in their place.
+- Passwords are never stored by Tuplekit. PostgreSQL gets a SCRAM-SHA-256
+  verifier that Tuplekit computes. MariaDB hashes the password itself
+  (`mysql_native_password`) on a connection that is kept out of its slow and
+  general log. The change is refused when the general log is on and the
+  account lacks `SUPER` to switch it off for the session, and while the
+  `server_audit` plugin logs queries. The preview and the
+  audit log show `'********'` in place of the hash.
 - Powerful rights need the account name typed in: superuser, replication
   and bypassing row-level security on PostgreSQL, privileges on the whole
   server (`*.*`) or on the `mysql` database on MariaDB, and memberships in

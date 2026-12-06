@@ -627,7 +627,7 @@
   "acc.password": "Passwort",
   "acc.password_new": "Neues Passwort",
   "acc.password_hint": "Beim Datenbankserver kommt nur ein Hash des Passworts an. Tuplekit speichert es nicht und zeigt es nie an.",
-  "acc.password_hint_mariadb": "Beim Datenbankserver kommt nur ein Hash des Passworts an (mysql_native_password). Tuplekit speichert es nicht und zeigt es nie an.",
+  "acc.password_hint_mariadb": "Tuplekit speichert das Passwort nicht und zeigt es nie an. MariaDB bildet den Hash selbst (mysql_native_password), auf einer Verbindung, die nicht in seinen Logs landet.",
   "acc.set_password": "Passwort setzen",
   "acc.memberships": "Mitglied von",
   "acc.memberships_intro": "Rollen, deren Rechte dieses Konto bekommt.",
@@ -776,5 +776,6 @@
   "acc.powerful.current": "Eine Änderung, die diese Verbindung aus ihrem eigenen Konto {name} aussperren kann",
   "acc.connection_limit_invalid": "Eine ganze Zahl eintragen oder das Feld für kein Limit leer lassen.",
   "acc.nothing_changed": "Noch nichts geändert.",
-  "error.unsupported_auth": "Dieses Konto meldet sich anders an als mit einem Passwort-Hash, den Tuplekit setzen kann. Das Passwort im SQL-Editor ändern."
+  "error.unsupported_auth": "Dieses Konto meldet sich anders an als mit einem Passwort-Hash, den Tuplekit setzen kann. Das Passwort im SQL-Editor ändern.",
+  "error.password_logged": "Der Datenbankserver schreibt jedes Statement in sein allgemeines Abfrage-Log, und das Konto der Verbindung darf das für seine Sitzung nicht abschalten (dafür braucht es SUPER). Das Passwort wird nicht gesendet, damit es nicht im Log landet."
 }

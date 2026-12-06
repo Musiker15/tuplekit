@@ -235,17 +235,16 @@ func (b *builder) password(pw string) (string, error) {
 	if len(pw) > maxPasswordLen || strings.ContainsRune(pw, 0) {
 		return "", bad("invalid_value", "password", "the password is longer than %d bytes or contains a NUL character", maxPasswordLen)
 	}
-	var hash string
-	if b.in.Engine == driver.Postgres {
-		v, err := ScramVerifier(pw)
-		if err != nil {
-			return "", err
-		}
-		hash = v
-	} else {
-		hash = NativeHash(pw)
+	if b.in.Engine == driver.MariaDB {
+		// MariaDB computes the mysql_native_password hash itself, on a
+		// connection kept out of its logs.
+		return b.pend(driver.QuotePassword, pw, true), nil
 	}
-	return b.pend(driver.QuoteLiteral, hash, true), nil
+	v, err := ScramVerifier(pw)
+	if err != nil {
+		return "", err
+	}
+	return b.pend(driver.QuoteLiteral, v, true), nil
 }
 
 func (b *builder) connLimit(n int) (int, error) {

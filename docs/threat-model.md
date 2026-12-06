@@ -73,7 +73,7 @@ before every release.
 | Threat | Measure |
 | --- | --- |
 | Stored XSS through object names or cell values | Names and values are always rendered as text, never as HTML; strict Content Security Policy without inline scripts |
-| Passwords of database users in logs | Tuplekit sends only a SCRAM-SHA-256 verifier or a `mysql_native_password` hash; the hash is masked in the preview, the audit log and error messages |
+| Passwords of database users in logs | PostgreSQL gets only a SCRAM-SHA-256 verifier; MariaDB hashes the password on a connection kept out of its slow and general log, and the change is refused when that is not possible or the audit plugin logs queries; hashes are masked in the preview, the audit log and error messages |
 | Credentials reaching the browser | The API never returns passwords; responses only say whether a password is set |
 | Reading the SQLite file or a backup of it | Credentials and TOTP secrets are encrypted; the master key lives outside the database (file with mode 0600, environment variable or systemd-creds) |
 | Sniffing traffic to the database | TLS with certificate verification is the default for new connections |

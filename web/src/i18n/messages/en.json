@@ -627,7 +627,7 @@
   "acc.password": "Password",
   "acc.password_new": "New password",
   "acc.password_hint": "Only a hash of the password reaches the database server. Tuplekit does not store it and never shows it.",
-  "acc.password_hint_mariadb": "Only a hash of the password reaches the database server (mysql_native_password). Tuplekit does not store it and never shows it.",
+  "acc.password_hint_mariadb": "Tuplekit does not store the password and never shows it. MariaDB hashes it (mysql_native_password) on a connection kept out of its logs.",
   "acc.set_password": "Set password",
   "acc.memberships": "Member of",
   "acc.memberships_intro": "Roles whose privileges this account receives.",
@@ -776,5 +776,6 @@
   "acc.powerful.current": "A change that can lock this connection out of its own account {name}",
   "acc.connection_limit_invalid": "Enter a whole number, or leave the field empty for no limit.",
   "acc.nothing_changed": "Nothing has changed yet.",
-  "error.unsupported_auth": "This account signs in with another method than a password hash Tuplekit can set. Change its password in the SQL editor."
+  "error.unsupported_auth": "This account signs in with another method than a password hash Tuplekit can set. Change its password in the SQL editor.",
+  "error.password_logged": "The database server writes every statement to its general query log, and the connection's account may not switch that off for its session (that needs SUPER). The password is not sent so it does not end up in the log."
 }
