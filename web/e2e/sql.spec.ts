@@ -48,9 +48,12 @@ test("SQL editor runs statements and keeps history and saved queries", async ({
   // locator.fill() uses execCommand, which makes Chrome write style
   // attributes that the Content Security Policy rightly blocks.
   const setSql = async (sql: string) => {
-    await editor.click();
+    // Focus instead of a click: an open completion list may cover the
+    // middle of the editor.
+    await editor.focus();
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.insertText(sql);
+    await page.keyboard.press("Escape"); // close the completion list
   };
   await editor.click();
   await page.keyboard.type("SELECT id, name FROM customers ORDER BY id");
