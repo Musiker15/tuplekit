@@ -2,7 +2,7 @@
 # Production image: one binary with the embedded frontend, plus the dump
 # programs for every supported server version (needed for backups later).
 
-FROM node:26-trixie-slim AS web
+FROM node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
@@ -10,7 +10,7 @@ COPY web/ ./
 COPY api/ /src/api/
 RUN npm run build
 
-FROM golang:1.27-trixie AS build
+FROM golang:1.27-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
 ARG VERSION=dev
 ARG COMMIT=unknown
 WORKDIR /src
@@ -22,7 +22,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
       -ldflags "-s -w -X github.com/Musiker15/tuplekit/internal/version.Version=${VERSION} -X github.com/Musiker15/tuplekit/internal/version.Commit=${COMMIT}" \
       -o /out/tuplekit ./cmd/tuplekit
 
-FROM debian:13-slim
+FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 # PostgreSQL clients 17 to 19 from the PGDG repository and the MariaDB client.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg \

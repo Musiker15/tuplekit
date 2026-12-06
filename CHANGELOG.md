@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Updated github.com/klauspost/compress to 1.20.5 (GO-2026-6865).
+- Base images in all Dockerfiles are pinned by digest.
+
 ### Added
 
 - Repository scaffold, CI, and a Docker development environment with
