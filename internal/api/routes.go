@@ -96,6 +96,10 @@ func (a *API) Routes() []Route {
 		{get, "/connections/{id}/databases", "explore.databases", Active, "", false, a.getDatabases},
 		{get, "/connections/{id}/schemas", "explore.schemas", Active, "", false, a.getSchemas},
 		{get, "/connections/{id}/objects", "explore.objects", Active, "", false, a.getObjects},
+		{get, "/connections/{id}/columns", "data.columns", Active, "", false, a.getColumns},
+		{post, "/connections/{id}/rows/query", "data.query", Active, "", false, a.postRowsQuery},
+		{post, "/connections/{id}/rows/preview", "data.preview", Active, "", false, a.postRowsPreview},
+		{post, "/connections/{id}/rows/apply", "data.apply", Active, "", false, a.postRowsApply},
 
 		{get, "/audit", "audit.list", Active, authz.ReadAudit, false, a.getAudit},
 		{get, "/audit/verify", "audit.verify", Active, authz.ReadAudit, false, a.getAuditVerify},

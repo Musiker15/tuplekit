@@ -8,7 +8,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -188,4 +190,128 @@ func (Driver) Objects(ctx context.Context, db *sql.DB, _, schema, query string) 
 		out = append(out, o)
 	}
 	return out, rows.Err()
+}
+
+// Placeholder implements driver.Dialect.
+func (Driver) Placeholder(n int) string { return "$" + strconv.Itoa(n) }
+
+// QualifiedName implements driver.Dialect. The pool is bound to the database,
+// so the name has two parts.
+func (d Driver) QualifiedName(_, schema, table string) (string, error) {
+	s, err := d.QuoteIdentifier(schema)
+	if err != nil {
+		return "", err
+	}
+	t, err := d.QuoteIdentifier(table)
+	if err != nil {
+		return "", err
+	}
+	return s + "." + t, nil
+}
+
+// ReadExpr implements driver.Dialect.
+func (Driver) ReadExpr(quotedCol string, _ driver.Column, maxChars int) string {
+	return fmt.Sprintf("left(%s::text, %d)", quotedCol, maxChars+1)
+}
+
+// ValueExpr implements driver.Dialect. The value travels as text and is cast
+// to the column type, which works for every type with a text input.
+func (Driver) ValueExpr(n int, col driver.Column) string {
+	return fmt.Sprintf("CAST($%d::text AS %s)", n, col.Type)
+}
+
+// ContainsExpr implements driver.Dialect.
+func (Driver) ContainsExpr(quotedCol string, _ driver.Column, n int) string {
+	return fmt.Sprintf("%s::text ILIKE '%%' || $%d || '%%' ESCAPE '!'", quotedCol, n)
+}
+
+// ReturningInsert implements driver.Dialect.
+func (Driver) ReturningInsert() bool { return true }
+
+// LimitOffset implements driver.Dialect.
+func (Driver) LimitOffset(limitParam, offsetParam int) string {
+	return fmt.Sprintf("LIMIT $%d OFFSET $%d", limitParam, offsetParam)
+}
+
+// ReadOnlyTx implements driver.Inspector.
+func (Driver) ReadOnlyTx(ctx context.Context, db *sql.DB) (*sql.Tx, error) {
+	return db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+}
+
+// StatementTimeout implements driver.Inspector.
+func (Driver) StatementTimeout(ctx context.Context, tx *sql.Tx, d time.Duration) error {
+	_, err := tx.ExecContext(ctx, fmt.Sprintf("SET LOCAL statement_timeout = %d", d.Milliseconds()))
+	return err
+}
+
+func kindOf(category, typname string) string {
+	switch category {
+	case "N":
+		return driver.KindNumber
+	case "B":
+		return driver.KindBoolean
+	case "S":
+		return driver.KindText
+	case "D":
+		switch typname {
+		case "date":
+			return driver.KindDate
+		case "time", "timetz":
+			return driver.KindTime
+		default:
+			return driver.KindDateTime
+		}
+	}
+	switch typname {
+	case "json", "jsonb":
+		return driver.KindJSON
+	case "bytea":
+		return driver.KindBinary
+	case "uuid", "inet", "cidr", "macaddr":
+		return driver.KindText
+	}
+	return driver.KindOther
+}
+
+// Columns implements driver.Inspector.
+func (Driver) Columns(ctx context.Context, db *sql.DB, _, schema, table string) ([]driver.Column, error) {
+	rows, err := db.QueryContext(ctx, `SELECT a.attname, format_type(a.atttypid, a.atttypmod), t.typcategory::text, t.typname,
+			NOT a.attnotnull, coalesce(pg_get_expr(d.adbin, d.adrelid), ''), d.adbin IS NOT NULL OR a.attidentity <> '',
+			a.attidentity = 'a' OR a.attgenerated <> '',
+			coalesce(a.attnum = ANY(i.indkey), false), coalesce(col_description(c.oid, a.attnum), '')
+		FROM pg_attribute a
+		JOIN pg_class c ON c.oid = a.attrelid
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		JOIN pg_type t ON t.oid = a.atttypid
+		LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+		LEFT JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary
+		WHERE n.nspname = $1 AND c.relname = $2 AND a.attnum > 0 AND NOT a.attisdropped
+		ORDER BY a.attnum`, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []driver.Column{}
+	for rows.Next() {
+		var c driver.Column
+		var category, typname string
+		if err := rows.Scan(&c.Name, &c.Type, &category, &typname, &c.Nullable, &c.Default, &c.HasDefault,
+			&c.Generated, &c.PrimaryKey, &c.Comment); err != nil {
+			return nil, err
+		}
+		c.Kind = kindOf(category, typname)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// InsertDefaults implements driver.Dialect.
+func (Driver) InsertDefaults(name string) string { return "INSERT INTO " + name + " DEFAULT VALUES" }
+
+// OrderExpr implements driver.Dialect: NULL is the smallest value, as in MariaDB.
+func (Driver) OrderExpr(quotedCol string, desc bool) string {
+	if desc {
+		return quotedCol + " DESC NULLS LAST"
+	}
+	return quotedCol + " ASC NULLS FIRST"
 }

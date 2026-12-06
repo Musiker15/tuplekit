@@ -90,3 +90,12 @@ reachable.
 
 Screen reader tests with NVDA and Orca are done by hand before larger
 releases; automated checks cannot replace them.
+
+## Lint exceptions
+
+- `react/incompatible-library` is off. It warns that TanStack Virtual cannot be
+  memoized by the React Compiler, which Tuplekit does not use.
+- `web/src/components/DataGrid.tsx` turns off `jsx-a11y/prefer-tag-over-role`.
+  Virtualized rows are positioned, and positioned `<tr>` elements lose their
+  table semantics in browsers, so the grid uses divs with ARIA roles as in the
+  WAI-ARIA grid examples.

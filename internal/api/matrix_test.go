@@ -22,6 +22,7 @@ var (
 	managers      = []string{"owner", "admin"}
 	auditReaders  = []string{"owner", "admin", "auditor"}
 	dataRoleUsers = []string{"owner", "admin", "developer", "editor", "viewer"}
+	dataWriters   = []string{"owner", "admin", "developer", "editor"}
 )
 
 // expected lists, for every operation, the personas that must get through
@@ -73,6 +74,10 @@ var expected = map[string][]string{
 	"explore.databases":               dataRoleUsers,
 	"explore.schemas":                 dataRoleUsers,
 	"explore.objects":                 dataRoleUsers,
+	"data.columns":                    dataRoleUsers,
+	"data.query":                      dataRoleUsers,
+	"data.preview":                    dataWriters,
+	"data.apply":                      dataWriters,
 	"audit.list":                      auditReaders,
 	"audit.verify":                    auditReaders,
 	"audit.export":                    auditReaders,
@@ -84,6 +89,22 @@ var hiddenAs404 = map[string]bool{
 	"connections.get": true, "connections.test": true,
 	"connections.credentials_set": true, "connections.credentials_delete": true,
 	"explore.databases": true, "explore.schemas": true, "explore.objects": true,
+	"data.columns": true, "data.query": true, "data.preview": true, "data.apply": true,
+}
+
+// sampleQuery and sampleBody make requests that pass validation, so the
+// permission check decides. The fixture database is unreachable; an allowed
+// request ends with 502 there.
+var sampleQuery = map[string]string{
+	"explore.schemas": "?database=shop",
+	"explore.objects": "?database=shop&schema=public",
+	"data.columns":    "?database=shop&schema=public&table=t",
+}
+
+var sampleBody = map[string]any{
+	"data.query":   map[string]any{"database": "shop", "schema": "public", "table": "t"},
+	"data.preview": map[string]any{"database": "shop", "schema": "public", "table": "t", "changes": []any{map[string]any{"kind": "delete", "key": map[string]string{"id": "1"}}}},
+	"data.apply":   map[string]any{"database": "shop", "schema": "public", "table": "t", "changes": []any{map[string]any{"kind": "delete", "key": map[string]string{"id": "1"}}}},
 }
 
 var denialCodes = map[string]bool{
@@ -163,6 +184,10 @@ func TestRoleMatrix(t *testing.T) {
 				if isUnsafe(rt.Method) {
 					body = map[string]any{}
 				}
+				if b, ok := sampleBody[rt.Op]; ok {
+					body = b
+				}
+				path += sampleQuery[rt.Op]
 				r := e.do(rt.Method, path, body, s)
 				code := r.code()
 				denied := denialCodes[code] || (hiddenAs404[rt.Op] && r.Code == http.StatusNotFound)

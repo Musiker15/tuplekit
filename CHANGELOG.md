@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Data table for tables and views: paging, sorting, filters, and adding,
+  changing and deleting rows. Every change shows its SQL first, and only the
+  previewed statements run, in one transaction that must hit exactly one row
+  per change. Reading runs in a read-only transaction.
 - Object tree in the sidebar with databases, schemas (PostgreSQL), tables and
   views, loaded on demand and filtered by role, with a search for tables and
   views and a page for each object.

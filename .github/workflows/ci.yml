@@ -139,7 +139,7 @@ jobs:
       - name: Tests against ${{ matrix.image }}
         env:
           TUPLEKIT_TEST_IMAGES: ${{ matrix.image }}
-        run: go test -tags integration -count=1 -run 'TestDrivers|TestConnectionTestAgainstRealServers' ./internal/...
+        run: go test -tags integration -count=1 ./internal/...
 
   e2e:
     name: Browser tests and accessibility

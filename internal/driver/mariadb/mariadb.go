@@ -11,6 +11,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/go-sql-driver/mysql"
@@ -81,6 +82,9 @@ func (Driver) Open(p driver.Params) (*sql.DB, error) {
 	cfg.AllowFallbackToPlaintext = false
 	cfg.MultiStatements = false
 	cfg.InterpolateParams = false
+	// Report matched rows for UPDATE, so "exactly one row" checks work even
+	// when a value is set to what it already was.
+	cfg.ClientFoundRows = true
 	tlsCfg, err := p.TLSConfig()
 	if err != nil {
 		return nil, err
@@ -199,4 +203,109 @@ func (Driver) Objects(ctx context.Context, db *sql.DB, database, _, query string
 		out = append(out, o)
 	}
 	return out, rows.Err()
+}
+
+// Placeholder implements driver.Dialect.
+func (Driver) Placeholder(int) string { return "?" }
+
+// QualifiedName implements driver.Dialect: database and table.
+func (d Driver) QualifiedName(database, _, table string) (string, error) {
+	db, err := d.QuoteIdentifier(database)
+	if err != nil {
+		return "", err
+	}
+	t, err := d.QuoteIdentifier(table)
+	if err != nil {
+		return "", err
+	}
+	return db + "." + t, nil
+}
+
+// ReadExpr implements driver.Dialect. Binary values are shown as hex.
+func (Driver) ReadExpr(quotedCol string, col driver.Column, maxChars int) string {
+	if col.Kind == driver.KindBinary {
+		return fmt.Sprintf("CONCAT('0x', HEX(SUBSTRING(%s, 1, %d)))", quotedCol, maxChars/2+1)
+	}
+	return fmt.Sprintf("LEFT(CAST(%s AS CHAR), %d)", quotedCol, maxChars+1)
+}
+
+// ValueExpr implements driver.Dialect; MariaDB converts text parameters itself.
+func (Driver) ValueExpr(int, driver.Column) string { return "?" }
+
+// ContainsExpr implements driver.Dialect.
+func (Driver) ContainsExpr(quotedCol string, _ driver.Column, _ int) string {
+	return fmt.Sprintf("CAST(%s AS CHAR) LIKE CONCAT('%%', ?, '%%') ESCAPE '!'", quotedCol)
+}
+
+// ReturningInsert implements driver.Dialect (INSERT ... RETURNING exists since 10.5).
+func (Driver) ReturningInsert() bool { return true }
+
+// LimitOffset implements driver.Dialect.
+func (Driver) LimitOffset(int, int) string { return "LIMIT ? OFFSET ?" }
+
+// ReadOnlyTx implements driver.Inspector.
+func (Driver) ReadOnlyTx(ctx context.Context, db *sql.DB) (*sql.Tx, error) {
+	return db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+}
+
+// StatementTimeout implements driver.Inspector.
+func (Driver) StatementTimeout(ctx context.Context, tx *sql.Tx, d time.Duration) error {
+	_, err := tx.ExecContext(ctx, fmt.Sprintf("SET SESSION max_statement_time = %.3f", d.Seconds()))
+	return err
+}
+
+var mariaKinds = map[string]string{
+	"tinyint": driver.KindNumber, "smallint": driver.KindNumber, "mediumint": driver.KindNumber, "int": driver.KindNumber,
+	"bigint": driver.KindNumber, "decimal": driver.KindNumber, "float": driver.KindNumber, "double": driver.KindNumber,
+	"year": driver.KindNumber, "bit": driver.KindNumber,
+	"char": driver.KindText, "varchar": driver.KindText, "tinytext": driver.KindText, "text": driver.KindText,
+	"mediumtext": driver.KindText, "longtext": driver.KindText, "enum": driver.KindText, "set": driver.KindText,
+	"uuid": driver.KindText, "inet4": driver.KindText, "inet6": driver.KindText,
+	"date": driver.KindDate, "time": driver.KindTime, "datetime": driver.KindDateTime, "timestamp": driver.KindDateTime,
+	"json":   driver.KindJSON,
+	"binary": driver.KindBinary, "varbinary": driver.KindBinary, "tinyblob": driver.KindBinary, "blob": driver.KindBinary,
+	"mediumblob": driver.KindBinary, "longblob": driver.KindBinary,
+}
+
+// Columns implements driver.Inspector.
+func (Driver) Columns(ctx context.Context, db *sql.DB, database, _, table string) ([]driver.Column, error) {
+	rows, err := db.QueryContext(ctx, `SELECT COLUMN_NAME, COLUMN_TYPE, DATA_TYPE, IS_NULLABLE = 'YES',
+			COLUMN_DEFAULT, EXTRA, COLUMN_KEY = 'PRI', COLUMN_COMMENT
+		FROM information_schema.COLUMNS
+		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
+		ORDER BY ORDINAL_POSITION`, database, table)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []driver.Column{}
+	for rows.Next() {
+		var c driver.Column
+		var dataType, extra string
+		var def sql.NullString
+		if err := rows.Scan(&c.Name, &c.Type, &dataType, &c.Nullable, &def, &extra, &c.PrimaryKey, &c.Comment); err != nil {
+			return nil, err
+		}
+		extra = strings.ToLower(extra)
+		c.Default = def.String
+		c.HasDefault = (def.Valid && def.String != "NULL") || strings.Contains(extra, "auto_increment")
+		c.Generated = strings.Contains(extra, "generated")
+		c.Kind = mariaKinds[strings.ToLower(dataType)]
+		if c.Kind == "" {
+			c.Kind = driver.KindOther
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// InsertDefaults implements driver.Dialect.
+func (Driver) InsertDefaults(name string) string { return "INSERT INTO " + name + " () VALUES ()" }
+
+// OrderExpr implements driver.Dialect; MariaDB already sorts NULL as the smallest value.
+func (Driver) OrderExpr(quotedCol string, desc bool) string {
+	if desc {
+		return quotedCol + " DESC"
+	}
+	return quotedCol + " ASC"
 }
