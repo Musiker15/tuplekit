@@ -7,7 +7,7 @@ import { Button, type Key, Tree, TreeItem, TreeItemContent } from "react-aria-co
 import { api, call, type Connection, type Schemas } from "../api/client";
 import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
-import { accountsHref, exploreHref, newTableHref } from "../lib/explore";
+import { accountsHref, exploreHref, newTableHref, serverHref } from "../lib/explore";
 import { useLoad } from "../lib/useLoad";
 import { canManageAccounts, useSession } from "../session";
 import { EnvironmentBadge } from "./Shell";
@@ -332,6 +332,24 @@ export function ObjectTree() {
                     </TreeItem>
                   );
                 })}
+                <TreeItem
+                  key={`v:${c.id}`}
+                  id={`v:${c.id}`}
+                  textValue={t("tree.server")}
+                  href={serverHref(c.id)}
+                  className={itemClass}
+                >
+                  <TreeItemContent>
+                    {({ level }) => (
+                      <span
+                        style={indent(level)}
+                        className="flex min-w-0 items-center gap-2 pl-5 text-accent"
+                      >
+                        {t("tree.server")}
+                      </span>
+                    )}
+                  </TreeItemContent>
+                </TreeItem>
                 {canManageAccounts(session, c.id) && (
                   <TreeItem
                     key={`u:${c.id}`}

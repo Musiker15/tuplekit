@@ -19,7 +19,11 @@ async function runChange(page: Page, title: string, sql: string | RegExp) {
   await expect(dialog.locator("pre").first()).toContainText(sql);
   await dialog.getByRole("button", { name: "Run" }).click();
   const reauth = page.getByRole("dialog", { name: "Confirm it's you" });
-  await expect(dialog.or(reauth).first()).toBeVisible();
+  // Either the server asks for a fresh confirmation, or the change runs at
+  // once and the dialog closes; both can happen quickly.
+  await expect
+    .poll(async () => (await reauth.isVisible()) || !(await dialog.isVisible()))
+    .toBe(true);
   if (await reauth.isVisible().catch(() => false)) {
     await reauth
       .getByLabel("Code", { exact: true })

@@ -36,6 +36,11 @@ export function parseSchemaRef(search: string): SchemaRef | null {
   return { c, d, s: p.get("s") ?? "" };
 }
 
+/** The server overview of a connection. */
+export function serverHref(connectionId: string): string {
+  return `/server?${new URLSearchParams({ c: connectionId }).toString()}`;
+}
+
 /** The page with the database users and roles of a connection's server. */
 export function accountsHref(connectionId: string): string {
   return `/accounts?${new URLSearchParams({ c: connectionId }).toString()}`;
