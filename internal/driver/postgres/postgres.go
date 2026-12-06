@@ -368,15 +368,12 @@ func (Driver) SessionTimeout(ctx context.Context, conn *sql.Conn, d time.Duratio
 // UseDatabase implements driver.Inspector; the pool is bound to the database.
 func (Driver) UseDatabase(context.Context, *sql.Conn, string) error { return nil }
 
-// SearchPath implements driver.Inspector.
-func (d Driver) SearchPath(ctx context.Context, conn *sql.Conn, schema string) error {
+// SearchPath implements driver.Inspector. The schema name is a parameter;
+// quote_ident on the server turns it into the identifier.
+func (Driver) SearchPath(ctx context.Context, conn *sql.Conn, schema string) error {
 	if schema == "" {
 		return nil
 	}
-	q, err := d.QuoteIdentifier(schema)
-	if err != nil {
-		return err
-	}
-	_, err = conn.ExecContext(ctx, "SET search_path TO "+q+", public")
+	_, err := conn.ExecContext(ctx, "SELECT set_config('search_path', quote_ident($1) || ', public', false)", schema)
 	return err
 }

@@ -235,6 +235,9 @@ type Dialect interface {
 	LimitOffset(limitParam, offsetParam int) string
 }
 
+// ErrUnknownDatabase means the database does not exist on the server.
+var ErrUnknownDatabase = errors.New("unknown database")
+
 // TableName names a table or view as the server stores it.
 type TableName struct {
 	Database, Schema, Name string

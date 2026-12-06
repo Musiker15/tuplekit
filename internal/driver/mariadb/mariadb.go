@@ -362,9 +362,19 @@ func (Driver) SessionTimeout(ctx context.Context, conn *sql.Conn, d time.Duratio
 	return err
 }
 
-// UseDatabase implements driver.Inspector.
+// UseDatabase implements driver.Inspector. USE takes no parameter, so the
+// name comes from the server: only a database that exists under exactly
+// this name is selected, and nothing from the request reaches the SQL text.
 func (d Driver) UseDatabase(ctx context.Context, conn *sql.Conn, database string) error {
-	q, err := d.QuoteIdentifier(database)
+	var name string
+	err := conn.QueryRowContext(ctx, `SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?`, database).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && name != database) {
+		return driver.ErrUnknownDatabase
+	}
+	if err != nil {
+		return err
+	}
+	q, err := d.QuoteIdentifier(name)
 	if err != nil {
 		return err
 	}

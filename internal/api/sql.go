@@ -196,7 +196,9 @@ func (a *API) postSQL(w http.ResponseWriter, r *http.Request, rc *Req) error {
 		_ = conn.Raw(func(any) error { return sqldriver.ErrBadConn })
 		_ = conn.Close()
 	}()
-	if err := t.drv.UseDatabase(ctx, conn, t.database); err != nil {
+	if err := t.drv.UseDatabase(ctx, conn, t.database); errors.Is(err, driver.ErrUnknownDatabase) {
+		return errNotFound
+	} else if err != nil {
 		return dbError(rc, err)
 	}
 	if err := t.drv.SearchPath(ctx, conn, t.schema); err != nil {

@@ -203,6 +203,25 @@ func TestSQLEditorAgainstRealServers(t *testing.T) {
 				t.Fatal("the statement still runs on the server after cancelling")
 			}
 
+			// The default schema and the database come from the server, with
+			// their exact names.
+			if pg {
+				for _, q := range []string{`CREATE SCHEMA "Odd ""s"", x"`, `CREATE TABLE "Odd ""s"", x".inside (v int)`, `INSERT INTO "Odd ""s"", x".inside VALUES (42)`} {
+					if _, err := s.admin.ExecContext(ctx, q); err != nil {
+						t.Fatal(err)
+					}
+				}
+				r := e.do("POST", "/connections/"+conn.ID+"/sql", map[string]any{"database": "sample", "schema": `Odd "s", x`, "sql": "SELECT v FROM inside"}, admin)
+				if a := ok(r); len(a.Rows) != 1 || *a.Rows[0][0] != "42" {
+					t.Fatalf("search path: %+v", a)
+				}
+			} else {
+				r := e.do("POST", "/connections/"+conn.ID+"/sql", map[string]any{"database": "SAMPLE", "sql": "SELECT 1"}, admin)
+				if r.Code != http.StatusNotFound {
+					t.Fatalf("a database name in another case: %d %s", r.Code, r.Body.String())
+				}
+			}
+
 			// Completion lists tables and columns.
 			var comp struct {
 				Tables []driver.TableColumns `json:"tables"`
@@ -221,8 +240,12 @@ func TestSQLEditorAgainstRealServers(t *testing.T) {
 			// Every run lands in the history of its user.
 			var hist []data.HistoryEntry
 			e.do("GET", "/sql/history?connection_id="+conn.ID, nil, admin).json(&hist)
-			if len(hist) < 8 || hist[0].Status != "cancelled" {
-				t.Fatalf("history: %d entries, newest %+v", len(hist), hist[0])
+			statuses := map[string]int{}
+			for _, h := range hist {
+				statuses[h.Status]++
+			}
+			if len(hist) < 8 || statuses["cancelled"] != 1 || statuses["dry_run"] < 1 || statuses["error"] < 1 {
+				t.Fatalf("history: %d entries, statuses %v", len(hist), statuses)
 			}
 		})
 	}
