@@ -23,5 +23,5 @@ updates:
     directory: /
     schedule: { interval: weekly }
   - package-ecosystem: docker
-    directories: [/, /dev, /deploy/docker]
+    directories: [/, /dev, /deploy/docker, /deploy/test]
     schedule: { interval: weekly }

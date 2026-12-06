@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Release build: binaries, tarballs, .deb packages, a multi-arch image,
+# checksums, an SBOM per archive and cosign signatures.
+# The frontend (web/dist) must be built before GoReleaser runs.
+version: 2
+project_name: tuplekit
+
+before:
+  hooks:
+    - go mod download
+
+builds:
+  - id: tuplekit
+    main: ./cmd/tuplekit
+    binary: tuplekit
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s -w
+      - -X github.com/Musiker15/tuplekit/internal/version.Version={{ .Version }}
+      - -X github.com/Musiker15/tuplekit/internal/version.Commit={{ .FullCommit }}
+
+archives:
+  - id: tarball
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - README.de.md
+      - CHANGELOG.md
+      - docs/install.md
+      - docs/install.de.md
+      - docs/configuration.md
+      - deploy/config.toml
+      - deploy/apache2/*
+      - deploy/nginx/*
+      - deploy/systemd/*
+      - deploy/docker/*
+
+nfpms:
+  - id: deb
+    package_name: tuplekit
+    file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
+    formats: [deb]
+    vendor: Tuplekit
+    homepage: https://github.com/Musiker15/tuplekit
+    maintainer: Moritz Kohm <Musiker15@users.noreply.github.com>
+    description: |-
+      Self-hosted web dashboard for PostgreSQL and MariaDB.
+      Data editing and server administration in one interface, with roles,
+      passkeys, encrypted credentials and an audit log.
+    license: AGPL-3.0-only
+    section: database
+    priority: optional
+    recommends: [postgresql-client, mariadb-client]
+    contents:
+      - src: deploy/config.toml
+        dst: /etc/tuplekit/config.toml
+        type: config|noreplace
+        file_info: { mode: 0640 }
+      - src: deploy/systemd/tuplekit.service
+        dst: /usr/lib/systemd/system/tuplekit.service
+      - src: deploy/apache2/
+        dst: /usr/share/doc/tuplekit/examples/apache2/
+      - src: deploy/nginx/
+        dst: /usr/share/doc/tuplekit/examples/nginx/
+      - src: LICENSE
+        dst: /usr/share/doc/tuplekit/copyright
+      - dst: /etc/tuplekit
+        type: dir
+        file_info: { mode: 0755 }
+    scripts:
+      postinstall: deploy/debian/postinstall.sh
+      preremove: deploy/debian/preremove.sh
+      postremove: deploy/debian/postremove.sh
+
+dockers_v2:
+  - id: image
+    dockerfile: deploy/docker/release.Dockerfile
+    images:
+      - ghcr.io/musiker15/tuplekit
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms: [linux/amd64, linux/arm64]
+    extra_files: [LICENSE]
+    labels:
+      org.opencontainers.image.source: https://github.com/Musiker15/tuplekit
+      org.opencontainers.image.licenses: AGPL-3.0-only
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+
+checksum:
+  name_template: checksums.txt
+
+sboms:
+  - artifacts: archive
+
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args: [sign-blob, "--bundle=${signature}", "${artifact}", "--yes"]
+    artifacts: checksum
+
+docker_signs:
+  - cmd: cosign
+    args: [sign, "${artifact}@${digest}", "--yes"]
+    artifacts: manifests
+
+changelog:
+  use: github
+  sort: asc
+
+release:
+  draft: true
+  prerelease: auto

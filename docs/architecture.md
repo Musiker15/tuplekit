@@ -80,7 +80,7 @@ with its own permissions.
 | `internal/version` | Build information and the source link required by the AGPL |
 | `web/` | React frontend, embedded into the binary from `web/dist` |
 | `api/openapi.yaml` | API description; the TypeScript types are generated from it |
-| `deploy/` | Example configurations for Apache2, nginx, systemd and Docker |
+| `deploy/` | Example configurations for Apache2, nginx, systemd and Docker, package scripts and the deployment tests |
 | `dev/` | Development environment: toolbox image, Dex, sample data |
 
 Decisions and their reasons are recorded in [docs/adr/](adr/).

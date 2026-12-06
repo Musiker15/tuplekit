@@ -195,3 +195,39 @@ jobs:
             web/playwright-report
             web/test-results
           retention-days: 7
+
+  deploy-docker:
+    name: Docker image behind nginx and Apache2
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image and test it behind both proxies
+        run: deploy/test/docker.sh
+
+  deploy-native:
+    name: .deb on Debian 13 behind Apache2 and nginx
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.4
+          args: release --snapshot --clean --skip=sign,docker,sbom
+      - name: Install and run the package
+        run: |
+          deb="$(ls dist/*_amd64.deb)"
+          docker run --rm -v "$PWD:/src:ro" debian:13 sh /src/deploy/test/native.sh "/src/$deb"

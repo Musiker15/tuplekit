@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Example for running Tuplekit with Docker behind a reverse proxy on the host.
+#
+# Before the first start:
+#   head -c 32 /dev/urandom | base64 > master.key
+#   sudo chown 10001:10001 master.key && sudo chmod 600 master.key
+#   cp ../config.toml config.toml   # and set public_url
+# Then: docker compose up -d && docker compose logs tuplekit | grep setup_token
+
+services:
+  tuplekit:
+    image: ghcr.io/musiker15/tuplekit:latest
+    restart: unless-stopped
+    # Only reachable from the host; Apache2 or nginx proxies to it.
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      TUPLEKIT_MASTER_KEY_FILE: /run/secrets/master_key
+      # The proxy on the host reaches the container through the Docker
+      # gateway; trust it so client IPs in the audit log are right.
+      TUPLEKIT_TRUSTED_PROXIES: "172.16.0.0/12"
+    volumes:
+      - data:/var/lib/tuplekit
+      - ./config.toml:/etc/tuplekit/config.toml:ro
+    secrets:
+      - master_key
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  master_key:
+    file: ./master.key
+
+volumes:
+  data:

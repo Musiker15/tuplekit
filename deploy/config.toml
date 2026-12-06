@@ -1,0 +1,44 @@
+# Tuplekit configuration. All keys: docs/configuration.md
+# Environment variables (TUPLEKIT_*) override this file.
+
+# Tuplekit only listens locally; the reverse proxy in front handles TLS.
+# For a Unix socket use: listen = "unix:/run/tuplekit/tuplekit.sock"
+listen = "127.0.0.1:8080"
+
+# The address users open in the browser. Use the sub path if Tuplekit runs
+# under one, for example "https://example.com/db".
+public_url = "https://db.example.com"
+
+data_dir = "/var/lib/tuplekit"
+
+# Proxies whose X-Forwarded-For header counts. "unix" trusts the Unix socket.
+trusted_proxies = ["127.0.0.1", "::1", "unix"]
+
+[master_key]
+# Created by the package. The systemd unit hands it to the service as a
+# credential, so the service user never needs read access to this file.
+file = "/etc/tuplekit/master.key"
+
+[session]
+idle_timeout = "30m"
+absolute_timeout = "12h"
+
+[connections]
+# Database servers Tuplekit may connect to: host names, *.example.com,
+# IP addresses or CIDR ranges.
+allowed_hosts = ["localhost", "127.0.0.1", "::1"]
+
+[audit]
+retention_days = 0
+# forward = "syslog"
+
+# [oidc]
+# enabled = true
+# issuer = "https://auth.example.com/application/o/tuplekit/"
+# client_id = "tuplekit"
+# client_secret_file = "/etc/tuplekit/oidc-secret"
+# display_name = "Company login"
+#
+# [[oidc.role_mapping]]
+# group = "dba"
+# role = "admin"
