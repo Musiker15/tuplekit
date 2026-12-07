@@ -78,6 +78,8 @@ German texts avoid addressing the user directly: "Tabelle löschen", not
 | event | Event | MariaDB, a scheduled statement |
 | restart (a sequence) | neu starten | Sets the value a sequence returns next |
 | refresh (a materialized view) | aktualisieren | Runs its query again |
+| query plan | Abfrageplan | The result of `EXPLAIN` |
+| run and measure | ausführen und messen | `EXPLAIN ANALYZE` |
 | backup | Backup | A logical dump of one database |
 | restore | wiederherstellen, Wiederherstellung | |
 | restore test | Test der Wiederherstellung | Restores into a temporary database |

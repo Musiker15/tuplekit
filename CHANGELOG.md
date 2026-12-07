@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Query plans in the SQL editor: "Show plan" draws the plan of a statement
+  as a diagram with each step's share of the cost, "Run and measure" adds
+  the measured time and rows, and a table shows the same steps. The server
+  overview lists the costliest statements from `pg_stat_statements` or
+  MariaDB's `performance_schema`, by total time, time per call or calls.
+
 - Backups: logical backups of a database with `pg_dump` or `mariadb-dump`
   as background jobs, with progress and a stop button. Files are stored
   encrypted with a key per file. They can be downloaded and restored after
