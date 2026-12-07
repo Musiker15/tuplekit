@@ -98,6 +98,14 @@ SELECT CASE WHEN c.relkind = 'S' THEN 'sequence' ELSE 'table' END, current_datab
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace, aclexplode(c.relacl) x, r
 WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND x.grantee = r.oid AND x.grantee <> c.relowner
   AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+UNION ALL
+SELECT CASE d.defaclobjtype WHEN 'r' THEN 'default_tables' WHEN 'S' THEN 'default_sequences'
+         WHEN 'f' THEN 'default_functions' WHEN 'T' THEN 'default_types' WHEN 'n' THEN 'default_schemas'
+         ELSE 'default_other' END,
+       current_database(), coalesce(n.nspname, ''), o.rolname, x.privilege_type, x.is_grantable
+FROM pg_default_acl d JOIN pg_roles o ON o.oid = d.defaclrole
+     LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace, aclexplode(d.defaclacl) x, r
+WHERE x.grantee = r.oid AND x.grantee <> d.defaclrole
 ORDER BY 1, 2, 3, 4, 5
 LIMIT $2`, a.Name, driver.MaxGrants+1)
 	if err != nil {

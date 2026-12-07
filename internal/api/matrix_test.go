@@ -114,6 +114,10 @@ var expected = map[string][]string{
 	"config.get":                      dataRoleUsers,
 	"maintenance.preview":             designers,
 	"maintenance.apply":               designers,
+	"explore.row_security":            dataRoleUsers,
+	"ddl.row_security_preview":        designers,
+	"ddl.row_security_apply":          designers,
+	"config.hba":                      dataRoleUsers,
 	"config.preview":                  designers,
 	"config.apply":                    designers,
 	"server.sessions":                 designers,
@@ -155,6 +159,7 @@ var hiddenAs404 = map[string]bool{
 	"backups.list": true, "backups.create": true, "backups.cancel": true, "backups.download": true, "backups.delete": true,
 	"backups.restore": true, "backups.test": true, "backups.schedule_set": true, "backups.schedule_delete": true,
 	"maintenance.preview": true, "maintenance.apply": true,
+	"explore.row_security": true, "ddl.row_security_preview": true, "ddl.row_security_apply": true, "config.hba": true,
 	"explore.extensions": true, "ddl.extension_preview": true, "ddl.extension_apply": true, "explore.partitions": true,
 }
 
@@ -178,6 +183,7 @@ var sampleQuery = map[string]string{
 	"backups.list":               "?database=shop",
 	"backups.schedule_delete":    "?database=shop",
 	"explore.partitions":         "?database=shop&schema=public&table=t",
+	"explore.row_security":       "?database=shop&schema=public&table=t",
 }
 
 var sampleBody = map[string]any{
@@ -202,6 +208,8 @@ var sampleBody = map[string]any{
 	"backups.schedule_set":      map[string]any{"database": "shop", "at_minute": 60, "weekday": -1, "keep": 3, "enabled": true},
 	"maintenance.preview":       map[string]any{"database": "shop", "schema": "public", "table": "t", "operation": "analyze"},
 	"maintenance.apply":         map[string]any{"database": "shop", "schema": "public", "table": "t", "operation": "analyze"},
+	"ddl.row_security_preview":  map[string]any{"database": "shop", "schema": "public", "table": "t", "action": "enable"},
+	"ddl.row_security_apply":    map[string]any{"database": "shop", "schema": "public", "table": "t", "action": "enable"},
 	"config.preview":            map[string]any{"name": "work_mem", "value": "8MB"},
 	"config.apply":              map[string]any{"name": "work_mem", "value": "8MB"},
 	"ddl.extension_preview":     sampleExtension,

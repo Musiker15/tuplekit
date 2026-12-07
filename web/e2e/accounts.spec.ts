@@ -82,6 +82,28 @@ test("database users: create a user, grant and revoke a privilege, delete it", a
   await runChange(page, "Revoke", `REVOKE CONNECT ON DATABASE "${database}" FROM "${user}"`);
   await expect(page.getByText("This account holds no privileges directly.")).toBeVisible();
 
+  // Default privileges: tables the e2e account creates later in shop.
+  await page.getByLabel("Applies to").selectOption("default_tables");
+  await page.getByLabel("Role that creates the objects").fill("tuplekit");
+  await page.getByLabel("Schema (empty for every schema)").fill("shop");
+  await page.getByRole("checkbox", { name: "SELECT" }).check();
+  if (browserName === "chromium") await expectAccessible(page, "default privileges");
+  await page.getByRole("button", { name: "Grant privileges" }).click();
+  await runChange(
+    page,
+    "Grant privileges",
+    `ALTER DEFAULT PRIVILEGES FOR ROLE "tuplekit" IN SCHEMA "shop" GRANT SELECT ON TABLES TO "${user}"`,
+  );
+  const defaults = page.getByRole("row").filter({ hasText: "tuplekit (shop.*)" });
+  await expect(defaults).toBeVisible();
+  await defaults.getByRole("button", { name: /^Revoke/ }).click();
+  await runChange(
+    page,
+    "Revoke",
+    `ALTER DEFAULT PRIVILEGES FOR ROLE "tuplekit" IN SCHEMA "shop" REVOKE SELECT ON TABLES FROM "${user}"`,
+  );
+  await expect(page.getByText("This account holds no privileges directly.")).toBeVisible();
+
   // Delete the user.
   await page.getByRole("button", { name: "Delete account" }).click();
   await runChange(page, "Delete account", `DROP ROLE "${user}"`);

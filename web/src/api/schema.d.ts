@@ -1004,6 +1004,63 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/row-security": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Row-level security of a PostgreSQL table and its policies */
+    get: operations["getRowSecurity"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/row-security/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Show the statement that switches row-level security or drops a policy (Developer) */
+    post: operations["postRowSecurityPreview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/row-security/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Change row-level security as previewed (Developer, fresh passkey or TOTP) */
+    post: operations["postRowSecurityApply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/backups": {
     parameters: {
       query?: never;
@@ -1155,6 +1212,25 @@ export interface paths {
     };
     /** Settings of the database server (any role on the whole connection) */
     get: operations["getConfig"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/config/hba": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** The rules of pg_hba.conf as the PostgreSQL server read them (any role on the whole connection) */
+    get: operations["getHBARules"];
     put?: never;
     post?: never;
     delete?: never;
@@ -2131,9 +2207,24 @@ export interface components {
       }[];
     };
     ObjectRef: {
-      /** @enum {string} */
+      /**
+       * @description The default_ kinds are default privileges (PostgreSQL): objects the role in name creates from now on, in schema or in every schema
+       * @enum {string}
+       */
       kind:
-        "global" | "database" | "schema" | "table" | "sequence" | "all_tables" | "all_sequences";
+        | "global"
+        | "database"
+        | "schema"
+        | "table"
+        | "sequence"
+        | "all_tables"
+        | "all_sequences"
+        | "default_tables"
+        | "default_sequences"
+        | "default_functions"
+        | "default_types"
+        | "default_schemas"
+        | "default_other";
       database?: string;
       schema?: string;
       name?: string;
@@ -2485,6 +2576,46 @@ export interface components {
       confirm?: string;
       /** @description From the preview; required to apply */
       fingerprint?: string;
+    };
+    Policy: {
+      name: string;
+      /** @enum {string} */
+      command: "ALL" | "SELECT" | "INSERT" | "UPDATE" | "DELETE";
+      /** @description Permissive policies combine with OR, restrictive ones with AND */
+      permissive: boolean;
+      /** @description The roles it applies to; public for every role */
+      roles: string[];
+      /** @description The condition rows must meet to be seen or changed; empty for none */
+      using: string;
+      /** @description The condition new or changed rows must meet; empty for none */
+      with_check: string;
+    };
+    RowSecurityChange: {
+      database: string;
+      schema: string;
+      table: string;
+      /** @enum {string} */
+      action: "enable" | "disable" | "force" | "no_force" | "drop_policy";
+      /** @description drop_policy: the policy to drop */
+      policy?: string;
+      /** @description The table name, required on a production connection */
+      confirm?: string;
+      /** @description From the preview; required to apply */
+      fingerprint?: string;
+    };
+    HBARule: {
+      file: string;
+      line: number;
+      /** @description local, host, hostssl, hostnossl, hostgssenc or hostnogssenc */
+      type: string;
+      databases: string[];
+      users: string[];
+      address: string;
+      netmask: string;
+      method: string;
+      options: string[];
+      /** @description Why the server could not use the line; empty when it could */
+      error: string;
     };
     Partition: {
       schema: string;
@@ -4225,6 +4356,101 @@ export interface operations {
       default: components["responses"]["Error"];
     };
   };
+  getRowSecurity: {
+    parameters: {
+      query: {
+        database: components["parameters"]["database"];
+        /** @description Required for PostgreSQL, ignored for MariaDB. */
+        schema?: components["parameters"]["schemaName"];
+        table: string;
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Row-level security */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The policies hold for everyone but the owner and roles with BYPASSRLS */
+            enabled: boolean;
+            /** @description The policies hold for the owner as well */
+            forced: boolean;
+            policies: components["schemas"]["Policy"][];
+            /** @description The user may change it: Developer on the schema */
+            writable: boolean;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postRowSecurityPreview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RowSecurityChange"];
+      };
+    };
+    responses: {
+      /** @description Statement */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            statements: components["schemas"]["Statement"][];
+            fingerprint: string;
+            confirm_required: boolean;
+            /** @description The change lets rows through that the policies held back */
+            destructive: boolean;
+            transactional: boolean;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postRowSecurityApply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RowSecurityChange"];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components["responses"]["Error"];
+    };
+  };
   getBackups: {
     parameters: {
       query: {
@@ -4515,6 +4741,33 @@ export interface operations {
             /** @description A change survives a restart (PostgreSQL ALTER SYSTEM); MariaDB's SET GLOBAL does not */
             persists: boolean;
             settings: components["schemas"]["ConfigSetting"][];
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getHBARules: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Rules */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description False when the connection's account may not read them */
+            available: boolean;
+            rules: components["schemas"]["HBARule"][];
           };
         };
       };

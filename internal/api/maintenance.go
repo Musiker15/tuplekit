@@ -58,13 +58,14 @@ func (a *API) planMaintenance(ctx context.Context, r *http.Request, rc *Req, in 
 	if err != nil {
 		return nil, err
 	}
-	rc.Target += " table:" + in.Table + " operation:" + in.Operation
+	// The request is checked before it goes into the audit log.
 	if !slices.Contains(ddl.MaintenanceOps(t.drv.Engine()), in.Operation) {
 		return nil, invalid("operation", "unknown operation for this engine")
 	}
 	if in.Table == "" || len(in.Table) > 128 {
 		return nil, invalid("table", "table is required")
 	}
+	rc.Target += " table:" + in.Table + " operation:" + in.Operation
 	m, ok := t.drv.(driver.Maintainer)
 	if !ok {
 		return nil, errNotFound

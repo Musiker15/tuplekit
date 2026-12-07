@@ -98,6 +98,12 @@ German texts avoid addressing the user directly: "Tabelle löschen", not
 | bound (of a partition) | Grenze | `FOR VALUES ...` or `DEFAULT` |
 | refresh without locking | ohne Sperre aktualisieren | `REFRESH ... CONCURRENTLY` |
 | switch on / switch off (an event) | einschalten / ausschalten | |
+| row-level security | Zeilensicherheit | PostgreSQL RLS |
+| policy (row-level security) | Richtlinie | `CREATE POLICY` |
+| permissive / restrictive (policy) | erlaubend / einschränkend | Combined with OR / AND |
+| hold the owner to it | auch für den Eigentümer | `FORCE ROW LEVEL SECURITY` |
+| default privileges | Standardrechte | `ALTER DEFAULT PRIVILEGES` |
+| client authentication | Anmeldung am Server | `pg_hba.conf` |
 | storage engine | Storage Engine | MariaDB |
 | definition | Definition | The statement that creates an object |
 | definition editor | Definitions-Editor | Forms for PostgreSQL functions, procedures and triggers |

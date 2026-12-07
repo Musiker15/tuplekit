@@ -198,6 +198,15 @@ func (p *accountPlan) close() {
 func roleInfos(ctx context.Context, rc *Req, t *target, db *sql.DB, list []driver.Account, actions []accounts.Action, cache map[string]bool) (map[string]accounts.RoleInfo, error) {
 	out := map[string]accounts.RoleInfo{}
 	for _, act := range actions {
+		// Default privileges name the role whose new objects get them.
+		if _, ok := driver.DefaultKinds[act.Object.Kind]; ok && act.Object.Name != "" {
+			if role := findAccount(list, driver.AccountName{Name: act.Object.Name}); role != nil {
+				if _, done := out[act.Object.Name]; !done {
+					out[act.Object.Name] = accounts.RoleInfo{Account: *role}
+				}
+			}
+			continue
+		}
 		if act.Kind != accounts.GrantRole && act.Kind != accounts.RevokeRole && act.Kind != accounts.SetDefaultRole {
 			continue
 		}

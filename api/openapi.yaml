@@ -528,7 +528,10 @@ components:
       type: object
       required: [kind]
       properties:
-        kind: { type: string, enum: [global, database, schema, table, sequence, all_tables, all_sequences] }
+        kind:
+          type: string
+          enum: [global, database, schema, table, sequence, all_tables, all_sequences, default_tables, default_sequences, default_functions, default_types, default_schemas, default_other]
+          description: "The default_ kinds are default privileges (PostgreSQL): objects the role in name creates from now on, in schema or in every schema"
         database: { type: string }
         schema: { type: string }
         name: { type: string }
@@ -811,6 +814,41 @@ components:
         cascade: { type: boolean, description: "install: also install the extensions it needs" }
         confirm: { type: string, description: "The extension name, required on a production connection" }
         fingerprint: { type: string, description: From the preview; required to apply }
+    Policy:
+      type: object
+      required: [name, command, permissive, roles, using, with_check]
+      properties:
+        name: { type: string }
+        command: { type: string, enum: [ALL, SELECT, INSERT, UPDATE, DELETE] }
+        permissive: { type: boolean, description: "Permissive policies combine with OR, restrictive ones with AND" }
+        roles: { type: array, items: { type: string }, description: "The roles it applies to; public for every role" }
+        using: { type: string, description: "The condition rows must meet to be seen or changed; empty for none" }
+        with_check: { type: string, description: "The condition new or changed rows must meet; empty for none" }
+    RowSecurityChange:
+      type: object
+      required: [database, schema, table, action]
+      properties:
+        database: { type: string }
+        schema: { type: string }
+        table: { type: string }
+        action: { type: string, enum: [enable, disable, force, no_force, drop_policy] }
+        policy: { type: string, description: "drop_policy: the policy to drop" }
+        confirm: { type: string, description: "The table name, required on a production connection" }
+        fingerprint: { type: string, description: From the preview; required to apply }
+    HBARule:
+      type: object
+      required: [file, line, type, databases, users, address, netmask, method, options, error]
+      properties:
+        file: { type: string }
+        line: { type: integer }
+        type: { type: string, description: "local, host, hostssl, hostnossl, hostgssenc or hostnogssenc" }
+        databases: { type: array, items: { type: string } }
+        users: { type: array, items: { type: string } }
+        address: { type: string }
+        netmask: { type: string }
+        method: { type: string }
+        options: { type: array, items: { type: string } }
+        error: { type: string, description: "Why the server could not use the line; empty when it could" }
     Partition:
       type: object
       required: [schema, name, bound, partitioned, estimated_rows, size_bytes]
@@ -1870,6 +1908,63 @@ paths:
           description: Done
           content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceResult" } } }
         default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/row-security:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getRowSecurity
+      summary: Row-level security of a PostgreSQL table and its policies
+      parameters:
+        - { $ref: "#/components/parameters/database" }
+        - { $ref: "#/components/parameters/schemaName" }
+        - { name: table, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Row-level security
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, forced, policies, writable]
+                properties:
+                  enabled: { type: boolean, description: "The policies hold for everyone but the owner and roles with BYPASSRLS" }
+                  forced: { type: boolean, description: "The policies hold for the owner as well" }
+                  policies: { type: array, items: { $ref: "#/components/schemas/Policy" } }
+                  writable: { type: boolean, description: "The user may change it: Developer on the schema" }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/row-security/preview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postRowSecurityPreview
+      summary: Show the statement that switches row-level security or drops a policy (Developer)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RowSecurityChange" } } }
+      responses:
+        "200":
+          description: Statement
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statements, fingerprint, confirm_required, destructive, transactional]
+                properties:
+                  statements: { type: array, items: { $ref: "#/components/schemas/Statement" } }
+                  fingerprint: { type: string }
+                  confirm_required: { type: boolean }
+                  destructive: { type: boolean, description: "The change lets rows through that the policies held back" }
+                  transactional: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/row-security/apply:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postRowSecurityApply
+      summary: Change row-level security as previewed (Developer, fresh passkey or TOTP)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RowSecurityChange" } } }
+      responses:
+        "204": { description: Changed }
+        default: { $ref: "#/components/responses/Error" }
   /connections/{id}/backups:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get:
@@ -2029,6 +2124,23 @@ paths:
                   writable: { type: boolean, description: "The user may change them: Developer on the whole connection" }
                   persists: { type: boolean, description: "A change survives a restart (PostgreSQL ALTER SYSTEM); MariaDB's SET GLOBAL does not" }
                   settings: { type: array, items: { $ref: "#/components/schemas/ConfigSetting" } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/config/hba:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getHBARules
+      summary: The rules of pg_hba.conf as the PostgreSQL server read them (any role on the whole connection)
+      responses:
+        "200":
+          description: Rules
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available, rules]
+                properties:
+                  available: { type: boolean, description: "False when the connection's account may not read them" }
+                  rules: { type: array, items: { $ref: "#/components/schemas/HBARule" } }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/config/preview:
     parameters: [{ $ref: "#/components/parameters/id" }]

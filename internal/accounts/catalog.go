@@ -88,6 +88,12 @@ func CatalogFor(e driver.Engine) Catalog {
 			driver.ObjAllTables:    privileges(pgTable, never),
 			driver.ObjSequence:     privileges(pgSequence, never),
 			driver.ObjAllSequences: privileges(pgSequence, never),
+			// Default privileges for objects created from now on.
+			driver.ObjDefaultTables:    privileges(pgTable, never),
+			driver.ObjDefaultSequences: privileges(pgSequence, never),
+			driver.ObjDefaultFunctions: privileges([]string{"EXECUTE"}, never),
+			driver.ObjDefaultTypes:     privileges([]string{"USAGE"}, never),
+			driver.ObjDefaultSchemas:   privileges([]string{"USAGE", "CREATE"}, never),
 		}
 	case driver.MariaDB:
 		c.Attributes = []Attribute{{driver.AttrLocked, false}, {driver.AttrPasswordExpired, false}}

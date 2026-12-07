@@ -371,3 +371,51 @@ func TestMariaDBPasswordKeepsOtherSignInMethods(t *testing.T) {
 		t.Fatalf("ed25519: %v", err)
 	}
 }
+
+func TestDefaultPrivileges(t *testing.T) {
+	target := &driver.Account{AccountName: driver.AccountName{Name: "reader"}}
+	roles := map[string]RoleInfo{"app": {}, "reader": {}}
+	build := func(a Action) (Result, error) {
+		return Build(Input{Engine: driver.Postgres, Database: "shop", Target: target, Roles: roles},
+			Change{Account: target.AccountName, Actions: []Action{a}})
+	}
+	for _, c := range []struct {
+		action Action
+		want   string
+	}{
+		{Action{Kind: GrantPrivs, Privileges: []string{"SELECT"}, Object: driver.ObjectRef{Kind: driver.ObjDefaultTables, Schema: "public", Name: "app"}},
+			`ALTER DEFAULT PRIVILEGES FOR ROLE "app" IN SCHEMA "public" GRANT SELECT ON TABLES TO "reader"`},
+		{Action{Kind: GrantPrivs, Privileges: []string{"EXECUTE"}, Object: driver.ObjectRef{Kind: driver.ObjDefaultFunctions, Name: "app"}, GrantOption: true},
+			`ALTER DEFAULT PRIVILEGES FOR ROLE "app" GRANT EXECUTE ON FUNCTIONS TO "reader" WITH GRANT OPTION`},
+		{Action{Kind: RevokePrivs, Privileges: []string{"USAGE"}, Object: driver.ObjectRef{Kind: driver.ObjDefaultSchemas, Name: "app"}},
+			`ALTER DEFAULT PRIVILEGES FOR ROLE "app" REVOKE USAGE ON SCHEMAS FROM "reader"`},
+		{Action{Kind: RevokePrivs, Privileges: []string{"SELECT"}, Object: driver.ObjectRef{Kind: driver.ObjDefaultSequences, Schema: "s", Name: "app"}, GrantOption: true},
+			`ALTER DEFAULT PRIVILEGES FOR ROLE "app" IN SCHEMA "s" REVOKE GRANT OPTION FOR SELECT ON SEQUENCES FROM "reader"`},
+	} {
+		res, err := build(c.action)
+		if err != nil {
+			t.Fatalf("%+v: %v", c.action, err)
+		}
+		if got := fill(t, driver.Postgres, res, false); len(got) != 1 || got[0] != c.want {
+			t.Errorf("got %q\nwant %q", got, c.want)
+		}
+		if len(res.Powerful) != 0 {
+			t.Errorf("default privileges are not powerful: %+v", res.Powerful)
+		}
+	}
+	for _, bad := range []Action{
+		{Kind: GrantPrivs, Privileges: []string{"SELECT"}, Object: driver.ObjectRef{Kind: driver.ObjDefaultTables, Name: "nobody"}},
+		{Kind: GrantPrivs, Privileges: []string{"EXECUTE"}, Object: driver.ObjectRef{Kind: driver.ObjDefaultTables, Name: "app"}},
+		{Kind: GrantPrivs, Privileges: []string{"USAGE"}, Object: driver.ObjectRef{Kind: driver.ObjDefaultSchemas, Schema: "public", Name: "app"}},
+		{Kind: GrantPrivs, Privileges: []string{"SELECT"}, Object: driver.ObjectRef{Kind: driver.ObjDefaultTables, Database: "other", Name: "app"}},
+	} {
+		if _, err := build(bad); err == nil {
+			t.Errorf("%+v must be refused", bad)
+		}
+	}
+	if _, err := Build(Input{Engine: driver.MariaDB, Target: &driver.Account{AccountName: driver.AccountName{Name: "u", Host: "%"}}},
+		Change{Account: driver.AccountName{Name: "u", Host: "%"}, Actions: []Action{{Kind: GrantPrivs, Privileges: []string{"SELECT"},
+			Object: driver.ObjectRef{Kind: driver.ObjDefaultTables, Name: "app"}}}}); err == nil {
+		t.Error("MariaDB has no default privileges")
+	}
+}
