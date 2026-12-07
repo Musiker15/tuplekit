@@ -54,10 +54,15 @@ at another command, so it affects every user of the server.
   this a Developer of one PostgreSQL database could change server settings
   there. On MariaDB the editor already needs a role on the whole
   connection (ADR 0004), so the rule adds nothing there.
-- The rule checks the top-level statement only. What a `DO` block, a
-  function or a procedure runs inside, `pg_reload_conf()` in a query and
-  `dblink_exec` are limited by the grants of the database account. `DO`
-  needs the Developer role, because its contents cannot be classified.
+- The rule checks the top-level statement only. On PostgreSQL a `DO` block
+  counts as acting on the whole server, because its contents cannot be
+  classified. A function or procedure created and then called still runs
+  whatever it contains, and functions in queries (`pg_reload_conf()`,
+  `pg_read_file()`, `lo_export()`, `dblink_exec`, MariaDB's `LOAD_FILE()`)
+  are not recognised. So the rule guards against mistakes, not against a
+  determined Developer of one database: against that, only the grants of
+  the database account help. Connections for such users should use an
+  account without `SUPERUSER`, `CREATEROLE` or `pg_execute_server_program`.
 - A list setting needs at least one entry. An empty list would be written
   as one empty name, which a preload setting cannot load at startup.
 - PostgreSQL shows `reset_val`, the value a new session gets, so settings

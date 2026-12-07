@@ -31,9 +31,10 @@ and MariaDB runs code inside `/*! ... */` comments.
   `COPY`, `LOAD DATA`, `SELECT ... INTO` and `SET`.
 - Statements for the whole server or its host need the Developer role on
   the whole connection, like the configuration and account pages (ADR
-  0009). `DO` counts as a structure change, because its PL/pgSQL can run
-  any statement. Both added on 2026-12-07; before, `DO` counted as a data
-  change.
+  0009). On PostgreSQL `DO` counts as such a statement, because its
+  PL/pgSQL can run anything; MariaDB's `DO` only evaluates expressions and
+  stays a data change. Both added on 2026-12-07; before, `DO` counted as a
+  data change on PostgreSQL too.
 - Reads run in a read-only transaction, so the server rejects writes hidden in
   functions. `EXPLAIN ANALYZE` and `WITH` count as writes when they contain one.
 - One statement per request. The classifier counts statements, and the drivers

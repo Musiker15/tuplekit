@@ -277,10 +277,14 @@ a restart, or not while the server runs. A search, the categories
   Developer role on the whole connection as well: `ALTER SYSTEM`,
   `SET GLOBAL`, roles and users, databases and tablespaces (also
   `ALTER DATABASE` of the current one), granting roles or rights on
-  parameters, databases and tablespaces, `REASSIGN OWNED`, and `COPY`,
-  `LOAD` or `INTO OUTFILE` with files or programs on the server. Tuplekit
-  only sees the statement itself; what a function or `DO` block runs inside
-  is limited by the grants of the database account.
+  parameters, databases and tablespaces, `REASSIGN OWNED`, `DROP OWNED`,
+  comments on shared objects, `DO` blocks, functions in C, `CHECKPOINT`,
+  and `COPY`, `LOAD` or `INTO OUTFILE` with files or programs on the
+  server. This guards against mistakes, not against a determined user: a
+  function or procedure can still run such statements, limited only by the
+  grants of the database account. A connection meant for Developers of one
+  database should use an account without `SUPERUSER`, `CREATEROLE` or
+  `pg_execute_server_program`.
 
 ## Database users
 
@@ -347,7 +351,7 @@ keyword of the statement:
 | --- | --- |
 | `SELECT`, `WITH`, `SHOW`, `EXPLAIN`, `VALUES`, `TABLE`, `DESCRIBE` | Viewer |
 | `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `REPLACE`, `CALL`, `EXPLAIN ANALYZE` of a change | Editor |
-| Everything else, including `CREATE`, `ALTER`, `DROP`, `GRANT`, `SET`, `DO`, `COPY`, `LOAD DATA`, `SELECT ... INTO` | Developer |
+| Everything else, including `CREATE`, `ALTER`, `DROP`, `GRANT`, `SET`, `DO` (PostgreSQL), `COPY`, `LOAD DATA`, `SELECT ... INTO` | Developer |
 
 Reads run in a read-only transaction, so the database itself refuses a write,
 for example one inside a function. The grants of the database account behind

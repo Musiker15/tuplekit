@@ -205,7 +205,7 @@ func (a *API) postConfigApply(w http.ResponseWriter, r *http.Request, rc *Req) e
 	if err != nil && p.setting.Sensitive && strings.TrimSpace(in.Value) != "" {
 		// The server may repeat the rejected value in its message, which
 		// would put it into the audit log.
-		err = errors.New(strings.ReplaceAll(err.Error(), in.Value, "********"))
+		err = &redactedError{err: err, msg: strings.ReplaceAll(err.Error(), in.Value, "********")}
 	}
 	if err != nil {
 		// On PostgreSQL the second statement reloads the configuration.

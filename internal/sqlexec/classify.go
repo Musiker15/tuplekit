@@ -295,11 +295,17 @@ func Classify(sql string, syn Syntax) Info {
 		}
 		// SELECT ... INTO creates a table (PostgreSQL) or writes a file on
 		// the server (MariaDB: INTO OUTFILE, INTO DUMPFILE).
-		if into := topLevel(first, "INTO"); into >= 0 {
-			if syn == Postgres || has("OUTFILE") || has("DUMPFILE") {
-				info.Kind = Structure
-			}
+		if into := topLevel(first, "INTO"); into >= 0 && syn == Postgres {
+			info.Kind = Structure
 		}
+		// OUTFILE and DUMPFILE are reserved words, so they mean a file at
+		// any depth, also in "(SELECT ... INTO OUTFILE ...)".
+		if syn == MariaDB && (has("OUTFILE") || has("DUMPFILE")) {
+			info.Kind = Structure
+		}
+	case info.Keyword == "DO" && syn == MariaDB:
+		// MariaDB's DO evaluates expressions and returns nothing.
+		info.Kind = Write
 	case writeWords[info.Keyword]:
 		info.Kind = Write
 		info.Returns = info.Keyword == "CALL" || has("RETURNING")
@@ -322,6 +328,17 @@ func serverWide(toks []Token, syn Syntax) bool {
 		return ""
 	}
 	has := func(w string) bool { return topLevel(toks, w) >= 0 }
+	anywhere := func(w string) bool {
+		for _, t := range toks {
+			if t.Text == w {
+				return true
+			}
+		}
+		return false
+	}
+	if syn == MariaDB && (anywhere("OUTFILE") || anywhere("DUMPFILE") || anywhere("SONAME")) {
+		return true
+	}
 	// CREATE OR REPLACE USER (MariaDB) names the object after OR REPLACE.
 	obj := 1
 	if word(1) == "OR" && word(2) == "REPLACE" {
@@ -335,7 +352,16 @@ func serverWide(toks []Token, syn Syntax) bool {
 		}
 		return serverObject(word(obj), word(obj+1)) || (syn == MariaDB && word(obj) == "SCHEMA")
 	case "CREATE", "DROP":
-		return serverObject(word(obj), word(obj+1)) || (syn == MariaDB && word(obj) == "SCHEMA")
+		switch {
+		case serverObject(word(obj), word(obj+1)), syn == MariaDB && (word(obj) == "SCHEMA" || word(obj) == "SERVER"):
+			return true
+		case word(1) == "OWNED":
+			// DROP OWNED also revokes rights on shared objects.
+			return true
+		}
+		// A function in C loads code from a file on the server.
+		lang := topLevel(toks, "LANGUAGE")
+		return syn == Postgres && lang >= 0 && word(lang+1) == "C"
 	case "RENAME":
 		return word(1) == "USER"
 	case "REASSIGN":
@@ -349,20 +375,44 @@ func serverWide(toks []Token, syn Syntax) bool {
 		if syn != MariaDB {
 			return false
 		}
-		// SET GLOBAL, SET @@global.x, SET PASSWORD FOR, SET DEFAULT ROLE ... FOR.
-		return has("GLOBAL") || has("PERSIST") || has("PERSIST_ONLY") ||
-			(word(1) == "PASSWORD" && has("FOR")) || (word(1) == "DEFAULT" && word(2) == "ROLE" && has("FOR"))
-	case "INSTALL", "UNINSTALL":
+		// SET STATEMENT x = 1 FOR <statement> runs the statement.
+		if word(1) == "STATEMENT" {
+			if f := topLevel(toks, "FOR"); f >= 0 {
+				return serverWide(toks[f+1:], syn)
+			}
+		}
+		// SET GLOBAL, SET @@global.x, SET PASSWORD (also of the connection's
+		// own account, which every user of the connection shares), SET
+		// DEFAULT ROLE ... FOR.
+		return has("GLOBAL") || has("PERSIST") || has("PERSIST_ONLY") || word(1) == "PASSWORD" ||
+			(word(1) == "DEFAULT" && word(2) == "ROLE" && has("FOR"))
+	case "INSTALL", "UNINSTALL", "SHUTDOWN", "FLUSH", "KILL":
 		return syn == MariaDB
+	case "CHECKPOINT":
+		return true
+	case "DO":
+		// A PL/pgSQL block can run any statement, so it counts as acting on
+		// the whole server.
+		return syn == Postgres
 	case "COPY":
 		// COPY to or from a file or a program reaches the server's host.
-		return !has("STDIN") && !has("STDOUT")
+		// FROM and TO are reserved words, so a table named stdin cannot
+		// pose as the client stream.
+		for i := 1; i < len(toks); i++ {
+			if toks[i].Depth == 0 && (toks[i].Text == "FROM" || toks[i].Text == "TO") {
+				next := word(i + 1)
+				return next != "STDIN" && next != "STDOUT"
+			}
+		}
+		return true
 	case "LOAD":
-		// LOAD DATA without LOCAL reads a file on the server (MariaDB);
-		// LOAD 'library' loads code into the server (PostgreSQL).
-		return !has("LOCAL")
-	case "SELECT":
-		return syn == MariaDB && (has("OUTFILE") || has("DUMPFILE"))
+		// LOAD 'library' loads code into the server (PostgreSQL); LOAD DATA
+		// reads a file on the server unless LOCAL stands before INFILE.
+		if syn == Postgres {
+			return true
+		}
+		in := topLevel(toks, "INFILE")
+		return in >= 0 && word(in-1) != "LOCAL"
 	case "GRANT", "REVOKE":
 		// Without ON it grants a role, which holds on the whole server.
 		on := topLevel(toks, "ON")
@@ -390,7 +440,7 @@ func serverWide(toks []Token, syn Syntax) bool {
 // serverObject tells whether CREATE, ALTER or DROP of kind acts on the
 // whole server. A user mapping belongs to one database.
 func serverObject(kind, next string) bool {
-	return serverObjects[kind] && !(kind == "USER" && next == "MAPPING")
+	return serverObjects[kind] && (kind != "USER" || next != "MAPPING")
 }
 
 func topLevel(toks []Token, word string) int {

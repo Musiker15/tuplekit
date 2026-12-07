@@ -71,8 +71,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   grants of roles and on shared objects, `COPY` or `LOAD` with server files
   or programs) now need the Developer role on the whole connection. A
   Developer of one PostgreSQL database could run them before.
-- `DO` blocks in the SQL editor need the Developer role. They counted as
-  data changes, so an Editor could run DDL inside one.
+- `DO` blocks on PostgreSQL need the Developer role on the whole
+  connection. They counted as data changes, so an Editor could run DDL
+  inside one.
 - On MariaDB the SQL editor now needs a role on the whole connection. A role
   on one database was enough before, although a statement can name every
   database on the server. Roles on one database still cover the object

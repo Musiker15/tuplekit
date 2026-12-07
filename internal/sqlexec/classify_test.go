@@ -57,6 +57,8 @@ func TestClassifyCommon(t *testing.T) {
 
 func TestClassifyPostgres(t *testing.T) {
 	checkCases(t, Postgres, []classifyCase{
+		// A DO block can run DDL, so it needs the structure right.
+		{"DO $$BEGIN NULL; END$$", Structure, false, 1},
 		{"WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d", Write, false, 1},
 		{`DELETE FROM "WHERE"`, Write, true, 1},
 		{"DELETE FROM t WHERE note = $q$ ; DROP TABLE x $q$", Write, false, 1},
@@ -75,6 +77,8 @@ func TestClassifyPostgres(t *testing.T) {
 
 func TestClassifyMariaDB(t *testing.T) {
 	checkCases(t, MariaDB, []classifyCase{
+		{"DO 1", Write, false, 1},
+		{"(SELECT 1 INTO OUTFILE '/tmp/x')", Structure, false, 1},
 		{"DELETE FROM t # WHERE id = 1", Write, true, 1},
 		{"DELETE FROM `where` WHERE x = 1", Write, false, 1},
 		{`SELECT 'a\'; DROP TABLE t; --'`, Read, false, 1},
@@ -154,7 +158,26 @@ func TestClassifyServerWide(t *testing.T) {
 		{"GRANT SELECT ON TABLE *.* TO a", MariaDB, true},
 		{"GRANT PROXY ON a TO b", MariaDB, true},
 		{"SET PASSWORD FOR other = PASSWORD('x')", MariaDB, true},
-		{"SET PASSWORD = PASSWORD('x')", MariaDB, false},
+		{"SET PASSWORD = PASSWORD('x')", MariaDB, true},
+		{"COPY stdin FROM PROGRAM 'id'", Postgres, true},
+		{"COPY public.stdout TO '/tmp/x'", Postgres, true},
+		{"COPY t (stdin) FROM STDIN", Postgres, false},
+		{"COPY (SELECT stdout FROM t) TO STDOUT", Postgres, false},
+		{"DO $$BEGIN EXECUTE 'CREATE ROLE x SUPERUSER'; END$$", Postgres, true},
+		{"DO 1", MariaDB, false},
+		{"CHECKPOINT", Postgres, true},
+		{"DROP OWNED BY r", Postgres, true},
+		{"CREATE FUNCTION f() RETURNS int LANGUAGE c AS '/tmp/x.so', 'f'", Postgres, true},
+		{"CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'", Postgres, false},
+		{"CREATE SERVER s FOREIGN DATA WRAPPER postgres_fdw", Postgres, false},
+		{"CREATE SERVER s FOREIGN DATA WRAPPER mysql OPTIONS (HOST 'x')", MariaDB, true},
+		{"CREATE FUNCTION f RETURNS STRING SONAME 'x.so'", MariaDB, true},
+		{"SET STATEMENT max_statement_time = 1 FOR CREATE USER a", MariaDB, true},
+		{"SET STATEMENT max_statement_time = 1 FOR SELECT 1", MariaDB, false},
+		{"SHUTDOWN", MariaDB, true},
+		{"(SELECT 1 INTO OUTFILE '/tmp/x')", MariaDB, true},
+		{"LOAD DATA INFILE '/etc/passwd' INTO TABLE local", MariaDB, true},
+		{"LOAD INDEX INTO CACHE t", MariaDB, false},
 		{"INSTALL SONAME 'server_audit'", MariaDB, true},
 		{"ALTER SCHEMA other CHARACTER SET utf8mb4", MariaDB, true},
 		{"LOAD DATA INFILE '/etc/passwd' INTO TABLE t", MariaDB, true},
