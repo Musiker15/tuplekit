@@ -12,6 +12,7 @@ import { useLoad } from "../lib/useLoad";
 import { useTreeRefresh } from "../lib/tree";
 import { type DesignChange, DesignDialog, type DesignTarget } from "./DesignDialog";
 import { Maintenance } from "./Maintenance";
+import { RowSecurity } from "./RowSecurity";
 import { Alert, Button, Field, Section, SelectField, Status } from "./ui";
 
 type Structure = Schemas["Structure"];
@@ -475,6 +476,7 @@ export function StructureView({
       {w && kind && ["table", "materialized_view", "foreign_table"].includes(kind) && (
         <Maintenance target={target} engine={engine} kind={kind} />
       )}
+      {engine === "postgres" && kind === "table" && <RowSecurity target={target} />}
 
       {dialog?.kind === "add_column" && (
         <ColumnDialog

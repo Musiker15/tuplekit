@@ -43,10 +43,24 @@ function known(id: string): id is MessageId {
   return id in catalogs.en;
 }
 
+/** The kinds whose privileges share their explanations with another kind. */
+const privilegeGroups: Record<string, string> = {
+  all_tables: "table",
+  all_sequences: "sequence",
+  default_tables: "table",
+  default_sequences: "sequence",
+  default_functions: "function",
+  default_types: "type",
+  default_schemas: "schema",
+};
+
+/** Default privileges: objects a role creates from now on. */
+const isDefault = (kind: string) => kind.startsWith("default_");
+
 /** The plain-language explanation of a privilege. */
 export function privilegeText(t: T, engine: Engine, kind: string, privilege: string): string {
   const slug = privilege.toLowerCase().replaceAll(" ", "_");
-  const group = kind === "all_tables" ? "table" : kind === "all_sequences" ? "sequence" : kind;
+  const group = privilegeGroups[kind] ?? kind;
   const id =
     engine === "postgres" ? `acc.priv.postgres.${group}.${slug}` : `acc.priv.mariadb.${slug}`;
   return known(id) ? t(id) : t("acc.priv.unknown");
@@ -77,6 +91,7 @@ function objectText(engine: Engine, o: ObjectRef): string {
     case "all_sequences":
       return `${q(o.schema)}.*`;
     default:
+      if (isDefault(o.kind)) return `${q(o.name)} → ${o.schema ? `${o.schema}.*` : "*"}`;
       return engine === "mariadb" ? `${q(o.database)}.${q(o.name)}` : `${q(o.schema)}.${q(o.name)}`;
   }
 }
@@ -642,6 +657,11 @@ function GrantForm({
     "table",
     "all_sequences",
     "sequence",
+    "default_tables",
+    "default_sequences",
+    "default_functions",
+    "default_types",
+    "default_schemas",
   ];
   kinds.sort((a, b) => order.indexOf(a) - order.indexOf(b));
   const [kind, setKind] = useState(kinds[0] ?? "database");
@@ -652,13 +672,16 @@ function GrantForm({
   const [grantOption, setGrantOption] = useState(false);
   const offered = catalog.objects[kind] ?? [];
   const needsDb = kind === "database" || (engine === "mariadb" && kind === "table");
-  const needsSchema = engine === "postgres" && kind !== "database";
+  const needsSchema = engine === "postgres" && kind !== "database" && kind !== "default_schemas";
   const needsName = kind === "table" || kind === "sequence";
+  const defaults = isDefault(kind);
+  const [owner, setOwner] = useState("");
   const submit = () => {
     const object: ObjectRef = { kind: kind as ObjectRef["kind"] };
     if (needsDb) object.database = db;
-    if (needsSchema) object.schema = schema;
+    if (needsSchema && (!defaults || schema !== "")) object.schema = schema;
     if (needsName) object.name = name;
+    if (defaults) object.name = owner;
     open(t("acc.grant"), {
       account: { name: account.name, host: account.host },
       actions: [{ kind: "grant", privileges: privs, object, grant_option: grantOption }],
@@ -684,7 +707,9 @@ function GrantForm({
         description={
           kind === "all_tables" || kind === "all_sequences"
             ? t("acc.obj.all_tables_hint")
-            : undefined
+            : defaults
+              ? t("acc.obj.default_hint")
+              : undefined
         }
         options={kinds.map((k) => ({
           value: k,
@@ -701,13 +726,23 @@ function GrantForm({
           required
         />
       )}
+      {defaults && (
+        <Field
+          label={t("acc.object_owner")}
+          description={t("acc.object_owner_hint")}
+          name="grant-owner"
+          value={owner}
+          onChange={setOwner}
+          required
+        />
+      )}
       {needsSchema && (
         <Field
-          label={t("acc.object_schema")}
+          label={defaults ? t("acc.object_schema_optional") : t("acc.object_schema")}
           name="grant-schema"
           value={schema}
           onChange={setSchema}
-          required
+          required={!defaults}
         />
       )}
       {needsName && (

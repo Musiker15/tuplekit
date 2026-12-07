@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { ApiError, api, call, type Schemas } from "../api/client";
 import { SqlBlock } from "../components/DataView";
+import { HBARules } from "../components/HBARules";
 import { useGuard } from "../components/Reauth";
 import {
   Alert,
@@ -417,6 +418,11 @@ export function ConfigPage() {
             </div>
           )}
         </>
+      )}
+      {data?.conn.engine === "postgres" && (
+        <div className="mt-8">
+          <HBARules c={c} />
+        </div>
       )}
       {editing && data && (
         <ConfigDialog

@@ -279,6 +279,28 @@ and can be stopped while it runs.
   messages are listed after the run; if one of them is an error, the page
   says so.
 
+## Row-level security
+
+On PostgreSQL the Structure tab of a table has a "Row-level security"
+section. It says whether row-level security is on and whether the table's
+owner is held to it, and lists the policies: the command they apply to,
+whether they are permissive (combined with OR) or restrictive (combined
+with AND), the roles, and the conditions for visible and for new rows.
+
+- Anyone with a role in the table's schema can read this. Switching it on
+  or off, holding the owner to it, exempting the owner and deleting a
+  policy need the Developer role on the schema, show the statement first
+  and ask for your passkey or a TOTP code. On a production connection you
+  also type the table's name.
+- Switching it off, exempting the owner and deleting a policy are marked:
+  afterwards roles may see or change rows the policies held back.
+- With row-level security on and no policy, nobody but the owner sees a
+  row. Superusers and roles with `BYPASSRLS` are never held to it.
+- "New policy in the SQL editor" opens the editor with a `CREATE POLICY`
+  template, because the conditions of a policy are SQL. The editor's rules
+  apply: it needs the Developer role.
+- The database account must own the table to change any of this.
+
 ## Server overview
 
 "Server overview" at the end of a connection in the object tree shows what
@@ -349,6 +371,12 @@ a restart, or not while the server runs. A search, the categories
   restarts, so put lasting changes in the server's configuration file too.
   "Reset to default" sets the built-in default, not the value from the
   configuration file.
+- On PostgreSQL the page also lists the rules of `pg_hba.conf` as the
+  server read them: type, databases, users, address, sign-in method and
+  options, in the order the server checks them, with the server's error
+  for lines it cannot use. Only superusers may read them unless access to
+  `pg_hba_file_rules` was granted; otherwise the page says so. Tuplekit
+  does not change the file.
 - The database account needs the right to change settings: a PostgreSQL
   superuser, or the `ALTER SYSTEM` privilege for the setting plus the right
   to run `pg_reload_conf()`; on MariaDB `SUPER` or `SYSTEM_VARIABLES_ADMIN`.
@@ -406,8 +434,15 @@ whole server.
   database names of a grant, `_` and `%` are wildcards; write `\_` for an
   underscore.
 - Accounts of the server itself (`pg_` roles, `mariadb.sys`) are shown but
-  cannot be changed. Default privileges and row-level security policies
-  follow in a later version.
+  cannot be changed.
+- Default privileges (PostgreSQL) give an account rights on objects that do
+  not exist yet. Choose "Tables a role creates from now on" (or sequences,
+  functions, types, schemas) in the grant form, name the role that will
+  create them, and a schema or none for every schema. They hold in the
+  database that is open, appear in the account's list as "role → schema.*"
+  and can be revoked there. The connection's account must be a member of
+  the creating role. Row-level security has its own section in a table's
+  Structure tab.
 - The database account of the connection needs the rights to do this:
   `CREATEROLE` on PostgreSQL, `CREATE USER` and access to the `mysql`
   database on MariaDB.

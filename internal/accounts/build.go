@@ -694,6 +694,9 @@ func (b *builder) privileges(a Action) error {
 			names = append(names, p)
 		}
 	}
+	if _, ok := driver.DefaultKinds[a.Object.Kind]; ok {
+		return b.defaultPrivileges(a, names, grant)
+	}
 	on, err := b.object(a.Object)
 	if err != nil {
 		return err
@@ -720,6 +723,51 @@ func (b *builder) privileges(a Action) error {
 	default:
 		b.add("REVOKE " + strings.Join(names, ", ") + " ON " + on + " FROM " + b.acct)
 	}
+	return nil
+}
+
+// defaultPrivileges grants or revokes privileges on objects a role creates
+// from now on (ALTER DEFAULT PRIVILEGES, PostgreSQL). They hold in the
+// database that is open, in one schema or, without a schema, in all of them.
+func (b *builder) defaultPrivileges(a Action, names []string, grant bool) error {
+	o := a.Object
+	if b.in.Engine != driver.Postgres {
+		return bad("invalid_object", "object", "default privileges exist on PostgreSQL only")
+	}
+	if o.Database != "" && o.Database != b.in.Database {
+		return bad("invalid_object", "object", "default privileges can only be changed in the database that is open")
+	}
+	if _, ok := b.in.Roles[o.Name]; !ok {
+		return bad("unknown_role", "object.name", "the role whose new objects get the privileges does not exist")
+	}
+	owner, err := b.roleRef(o.Name, "object.name")
+	if err != nil {
+		return err
+	}
+	sql := "ALTER DEFAULT PRIVILEGES FOR ROLE " + owner
+	if o.Schema != "" {
+		if o.Kind == driver.ObjDefaultSchemas {
+			return bad("invalid_object", "object.schema", "default privileges on schemas hold in the whole database")
+		}
+		s, err := b.ident(o.Schema, "object.schema")
+		if err != nil {
+			return err
+		}
+		sql += " IN SCHEMA " + s
+	}
+	on := driver.DefaultKinds[o.Kind]
+	switch {
+	case grant:
+		sql += " GRANT " + strings.Join(names, ", ") + " ON " + on + " TO " + b.acct
+		if a.GrantOption {
+			sql += " WITH GRANT OPTION"
+		}
+	case a.GrantOption:
+		sql += " REVOKE GRANT OPTION FOR " + strings.Join(names, ", ") + " ON " + on + " FROM " + b.acct
+	default:
+		sql += " REVOKE " + strings.Join(names, ", ") + " ON " + on + " FROM " + b.acct
+	}
+	b.add(sql)
 	return nil
 }
 

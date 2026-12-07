@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- PostgreSQL security: the Structure tab of a table shows its row-level
+  security and policies, switches it on or off, holds the owner to it and
+  deletes policies; new policies start from a template in the SQL editor.
+  The database users page grants and revokes default privileges for
+  objects a role creates from now on. The server configuration page lists
+  the `pg_hba.conf` rules.
+
 - Query plans in the SQL editor: "Show plan" draws the plan of a statement
   as a diagram with each step's share of the cost, "Run and measure" adds
   the measured time and rows, and a table shows the same steps. The server

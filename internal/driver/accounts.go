@@ -78,7 +78,21 @@ const (
 	ObjSequence     = "sequence"      // PostgreSQL
 	ObjAllTables    = "all_tables"    // PostgreSQL: every table in a schema
 	ObjAllSequences = "all_sequences" // PostgreSQL: every sequence in a schema
+	// Default privileges (PostgreSQL): objects a role creates from now on,
+	// in one schema or in every schema. ObjectRef.Name holds that role.
+	ObjDefaultTables    = "default_tables"
+	ObjDefaultSequences = "default_sequences"
+	ObjDefaultFunctions = "default_functions"
+	ObjDefaultTypes     = "default_types"
+	ObjDefaultSchemas   = "default_schemas"
 )
+
+// DefaultKinds maps each kind of default privilege to the word ALTER
+// DEFAULT PRIVILEGES uses for it.
+var DefaultKinds = map[string]string{
+	ObjDefaultTables: "TABLES", ObjDefaultSequences: "SEQUENCES", ObjDefaultFunctions: "FUNCTIONS",
+	ObjDefaultTypes: "TYPES", ObjDefaultSchemas: "SCHEMAS",
+}
 
 // ObjectRef names what a privilege applies to.
 type ObjectRef struct {
