@@ -470,6 +470,9 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 		case info.Unbounded && !confirm:
 			return &Error{Status: http.StatusUnprocessableEntity, Code: "confirm_unbounded", Message: at + info.Keyword + " without WHERE changes every row; confirm to run the file"}
 		}
+		if err := serverStatementAllowed(rc, t, info, at); err != nil {
+			return err
+		}
 		if preview.Len() < 4000 {
 			preview.WriteString(truncate(stmt, 4000-preview.Len()) + ";\n")
 		}

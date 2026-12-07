@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Server configuration: a page per connection lists the settings of the
+  database server with the server's explanation and when a change takes
+  effect. With the Developer role on the whole connection a setting can be
+  changed or reset after an SQL preview and a passkey or TOTP confirmation,
+  on PostgreSQL with `ALTER SYSTEM` and a reload, on MariaDB with
+  `SET GLOBAL`. Settings that can hold a password are masked.
+
 - Extensions of a PostgreSQL database: a page lists the installed ones and
   the ones the server offers. With the Developer role on the whole database
   they can be installed into a chosen schema and version, updated to another
@@ -59,6 +66,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- In the SQL editor, statements for the whole server or its host
+  (`ALTER SYSTEM`, `SET GLOBAL`, roles, users, databases, tablespaces,
+  grants of roles and on shared objects, `COPY` or `LOAD` with server files
+  or programs) now need the Developer role on the whole connection. A
+  Developer of one PostgreSQL database could run them before.
+- `DO` blocks on PostgreSQL need the Developer role on the whole
+  connection. They counted as data changes, so an Editor could run DDL
+  inside one.
 - On MariaDB the SQL editor now needs a role on the whole connection. A role
   on one database was enough before, although a statement can name every
   database on the server. Roles on one database still cover the object

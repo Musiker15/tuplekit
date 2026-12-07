@@ -175,6 +175,15 @@ func TestImportExportAgainstRealServers(t *testing.T) {
 				!strings.Contains(r.Body.String(), "line 2") {
 				t.Fatalf("viewer script: %d %s", r.Code, r.Body.String())
 			}
+			// A Developer of one PostgreSQL database may not change server
+			// settings from a file either.
+			if pg {
+				dbDev := e.session(e.scopedUser("dora", authz.Developer, conn.ID, "sample", ""), true, false)
+				if r := e.raw("POST", base+"/sql/script?database=sample&schema="+schema, []byte("SELECT 1;\nALTER SYSTEM SET work_mem = '1MB';"), dbDev); r.code() != "server_statement_not_allowed" ||
+					!strings.Contains(r.Body.String(), "line 2") {
+					t.Fatalf("server statement in a script: %d %s", r.Code, r.Body.String())
+				}
+			}
 			// UPDATE without WHERE needs the confirmation before anything runs.
 			script := []byte("INSERT INTO items (id) VALUES (20);\nDELETE FROM items;")
 			if r := e.raw("POST", base+"/sql/script?database=sample&schema="+schema, script, admin); r.code() != "confirm_unbounded" {

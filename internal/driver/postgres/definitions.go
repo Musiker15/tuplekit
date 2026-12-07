@@ -20,6 +20,7 @@ import (
 var listSettings = map[string]bool{
 	"search_path": true, "temp_tablespaces": true, "session_preload_libraries": true,
 	"local_preload_libraries": true, "shared_preload_libraries": true, "unix_socket_directories": true,
+	"oauth_validator_libraries": true,
 }
 
 func isSpace(c byte) bool {

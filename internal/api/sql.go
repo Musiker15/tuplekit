@@ -103,6 +103,17 @@ func editorLevel(p authz.Principal, d driver.Driver, connID, database string) au
 	return p.DataLevel(connID, database, "")
 }
 
+// serverStatementAllowed refuses statements that act on the whole server
+// (settings, roles, databases) unless the user is a Developer on the whole
+// connection, as the configuration and account pages require (ADR 0009).
+func serverStatementAllowed(rc *Req, t *target, info sqlexec.Info, at string) error {
+	if info.Server && rc.Principal.DataLevel(t.conn.ID, "", "") < authz.Structure {
+		return &Error{Status: http.StatusForbidden, Code: "server_statement_not_allowed",
+			Message: at + "statements for the whole server need the Developer role on the whole connection"}
+	}
+	return nil
+}
+
 // editorTarget checks the connection and database of an editor request,
 // with the role level from editorLevel.
 func (a *API) editorTarget(r *http.Request, rc *Req, database, schema string) (*target, authz.Level, error) {
@@ -181,6 +192,9 @@ func (a *API) postSQL(w http.ResponseWriter, r *http.Request, rc *Req) error {
 	if level < neededLevel(info.Kind) {
 		return &Error{Status: http.StatusForbidden, Code: "statement_not_allowed",
 			Message: fmt.Sprintf("your role does not allow %s statements on this database", info.Kind)}
+	}
+	if err := serverStatementAllowed(rc, t, info, ""); err != nil {
+		return err
 	}
 	if info.Unbounded && !in.ConfirmUnbounded {
 		return &Error{Status: http.StatusUnprocessableEntity, Code: "confirm_unbounded", Field: "sql",

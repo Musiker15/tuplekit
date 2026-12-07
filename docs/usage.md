@@ -237,6 +237,55 @@ happens on the database server.
   MariaDB lists other accounts' sessions only with `PROCESS` and without it
   leaves out transactions, locks and who blocks whom; the page says so.
 
+## Server configuration
+
+"Configuration" at the end of a connection in the object tree lists the
+settings of the database server: PostgreSQL's `pg_settings`, MariaDB's
+global variables. Each one shows its value with the unit, the server's own
+explanation and when a change takes effect: at once, for new sessions, after
+a restart, or not while the server runs. A search, the categories
+(PostgreSQL) and "Only changed settings" narrow the list.
+
+- Reading needs any role on the whole connection, because the settings
+  belong to the whole server. Settings that can hold a password, such as
+  `primary_conninfo` or `wsrep_sst_auth`, are shown as `********`, and the
+  audit log masks their new value.
+- With the Owner, Admin or Developer role on the whole connection,
+  "Change" sets a new value or resets the setting to the server's default.
+  Tuplekit checks the value against the setting's type, list of choices and
+  limits, shows the statement, and asks for your passkey or a TOTP code
+  before it runs. On a production connection you also type the setting's
+  name.
+- PostgreSQL saves the change with `ALTER SYSTEM` in `postgresql.auto.conf`
+  and reloads the configuration. Settings marked "After a restart" are saved
+  but wait for the next restart; the page lists them until then. If the
+  reload fails, the page says the value is saved but not loaded yet. A list
+  setting such as `search_path` needs at least one entry; to empty it, reset
+  it to the default.
+- The value shown is the one a new session gets. Values set for one
+  database or role (`ALTER DATABASE ... SET`) show up there too; "Set by"
+  in the dialog names the source.
+- MariaDB changes the value with `SET GLOBAL`. It is lost when the server
+  restarts, so put lasting changes in the server's configuration file too.
+  "Reset to default" sets the built-in default, not the value from the
+  configuration file.
+- The database account needs the right to change settings: a PostgreSQL
+  superuser, or the `ALTER SYSTEM` privilege for the setting plus the right
+  to run `pg_reload_conf()`; on MariaDB `SUPER` or `SYSTEM_VARIABLES_ADMIN`.
+  Otherwise the server refuses.
+- In the SQL editor, statements for the whole server or its host need the
+  Developer role on the whole connection as well: `ALTER SYSTEM`,
+  `SET GLOBAL`, roles and users, databases and tablespaces (also
+  `ALTER DATABASE` of the current one), granting roles or rights on
+  parameters, databases and tablespaces, `REASSIGN OWNED`, `DROP OWNED`,
+  comments on shared objects, `DO` blocks, functions in C, `CHECKPOINT`,
+  and `COPY`, `LOAD` or `INTO OUTFILE` with files or programs on the
+  server. This guards against mistakes, not against a determined user: a
+  function or procedure can still run such statements, limited only by the
+  grants of the database account. A connection meant for Developers of one
+  database should use an account without `SUPERUSER`, `CREATEROLE` or
+  `pg_execute_server_program`.
+
 ## Database users
 
 "Database users" at the end of a connection in the object tree lists the
@@ -301,8 +350,8 @@ keyword of the statement:
 | Statement | Role needed |
 | --- | --- |
 | `SELECT`, `WITH`, `SHOW`, `EXPLAIN`, `VALUES`, `TABLE`, `DESCRIBE` | Viewer |
-| `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `REPLACE`, `CALL`, `DO`, `EXPLAIN ANALYZE` of a change | Editor |
-| Everything else, including `CREATE`, `ALTER`, `DROP`, `GRANT`, `SET`, `COPY`, `LOAD DATA`, `SELECT ... INTO` | Developer |
+| `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `REPLACE`, `CALL`, `EXPLAIN ANALYZE` of a change | Editor |
+| Everything else, including `CREATE`, `ALTER`, `DROP`, `GRANT`, `SET`, `DO` (PostgreSQL), `COPY`, `LOAD DATA`, `SELECT ... INTO` | Developer |
 
 Reads run in a read-only transaction, so the database itself refuses a write,
 for example one inside a function. The grants of the database account behind
