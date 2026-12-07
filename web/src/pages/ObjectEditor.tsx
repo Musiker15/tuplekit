@@ -19,7 +19,13 @@ import {
   Status,
 } from "../components/ui";
 import { type MessageId, useT } from "../i18n";
-import { bodyTemplate, type FormKind, formKinds, linesToArguments } from "../lib/definition";
+import {
+  bodyTemplate,
+  type FormKind,
+  formKinds,
+  linesToArguments,
+  orReplace,
+} from "../lib/definition";
 import { errorText } from "../lib/errors";
 import {
   objectHref,
@@ -364,12 +370,13 @@ function RoutineFields({
         onChange={(body) => onChange({ ...value, body })}
         onRun={onRun}
       />
-      <p className="text-sm text-muted">{t("obj.body_hint")}</p>
     </div>
   );
 }
 
-const fnKey = (f: Schemas["QualifiedName"]) => `${f.schema}.${f.name}`;
+/** A trigger function as a select value; names may contain dots. */
+const fnKey = (f: Schemas["QualifiedName"]) => JSON.stringify([f.schema, f.name]);
+const fnLabel = (f: Schemas["QualifiedName"]) => `${f.schema}.${f.name}`;
 
 /** Adds or removes an item of a list. */
 function toggle<T>(list: T[], item: T, on: boolean): T[] {
@@ -487,7 +494,7 @@ function TriggerFields({
             const f = functions.find((x) => fnKey(x) === k);
             if (f) onChange({ ...value, function: f });
           }}
-          options={functions.map((f) => ({ value: fnKey(f), label: fnKey(f) }))}
+          options={functions.map((f) => ({ value: fnKey(f), label: fnLabel(f) }))}
         />
       )}
       <Field
@@ -690,7 +697,8 @@ function ObjectEditor({ mode, search }: { mode: "new" | "edit"; search: string }
   if (!schemaRef)
     return <PageHeader title={t("notfound.title")} description={t("notfound.intro")} />;
   const where = [data?.conn.name ?? "…", d, ...(s ? [s] : [])].join(" › ");
-  const toSql = (sql: string) => void navigate(sqlHref({ c, d, s }), { state: { sql } });
+  const toSql = (sql: string) =>
+    void navigate(sqlHref({ c, d, s }), { state: { sql: orReplace(sql) } });
 
   if (data && data.conn.engine !== "postgres") {
     return (

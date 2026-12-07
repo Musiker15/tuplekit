@@ -1998,7 +1998,7 @@ export interface components {
        * @description Why the form cannot change it; empty if it can
        * @enum {string}
        */
-      unsupported: "" | "sql_body" | "language" | "transform";
+      unsupported: "" | "sql_body" | "language" | "transform" | "settings" | "language_usage";
     };
     TriggerSource: {
       table: string;
@@ -2014,7 +2014,7 @@ export interface components {
        * @description Why the form cannot change it; empty if it can
        * @enum {string}
        */
-      unsupported: "" | "when" | "constraint" | "transition";
+      unsupported: "" | "when" | "constraint" | "transition" | "arguments";
     };
     ColumnList: {
       columns: components["schemas"]["Column"][];

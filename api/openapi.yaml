@@ -743,7 +743,7 @@ components:
         security: { type: string }
         parallel: { type: string }
         body: { type: string }
-        unsupported: { type: string, enum: ["", sql_body, language, transform], description: "Why the form cannot change it; empty if it can" }
+        unsupported: { type: string, enum: ["", sql_body, language, transform, settings, language_usage], description: "Why the form cannot change it; empty if it can" }
     TriggerSource:
       type: object
       required: [table, timing, events, columns, level, function, arguments, unsupported]
@@ -755,7 +755,7 @@ components:
         level: { type: string, enum: [row, statement] }
         function: { $ref: "#/components/schemas/QualifiedName" }
         arguments: { type: array, items: { type: string } }
-        unsupported: { type: string, enum: ["", when, constraint, transition], description: "Why the form cannot change it; empty if it can" }
+        unsupported: { type: string, enum: ["", when, constraint, transition, arguments], description: "Why the form cannot change it; empty if it can" }
     ColumnList:
       type: object
       required: [columns, editable, writable]

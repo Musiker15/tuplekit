@@ -8,18 +8,108 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/Musiker15/tuplekit/internal/driver"
 )
 
-// listQuoted are the settings whose value is a list of names, written
-// without quotes around the list (GUC_LIST_QUOTE, as pg_get_functiondef
-// does). Every other value is a string literal.
-const listQuoted = `('search_path', 'temp_tablespaces', 'session_preload_libraries', 'local_preload_libraries',
-  'shared_preload_libraries', 'unix_socket_directories')`
+// listSettings take a list of names (GUC_LIST_QUOTE). Their value is
+// split like the server does (SplitGUCList), and each name is written as a
+// string literal, as pg_get_functiondef does; any other value is one
+// literal. Only these settings can be set on a function.
+var listSettings = map[string]bool{
+	"search_path": true, "temp_tablespaces": true, "session_preload_libraries": true,
+	"local_preload_libraries": true, "shared_preload_libraries": true, "unix_socket_directories": true,
+}
+
+func isSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'
+}
+
+// splitGUCList splits a list setting into its names: double-quoted names
+// (with "" for a quote) or unquoted ones, separated by commas. ok is false
+// when the text is not such a list.
+func splitGUCList(raw string) (names []string, ok bool) {
+	names = []string{}
+	i := 0
+	skip := func() {
+		for i < len(raw) && isSpace(raw[i]) {
+			i++
+		}
+	}
+	skip()
+	if i == len(raw) {
+		return names, true
+	}
+	for {
+		var name strings.Builder
+		if raw[i] == '"' {
+			i++
+			for {
+				if i == len(raw) {
+					return nil, false
+				}
+				if raw[i] == '"' {
+					if i+1 < len(raw) && raw[i+1] == '"' {
+						name.WriteByte('"')
+						i += 2
+						continue
+					}
+					i++
+					break
+				}
+				name.WriteByte(raw[i])
+				i++
+			}
+		} else {
+			start := i
+			for i < len(raw) && raw[i] != ',' && !isSpace(raw[i]) {
+				i++
+			}
+			if i == start {
+				return nil, false
+			}
+			name.WriteString(raw[start:i])
+		}
+		names = append(names, name.String())
+		skip()
+		if i == len(raw) {
+			return names, true
+		}
+		if raw[i] != ',' {
+			return nil, false
+		}
+		i++
+		skip()
+		if i == len(raw) {
+			return nil, false
+		}
+	}
+}
+
+// settings reads proconfig ("name=value" entries) into SET clauses.
+func settings(config []string) ([]driver.Setting, bool) {
+	out := make([]driver.Setting, 0, len(config))
+	for _, c := range config {
+		name, value, found := strings.Cut(c, "=")
+		if !found || name == "" {
+			return nil, false
+		}
+		values := []string{value}
+		if listSettings[name] {
+			var ok bool
+			if values, ok = splitGUCList(value); !ok {
+				return nil, false
+			}
+		}
+		out = append(out, driver.Setting{Name: name, Values: values})
+	}
+	return out, true
+}
 
 // routineSourceQuery reads a function or procedure for the form. kept
-// rebuilds the clauses the form does not show from the catalog.
+// rebuilds the clauses the form does not show from the catalog; the SET
+// clauses come as proconfig and are written by the caller.
 const routineSourceQuery = `
 SELECT pg_get_function_arguments(p.oid),
        CASE WHEN p.prokind = 'p' THEN '' ELSE pg_get_function_result(p.oid) END,
@@ -34,43 +124,52 @@ SELECT pg_get_function_arguments(p.oid),
          CASE WHEN p.proleakproof THEN 'LEAKPROOF' END,
          CASE WHEN p.prokind <> 'p' THEN 'COST ' || p.procost END,
          CASE WHEN p.proretset THEN 'ROWS ' || p.prorows END,
-         CASE WHEN p.prosupport <> 0 THEN 'SUPPORT ' || p.prosupport::regproc::text END,
-         (SELECT string_agg('SET ' || quote_ident(split_part(c, '=', 1)) || ' = ' ||
-                   CASE WHEN split_part(c, '=', 1) IN ` + listQuoted + `
-                        THEN substr(c, strpos(c, '=') + 1) ELSE quote_literal(substr(c, strpos(c, '=') + 1)) END,
-                   E'\n' ORDER BY o)
-          FROM unnest(p.proconfig) WITH ORDINALITY AS u(c, o))),
+         CASE WHEN p.prosupport <> 0 THEN 'SUPPORT ' || p.prosupport::regproc::text END),
+       COALESCE(array_to_json(p.proconfig)::text, '[]'),
        CASE WHEN p.prosqlbody IS NOT NULL THEN 'sql_body'
             WHEN l.lanname IN ('c', 'internal') THEN 'language'
-            WHEN p.protrftypes IS NOT NULL THEN 'transform' ELSE '' END
+            WHEN p.protrftypes IS NOT NULL THEN 'transform'
+            WHEN NOT has_language_privilege(l.oid, 'USAGE') THEN 'language_usage' ELSE '' END
 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_language l ON l.oid = p.prolang
 WHERE n.nspname = $1 AND p.proname = $2 AND pg_get_function_identity_arguments(p.oid) = $3
   AND p.prokind IN ` // completed with the kinds
 
 // RoutineSource implements driver.DefinitionFormReader.
-func (Driver) RoutineSource(ctx context.Context, db *sql.DB, schema, kind, name, signature string) (driver.RoutineSource, bool, error) {
+func (Driver) RoutineSource(ctx context.Context, q driver.Querier, schema, kind, name, signature string) (driver.RoutineSource, bool, error) {
 	var src driver.RoutineSource
+	var config []byte
 	prokind := "('f', 'w')"
 	if kind == driver.KindProcedure {
 		prokind = "('p')"
 	}
-	err := db.QueryRowContext(ctx, routineSourceQuery+prokind+` AND has_schema_privilege(n.oid, 'USAGE')`,
+	err := q.QueryRowContext(ctx, routineSourceQuery+prokind+` AND has_schema_privilege(n.oid, 'USAGE')`,
 		schema, name, signature).Scan(&src.Arguments, &src.Result, &src.Language, &src.Volatility, &src.Strict,
-		&src.Security, &src.Parallel, &src.Body, &src.Kept, &src.Unsupported)
+		&src.Security, &src.Parallel, &src.Body, &src.Kept, &config, &src.Unsupported)
 	if errors.Is(err, sql.ErrNoRows) {
 		return src, false, nil
 	}
-	return src, err == nil, err
+	if err != nil {
+		return src, false, err
+	}
+	var entries []string
+	if err := json.Unmarshal(config, &entries); err != nil {
+		return src, false, err
+	}
+	var ok bool
+	if src.Settings, ok = settings(entries); !ok && src.Unsupported == "" {
+		src.Unsupported = driver.FormSettings
+	}
+	return src, true, nil
 }
 
 // TriggerSource implements driver.DefinitionFormReader. tgtype holds the
 // timing, events and level as bits (see pg_trigger.h).
-func (Driver) TriggerSource(ctx context.Context, db *sql.DB, schema, table, name string) (driver.TriggerSource, bool, error) {
+func (Driver) TriggerSource(ctx context.Context, q driver.Querier, schema, table, name string) (driver.TriggerSource, bool, error) {
 	var src driver.TriggerSource
 	var events, columns []byte
 	var args []byte
 	var nargs int
-	err := db.QueryRowContext(ctx, `
+	err := q.QueryRowContext(ctx, `
 SELECT c.relname,
        CASE WHEN t.tgtype & 2 <> 0 THEN 'before' WHEN t.tgtype & 64 <> 0 THEN 'instead_of' ELSE 'after' END,
        array_to_json(array_remove(ARRAY[
@@ -106,6 +205,10 @@ WHERE n.nspname = $1 AND c.relname = $2 AND t.tgname = $3 AND NOT t.tgisinternal
 	parts := bytes.Split(args, []byte{0})
 	for i := 0; i < nargs && i < len(parts); i++ {
 		src.Arguments = append(src.Arguments, string(parts[i]))
+		// The form has one argument per line.
+		if bytes.ContainsAny(parts[i], "\r\n") && src.Unsupported == "" {
+			src.Unsupported = driver.FormArguments
+		}
 	}
 	return src, true, nil
 }
@@ -135,8 +238,10 @@ func (Driver) TriggerFunctions(ctx context.Context, db *sql.DB) ([]driver.Qualif
 	rows, err := db.QueryContext(ctx, `
 SELECT n.nspname, p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 WHERE p.prorettype = 'trigger'::regtype AND p.pronargs = 0 AND p.prokind = 'f'
-  AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_toast%'
-  AND has_schema_privilege(n.oid, 'USAGE')
+  AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_toast%'
+  -- The functions behind foreign keys are the server's own.
+  AND NOT (n.nspname = 'pg_catalog' AND p.proname LIKE 'RI\_FKey\_%')
+  AND has_schema_privilege(n.oid, 'USAGE') AND has_function_privilege(p.oid, 'EXECUTE')
 ORDER BY n.nspname, p.proname LIMIT $1`, driver.MaxSchemaObjects)
 	if err != nil {
 		return nil, err

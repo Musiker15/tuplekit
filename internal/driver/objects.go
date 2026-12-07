@@ -74,13 +74,30 @@ type SchemaObjectReader interface {
 // Reasons why the form of the definition editor cannot change an object;
 // the SQL editor can.
 const (
-	FormSQLBody    = "sql_body"   // a function body in standard SQL (BEGIN ATOMIC)
-	FormLanguage   = "language"   // C or internal: the body is no source text
-	FormTransform  = "transform"  // TRANSFORM FOR TYPE
-	FormWhen       = "when"       // a trigger with a WHEN condition
-	FormConstraint = "constraint" // a constraint trigger
-	FormTransition = "transition" // a trigger with transition tables (REFERENCING)
+	FormSQLBody    = "sql_body"       // a function body in standard SQL (BEGIN ATOMIC)
+	FormLanguage   = "language"       // C or internal: the body is no source text
+	FormTransform  = "transform"      // TRANSFORM FOR TYPE
+	FormWhen       = "when"           // a trigger with a WHEN condition
+	FormConstraint = "constraint"     // a constraint trigger
+	FormTransition = "transition"     // a trigger with transition tables (REFERENCING)
+	FormSettings   = "settings"       // a SET value the form cannot read back as a list
+	FormUsage      = "language_usage" // the connection's account may not use the language
+	FormArguments  = "arguments"      // a trigger argument with a line break
 )
+
+// Querier is a pool or a single connection.
+type Querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// Setting is a SET clause of a function: the setting and its value, a list
+// of values for settings that take a list of names (search_path). The
+// statement writes each value as a string literal.
+type Setting struct {
+	Name   string
+	Values []string
+}
 
 // QualifiedName is an object in a schema.
 type QualifiedName struct {
@@ -100,10 +117,11 @@ type RoutineSource struct {
 	Security   string `json:"security"` // invoker or definer
 	Parallel   string `json:"parallel"` // functions: unsafe, restricted or safe
 	Body       string `json:"body"`
-	// Kept holds the clauses the form does not show (COST, ROWS, SET,
-	// LEAKPROOF, SUPPORT, WINDOW), written by the server. CREATE OR REPLACE
-	// would reset them otherwise.
-	Kept string `json:"-"`
+	// Kept holds the clauses the form does not show (COST, ROWS, LEAKPROOF,
+	// SUPPORT, WINDOW), written by the server, and Settings its SET clauses.
+	// CREATE OR REPLACE would reset them otherwise.
+	Kept     string    `json:"-"`
+	Settings []Setting `json:"-"`
 	// Unsupported is why the form cannot change it (Form*); empty if it can.
 	Unsupported string `json:"unsupported"`
 }
@@ -129,12 +147,14 @@ type TriggerSource struct {
 // which the server can quote as a value; MariaDB's bodies are SQL.
 type DefinitionFormReader interface {
 	// RoutineSource looks up a function or procedure by name and signature.
-	RoutineSource(ctx context.Context, db *sql.DB, schema, kind, name, signature string) (src RoutineSource, found bool, err error)
+	// The server writes types relative to the search path of q, so a
+	// change reads it on the connection that runs the statement.
+	RoutineSource(ctx context.Context, q Querier, schema, kind, name, signature string) (src RoutineSource, found bool, err error)
 	// TriggerSource looks up a trigger by its table and name.
-	TriggerSource(ctx context.Context, db *sql.DB, schema, table, name string) (src TriggerSource, found bool, err error)
+	TriggerSource(ctx context.Context, q Querier, schema, table, name string) (src TriggerSource, found bool, err error)
 	// Languages lists the languages a function can be written in.
 	Languages(ctx context.Context, db *sql.DB) ([]string, error)
 	// TriggerFunctions lists the functions a trigger can run: they return
-	// trigger and take no arguments.
+	// trigger, take no arguments and the account may execute them.
 	TriggerFunctions(ctx context.Context, db *sql.DB) ([]QualifiedName, error)
 }

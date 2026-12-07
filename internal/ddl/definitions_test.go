@@ -94,8 +94,12 @@ AS 'SELECT x + 1, ''it''''s'''`
 func TestWriteRoutineChange(t *testing.T) {
 	pg, _ := driver.Get(driver.Postgres)
 	o := &driver.SchemaObject{Kind: driver.KindFunction, Schema: "public", Name: "add_one", Signature: "x integer"}
-	src := &driver.RoutineSource{Arguments: "x integer DEFAULT 3", Result: "integer",
-		Kept: "COST 5\nSET search_path = \"My S\", public"}
+	src := &driver.RoutineSource{Arguments: "x integer DEFAULT 3", Result: "integer", Kept: "COST 5",
+		Settings: []driver.Setting{
+			{Name: "search_path", Values: []string{"My S", "public", "a;DROP TABLE b;--"}},
+			{Name: "work_mem", Values: []string{"64MB"}},
+			{Name: "search_path", Values: []string{}},
+		}}
 	r := newFunction()
 	// Name, arguments and result of the request are not read for a change.
 	r.Name, r.Returns = "other", Returns{Kind: "void"}
@@ -110,7 +114,9 @@ CALLED ON NULL INPUT
 PARALLEL SAFE
 SECURITY INVOKER
 COST 5
-SET search_path = "My S", public
+SET "search_path" = 'My S', 'public', 'a;DROP TABLE b;--'
+SET "work_mem" = '64MB'
+SET "search_path" = ''
 AS 'SELECT x + 1, ''it''''s'''`
 	if got[0] != want {
 		t.Fatalf("got\n%s\nwant\n%s", got[0], want)
@@ -143,6 +149,7 @@ func TestWriteRoutineRefuses(t *testing.T) {
 		{"type", pg, driver.KindFunction, func(r *Routine) { r.Arguments[0].Type = bad }, "invalid_type"},
 		{"returns", pg, driver.KindFunction, func(r *Routine) { r.Returns = Returns{Kind: bad} }, "invalid_returns"},
 		{"returns type", pg, driver.KindFunction, func(r *Routine) { r.Returns = Returns{Kind: "type", Type: bad} }, "invalid_type"},
+		{"serial", pg, driver.KindFunction, func(r *Routine) { r.Arguments[0].Type = "serial" }, "invalid_type"},
 		{"empty name", pg, driver.KindFunction, func(r *Routine) { r.Name = "" }, "invalid_name"},
 		{"NUL in body", pg, driver.KindFunction, func(r *Routine) { r.Body = "a\x00b" }, "invalid_value"},
 		{"long body", pg, driver.KindFunction, func(r *Routine) { r.Body = strings.Repeat("x", MaxBodyBytes+1) }, "invalid_body"},

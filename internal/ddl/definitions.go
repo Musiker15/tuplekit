@@ -169,8 +169,17 @@ func WriteRoutine(d driver.Driver, schema, kind string, r Routine, replaces *dri
 		return Result{}, bad("invalid_routine", "security", "choose invoker or definer")
 	}
 	head = append(head, s)
-	if replaces != nil && src.Kept != "" {
-		head = append(head, src.Kept)
+	if replaces != nil {
+		if src.Kept != "" {
+			head = append(head, src.Kept)
+		}
+		for _, st := range src.Settings {
+			set, err := b.setting(st)
+			if err != nil {
+				return Result{}, err
+			}
+			head = append(head, set)
+		}
 	}
 	if len(r.Body) > MaxBodyBytes {
 		return Result{}, bad("invalid_body", "body", "the body is longer than 256 KiB")
@@ -183,6 +192,38 @@ func WriteRoutine(d driver.Driver, schema, kind string, r Routine, replaces *dri
 	b.add(strings.Join(head, "\n"))
 	res := Result{Statements: b.out, Pending: b.pending}
 	return res, checkPlaceholders(res)
+}
+
+// setting writes a SET clause the function has: the name quoted and every
+// value a string literal, both by the server. The text from the catalog
+// is never written as it is.
+func (b *builder) setting(st driver.Setting) (string, error) {
+	if st.Name == "" {
+		return "", bad("form_unsupported", "kind", "a setting of this function has no name; use the SQL editor")
+	}
+	values := st.Values
+	if len(values) == 0 {
+		values = []string{""}
+	}
+	parts := make([]string, len(values))
+	for i, v := range values {
+		lit, err := b.literal(v, "settings")
+		if err != nil {
+			return "", err
+		}
+		parts[i] = lit
+	}
+	return "SET " + b.pend(driver.QuoteIdent, st.Name) + " = " + strings.Join(parts, ", "), nil
+}
+
+// routineType is a type of an argument or result. The shorthands of CREATE
+// TABLE such as serial are no types.
+func (b *builder) routineType(t string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(t)) {
+	case "serial", "bigserial", "smallserial", "serial2", "serial4", "serial8":
+		return "", bad("invalid_type", "type", "%q is no type; use integer or bigint", t)
+	}
+	return b.typeSQL(t, "")
 }
 
 func (b *builder) arguments(args []Argument) (string, error) {
@@ -203,7 +244,7 @@ func (b *builder) arguments(args []Argument) (string, error) {
 			}
 			part += n + " "
 		}
-		typ, err := b.typeSQL(a.Type, "")
+		typ, err := b.routineType(a.Type)
 		if err != nil {
 			return "", err
 		}
@@ -229,9 +270,9 @@ func (b *builder) returns(r Returns) (string, error) {
 	case "trigger":
 		return "trigger", nil
 	case "type":
-		return b.typeSQL(r.Type, "")
+		return b.routineType(r.Type)
 	case "setof":
-		t, err := b.typeSQL(r.Type, "")
+		t, err := b.routineType(r.Type)
 		return "SETOF " + t, err
 	}
 	return "", bad("invalid_returns", "returns", "choose a type, a set of a type, trigger or void")

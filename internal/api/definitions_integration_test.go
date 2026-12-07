@@ -279,6 +279,72 @@ func TestDefinitionFormsAgainstRealServers(t *testing.T) {
 				t.Fatalf("changing a missing function: %d %s", r.Code, r.Body.String())
 			}
 
+			// SET values and ROWS from the catalog are written back as values.
+			// A value stored with FROM CURRENT may hold any text; it must stay
+			// one value and never become a second statement.
+			c1, err := s.admin.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, q := range []string{
+				"SELECT set_config('search_path', 'public,a;DROP/**/TABLE/**/b;--', false)",
+				"CREATE FUNCTION f_set() RETURNS int LANGUAGE sql SET search_path FROM CURRENT AS 'SELECT 1'",
+				"SET search_path = public",
+				"CREATE FUNCTION f_empty() RETURNS int LANGUAGE sql SET search_path = '' AS 'SELECT 1'",
+				"CREATE FUNCTION f_rows() RETURNS SETOF int LANGUAGE sql ROWS 50 AS 'SELECT 1'",
+			} {
+				if _, err := c1.ExecContext(ctx, q); err != nil {
+					t.Fatalf("%s: %v", q, err)
+				}
+			}
+			_ = c1.Close()
+			for name, want := range map[string]string{
+				"f_set":   `2 search_path=public, "a;DROP/**/TABLE/**/b;--"`,
+				"f_empty": `2 search_path=""`,
+				"f_rows":  `2  50`,
+			} {
+				ch := fn()
+				ch["body"] = "SELECT 2"
+				mustWrite(dev, body(schema, "function", ch, &ref{name, ""}), name)
+				if got := scalar(`SELECT prosrc FROM pg_proc WHERE proname = $1`, name); got != "SELECT 2" {
+					t.Fatalf("%s body: %s", name, got)
+				}
+				var cfg, rows string
+				if err := s.admin.QueryRowContext(ctx, `SELECT COALESCE(array_to_string(proconfig, ';'), ''), CASE WHEN proretset THEN prorows::text ELSE '' END
+					FROM pg_proc WHERE proname = $1`, name).Scan(&cfg, &rows); err != nil {
+					t.Fatal(err)
+				}
+				if got := "2 " + cfg + " " + rows; strings.TrimSpace(got) != strings.TrimSpace(want) {
+					t.Fatalf("%s kept: %q, want %q", name, got, want)
+				}
+			}
+			scalar("SELECT count(*)::text FROM b")
+
+			// The server writes the kept arguments for the search path it
+			// reads them with: a type of the same name in the schema of the
+			// function must not turn the change into a new overload.
+			for _, q := range []string{"CREATE TYPE t AS ENUM ('p')", "CREATE TYPE other.t AS ENUM ('o')",
+				"CREATE FUNCTION other.ft(x public.t) RETURNS int LANGUAGE sql AS 'SELECT 1'"} {
+				if _, err := s.admin.ExecContext(ctx, q); err != nil {
+					t.Fatalf("%s: %v", q, err)
+				}
+			}
+			ft := fn()
+			ft["body"] = "SELECT 3"
+			mustWrite(dev, body("other", "function", ft, &ref{"ft", "x t"}), "ft")
+			if got := scalar(`SELECT count(*)::text || ' ' || max(p.prosrc) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+				WHERE n.nspname = 'other' AND p.proname = 'ft'`); got != "1 SELECT 3" {
+				t.Fatalf("other.ft after the change: %s", got)
+			}
+
+			// A backslash in the body stays a backslash.
+			bs := fn()
+			bs["name"], bs["arguments"], bs["returns"], bs["body"] = "f_bs", []map[string]any{}, map[string]any{"kind": "type", "type": "text"}, `SELECT 'x\y'::text`
+			mustWrite(dev, body(schema, "function", bs, nil), "")
+			if got := scalar("SELECT f_bs()"); got != `x\y` {
+				t.Fatalf("f_bs: %s", got)
+			}
+
 			// What the form cannot show stays with the SQL editor.
 			atomic, _ := show(dev, "function", "atomic_fn", "")
 			if atomic.Editable || !atomic.SQLEditable || atomic.Source["unsupported"] != driver.FormSQLBody {
@@ -292,13 +358,24 @@ func TestDefinitionFormsAgainstRealServers(t *testing.T) {
 			tr := func() map[string]any {
 				return map[string]any{"name": "t1", "table": "a", "timing": "before", "events": []string{"insert", "update"},
 					"columns": []string{"total"}, "level": "row", "function": map[string]any{"schema": "public", "name": "trg"},
-					"arguments": []string{"x", "it's"}}
+					"arguments": []string{"x", "it's", `a\b`}}
 			}
 			mustWrite(dev, body(schema, "trigger", tr(), nil), "")
-			if got := scalar(`SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 't1'`); got !=
-				`CREATE TRIGGER t1 BEFORE INSERT OR UPDATE OF total ON public.a FOR EACH ROW EXECUTE FUNCTION trg('x', 'it''s')` {
+			if got := scalar(`SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 't1'`); !strings.HasPrefix(got,
+				`CREATE TRIGGER t1 BEFORE INSERT OR UPDATE OF total ON public.a FOR EACH ROW EXECUTE FUNCTION trg(`) {
 				t.Fatalf("t1: %s", got)
 			}
+			if t1, _ := show(dev, "trigger", "t1", "a"); !slices.Equal(anyStrings(t1.Source["arguments"]), []string{"x", "it's", `a\b`}) {
+				t.Fatalf("t1 arguments: %+v", t1.Source["arguments"])
+			}
+			// The server's own trigger functions can be chosen too.
+			sup := driver.QualifiedName{Schema: "pg_catalog", Name: "suppress_redundant_updates_trigger"}
+			if !slices.Contains(opts.TriggerFunctions, sup) ||
+				slices.ContainsFunc(opts.TriggerFunctions, func(q driver.QualifiedName) bool { return strings.HasPrefix(q.Name, "RI_FKey_") }) {
+				t.Fatalf("trigger functions: %+v", opts.TriggerFunctions)
+			}
+			mustWrite(dev, body(schema, "trigger", map[string]any{"name": "t_sup", "table": "b", "timing": "before",
+				"events": []string{"update"}, "level": "row", "function": map[string]any{"schema": sup.Schema, "name": sup.Name}}, nil), "")
 			for _, c := range []struct {
 				name, code string
 				change     func(map[string]any)
@@ -333,6 +410,14 @@ func TestDefinitionFormsAgainstRealServers(t *testing.T) {
 				`CREATE TRIGGER t1 AFTER DELETE ON public.a FOR EACH ROW EXECUTE FUNCTION trg() D` {
 				t.Fatalf("changed t1: %s", got)
 			}
+			// A replica trigger stays one.
+			if _, err := s.admin.ExecContext(ctx, "ALTER TABLE a ENABLE REPLICA TRIGGER t1"); err != nil {
+				t.Fatal(err)
+			}
+			mustWrite(dev, body(schema, "trigger", ch, &ref{"t1", "a"}), "t1")
+			if got := scalar(`SELECT tgenabled::text FROM pg_trigger WHERE tgname = 't1'`); got != "R" {
+				t.Fatalf("replica trigger after the change: %s", got)
+			}
 			when, _ := show(dev, "trigger", "t_when", "a")
 			if when.Editable || when.Source["unsupported"] != driver.FormWhen {
 				t.Fatalf("trigger with WHEN: %+v", when)
@@ -342,4 +427,15 @@ func TestDefinitionFormsAgainstRealServers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// anyStrings turns a JSON array into strings.
+func anyStrings(v any) []string {
+	list, _ := v.([]any)
+	out := make([]string, 0, len(list))
+	for _, x := range list {
+		s, _ := x.(string)
+		out = append(out, s)
+	}
+	return out
 }

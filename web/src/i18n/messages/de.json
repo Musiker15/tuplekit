@@ -979,5 +979,8 @@
   "error.unknown_function": "Eine Funktion wählen, die trigger zurückgibt und keine Argumente nimmt.",
   "error.invalid_trigger": "Den Trigger prüfen: wann er auslöst, mindestens ein Ereignis und Zeile oder Anweisung. Spalten gehören nur zu UPDATE.",
   "error.invalid_returns": "Wählen, was die Funktion zurückgibt. Eine Prozedur gibt nichts zurück.",
-  "error.invalid_language": "Diese Sprache gibt es auf dem Server nicht."
+  "error.invalid_language": "Diese Sprache gibt es auf dem Server nicht.",
+  "obj.form_unsupported.settings": "Eine SET-Klausel dieser Funktion lässt sich nicht als Liste zurücklesen. Dafür gibt es den SQL-Editor.",
+  "obj.form_unsupported.language_usage": "Das Konto der Verbindung darf die Sprache dieser Funktion nicht verwenden, deshalb kann das Formular sie nicht speichern.",
+  "obj.form_unsupported.arguments": "Ein Argument dieses Triggers enthält einen Zeilenumbruch, den das Formular nicht zeigen kann. Dafür gibt es den SQL-Editor."
 }

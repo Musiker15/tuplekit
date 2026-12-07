@@ -12,6 +12,9 @@ describe("definition editor", () => {
     );
     expect(orReplace("CREATE OR REPLACE FUNCTION f()")).toBe("CREATE OR REPLACE FUNCTION f()");
     expect(orReplace("create or replace view v")).toBe("create or replace view v");
+    expect(orReplace("CREATE CONSTRAINT TRIGGER t AFTER INSERT ON a")).toBe(
+      "CREATE CONSTRAINT TRIGGER t AFTER INSERT ON a",
+    );
   });
   it("starts a body in the chosen language", () => {
     expect(bodyTemplate("function", "plpgsql")).toContain("RETURN NULL;");

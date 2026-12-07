@@ -979,5 +979,8 @@
   "error.unknown_function": "Choose a function that returns trigger and takes no arguments.",
   "error.invalid_trigger": "Check the trigger: choose when it fires, at least one event and row or statement. Columns only go with UPDATE.",
   "error.invalid_returns": "Choose what the function returns. A procedure returns nothing.",
-  "error.invalid_language": "This language is not available on the server."
+  "error.invalid_language": "This language is not available on the server.",
+  "obj.form_unsupported.settings": "A SET clause of this function cannot be read back as a list. Use the SQL editor.",
+  "obj.form_unsupported.language_usage": "The connection's account may not use the language of this function, so the form cannot save it.",
+  "obj.form_unsupported.arguments": "An argument of this trigger contains a line break, which the form cannot show. Use the SQL editor."
 }

@@ -8,10 +8,11 @@ export const formKinds: FormKind[] = ["function", "procedure", "trigger"];
 
 /**
  * Turns the server's CREATE statement into one that replaces the object:
- * MariaDB and PostgreSQL triggers come without OR REPLACE.
+ * MariaDB and PostgreSQL triggers come without OR REPLACE. A constraint
+ * trigger cannot be replaced; its statement stays as it is.
  */
 export function orReplace(sql: string): string {
-  return sql.replace(/^(\s*CREATE\s+)(?!OR\s+REPLACE\b)/i, "$1OR REPLACE ");
+  return sql.replace(/^(\s*CREATE\s+)(?!OR\s+REPLACE\b|CONSTRAINT\b)/i, "$1OR REPLACE ");
 }
 
 /** A first body for a new function or procedure in a language. */

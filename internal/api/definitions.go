@@ -112,8 +112,11 @@ func (a *API) getDefinitionOptions(w http.ResponseWriter, r *http.Request, rc *R
 }
 
 // planDefinition checks access and builds the statements of a form; the
-// caller closes the plan.
-func (a *API) planDefinition(ctx context.Context, r *http.Request, rc *Req, in *definitionRequest) (*ddlPlan, error) {
+// caller closes the plan. The catalog text a change keeps, the quoted
+// values and the statement itself all go through one connection with the
+// account's own search path, so the server reads the statement the way it
+// wrote its parts.
+func (a *API) planDefinition(ctx context.Context, r *http.Request, rc *Req, in *definitionRequest) (plan *ddlPlan, err error) {
 	t, fr, db, err := a.formTarget(ctx, r, rc, in.Database, in.Schema)
 	if err != nil {
 		return nil, err
@@ -121,6 +124,15 @@ func (a *API) planDefinition(ctx context.Context, r *http.Request, rc *Req, in *
 	if !formKind(t.drv, in.Kind) {
 		return nil, invalid("kind", "this kind of object cannot be written in the form")
 	}
+	p := &ddlPlan{t: t, db: db}
+	if p.conn, err = db.Conn(ctx); err != nil {
+		return nil, dbError(rc, err)
+	}
+	defer func() {
+		if err != nil {
+			p.close()
+		}
+	}()
 	var replaces *driver.SchemaObject
 	if in.Replaces != nil {
 		o := objectRef{Database: in.Database, Schema: t.schema, Kind: in.Kind, Name: in.Replaces.Name, Signature: in.Replaces.Signature}
@@ -133,7 +145,6 @@ func (a *API) planDefinition(ctx context.Context, r *http.Request, rc *Req, in *
 		}
 		replaces = &def.Object
 	}
-	p := &ddlPlan{t: t, db: db}
 	switch in.Kind {
 	case driver.KindFunction, driver.KindProcedure:
 		if in.Routine == nil {
@@ -144,7 +155,7 @@ func (a *API) planDefinition(ctx context.Context, r *http.Request, rc *Req, in *
 		}
 		var src *driver.RoutineSource
 		if replaces != nil {
-			s, found, err := fr.RoutineSource(ctx, db, t.schema, in.Kind, replaces.Name, replaces.Signature)
+			s, found, err := fr.RoutineSource(ctx, p.conn, t.schema, in.Kind, replaces.Name, replaces.Signature)
 			if err != nil {
 				return nil, dbError(rc, err)
 			}
@@ -167,7 +178,7 @@ func (a *API) planDefinition(ctx context.Context, r *http.Request, rc *Req, in *
 		table := in.Trigger.Table
 		var src *driver.TriggerSource
 		if replaces != nil {
-			s, found, err := fr.TriggerSource(ctx, db, t.schema, replaces.Table, replaces.Name)
+			s, found, err := fr.TriggerSource(ctx, p.conn, t.schema, replaces.Table, replaces.Name)
 			if err != nil {
 				return nil, dbError(rc, err)
 			}
@@ -196,13 +207,17 @@ func (a *API) planDefinition(ctx context.Context, r *http.Request, rc *Req, in *
 		if err != nil {
 			return nil, dbError(rc, err)
 		}
-		// The server's function, found by the names in the request.
+		// The server's function, found by the names in the request. A change
+		// may keep the function the trigger has, as the catalog names it.
 		var fn *driver.QualifiedName
 		for i, f := range functions {
 			if f == in.Trigger.Function {
 				fn = &functions[i]
 				break
 			}
+		}
+		if fn == nil && src != nil && src.Function == in.Trigger.Function {
+			fn = &src.Function
 		}
 		if fn == nil {
 			return nil, &Error{Status: http.StatusUnprocessableEntity, Code: "unknown_function", Field: "function",
@@ -212,20 +227,14 @@ func (a *API) planDefinition(ctx context.Context, r *http.Request, rc *Req, in *
 			return nil, ddlError(err)
 		}
 	}
-	if p.conn, err = db.Conn(ctx); err != nil {
-		return nil, dbError(rc, err)
-	}
 	values, err := t.drv.QuoteValues(ctx, p.conn, p.res.Pending)
 	if errors.Is(err, driver.ErrUnknownType) {
-		p.close()
 		return nil, &Error{Status: http.StatusUnprocessableEntity, Code: "invalid_type", Field: "type", Message: err.Error()}
 	}
 	if err != nil {
-		p.close()
 		return nil, dbError(rc, err)
 	}
 	if p.res, err = ddl.Fill(p.res, values); err != nil {
-		p.close()
 		return nil, err
 	}
 	rc.Statement = joinStatements(p.res.Statements)
@@ -275,17 +284,39 @@ func (a *API) postDefinitionApply(w http.ResponseWriter, r *http.Request, rc *Re
 		return &Error{Status: http.StatusUnprocessableEntity, Code: "confirm_object", Field: "confirm",
 			Message: "type the object name to change it on a production connection"}
 	}
-	// A function body is checked when it is created; names without a schema
-	// are looked up in the schema the editor shows.
-	if err := p.t.drv.SearchPath(ctx, p.conn, p.t.schema); err != nil {
-		return dbError(rc, err)
-	}
 	if err := p.t.drv.SessionTimeout(ctx, p.conn, ddlTimeout); err != nil {
 		return dbError(rc, err)
 	}
-	if _, err := runDDL(ctx, p.conn, false, p.res.Statements); err != nil {
+	if err := runPrepared(ctx, p.conn, p.res.Statements); err != nil {
 		return dbError(rc, err)
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// runPrepared runs the statements in one transaction, each as a prepared
+// statement: the server takes exactly one statement from each text, even if
+// a value read from the catalog held more.
+func runPrepared(ctx context.Context, conn *sql.Conn, stmts []sqlgen.Statement) error {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, st := range stmts {
+		if err := execPrepared(ctx, tx, st.SQL); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func execPrepared(ctx context.Context, tx *sql.Tx, query string) error {
+	ps, err := tx.PrepareContext(ctx, query)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = ps.Close() }()
+	_, err = ps.ExecContext(ctx)
+	return err
 }
