@@ -99,6 +99,16 @@ func TestSQLCompletionNeedsDatabaseRole(t *testing.T) {
 	if r := e.do(http.MethodGet, path, nil, viewer); r.Code != http.StatusBadGateway {
 		t.Fatalf("database role: %d %s", r.Code, r.Body.String())
 	}
+	// On MariaDB the role must cover the whole connection.
+	maria := &data.Connection{ID: auth.NewID(), Name: "maria", Engine: "mariadb", Host: "127.0.0.1", Port: 1,
+		TLSMode: "verify-full", Environment: data.EnvTest, CredentialMode: data.CredentialStored, Username: "app"}
+	if err := e.st.CreateConnection(context.Background(), maria); err != nil {
+		t.Fatal(err)
+	}
+	mariaDatabase := e.session(e.scopedUser("mdatabase", authz.Viewer, maria.ID, "shop", ""), true, false)
+	if r := e.do(http.MethodGet, "/connections/"+maria.ID+"/completion?database=shop", nil, mariaDatabase); r.Code != http.StatusForbidden || r.code() != "editor_needs_connection_role" {
+		t.Fatalf("database role on MariaDB: %d %s", r.Code, r.Body.String())
+	}
 }
 
 func TestSQLCancelOnlyOwnQueries(t *testing.T) {

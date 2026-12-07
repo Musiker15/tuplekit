@@ -54,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on one database was enough before, although a statement can name every
   database on the server. Roles on one database still cover the object
   tree, the data table and the table designer.
+- A foreign key now needs the Editor role or higher on the referenced
+  table's schema, on MariaDB its database. Being able to see it was enough
+  before, although the key holds back deletes and updates there.
 
 ## [0.1.0] - 2026-12-06
 

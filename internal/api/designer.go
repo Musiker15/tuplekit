@@ -257,6 +257,12 @@ func (a *API) resolveReferences(ctx context.Context, rc *Req, t *target, db *sql
 		if !rc.Principal.CanSeeSchema(t.conn.ID, refDB, refSchema) {
 			return &Error{Status: http.StatusUnprocessableEntity, Code: "unknown_ref_table", Field: "ref_table", Message: "the referenced table does not exist"}
 		}
+		// A foreign key holds back deletes and updates in the referenced
+		// table, so the user must be allowed to change its rows.
+		if rc.Principal.DataLevel(t.conn.ID, refDB, refSchema) < authz.Write {
+			return &Error{Status: http.StatusForbidden, Code: "ref_table_read_only", Field: "ref_table",
+				Message: "a foreign key needs the Editor role or higher on the referenced table"}
+		}
 		ref, found, err := t.drv.ResolveTable(ctx, db, refDB, refSchema, fk.RefTable)
 		if err != nil {
 			return dbError(rc, err)

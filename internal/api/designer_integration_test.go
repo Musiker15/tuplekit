@@ -12,6 +12,7 @@ import (
 
 	"github.com/testcontainers/testcontainers-go"
 
+	"github.com/Musiker15/tuplekit/internal/auth"
 	"github.com/Musiker15/tuplekit/internal/authz"
 	"github.com/Musiker15/tuplekit/internal/data"
 	"github.com/Musiker15/tuplekit/internal/driver"
@@ -169,6 +170,25 @@ func TestTableDesignerAgainstRealServers(t *testing.T) {
 			if r := change(admin, "orders", action(map[string]any{"kind": "add_foreign_key", "foreign_key": map[string]any{
 				"columns": []string{"kunde"}, "ref_table": "nope", "ref_columns": []string{"id"}}}), ""); r.code() != "unknown_ref_table" {
 				t.Fatalf("unknown referenced table: %d %s", r.Code, r.Body.String())
+			}
+			// A foreign key holds back changes in the referenced table, so
+			// seeing it is not enough: a Developer of this schema who is
+			// only a Viewer of another may not point a key there.
+			split := e.user("sven")
+			devScope, roScope := []string{"sample", schema}, []string{"sample", "ro"}
+			if !pg {
+				roScope = []string{"ro", ""}
+			}
+			if err := e.st.ReplaceAssignments(ctx, split.ID, "local", []authz.Assignment{
+				{ID: auth.NewID(), Role: authz.Developer, ConnectionID: conn.ID, Database: devScope[0], Schema: devScope[1]},
+				{ID: auth.NewID(), Role: authz.Viewer, ConnectionID: conn.ID, Database: roScope[0], Schema: roScope[1]},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			splitSess := e.session(split, true, false)
+			if r := change(splitSess, "orders", action(map[string]any{"kind": "add_foreign_key", "foreign_key": map[string]any{
+				"columns": []string{"kunde"}, "ref_schema": "ro", "ref_table": "r", "ref_columns": []string{"id"}}}), ""); r.code() != "ref_table_read_only" {
+				t.Fatalf("foreign key into a read-only schema: %d %s", r.Code, r.Body.String())
 			}
 			must(change(admin, "orders", action(map[string]any{"kind": "drop_constraint", "name": "orders_kunde_fk"}), ""))
 			must(change(admin, "Kun'de", action(map[string]any{"kind": "drop_index", "name": "seen_idx"}), ""))
