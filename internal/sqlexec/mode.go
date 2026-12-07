@@ -19,6 +19,8 @@ type Mode struct {
 	// AnsiQuotes: MariaDB's sql_mode ANSI_QUOTES, where "..." quotes a name
 	// and a backslash in it is an ordinary character.
 	AnsiQuotes bool
+	// Brackets: MariaDB's sql_mode MSSQL, where [...] quotes a name.
+	Brackets bool
 }
 
 // allModes lists every mode that reads SQL differently.
@@ -26,7 +28,9 @@ func allModes(syn Syntax) []Mode {
 	if syn == Postgres {
 		return []Mode{{}, {BackslashStrings: true}}
 	}
-	return []Mode{{}, {NoBackslashEscapes: true}, {AnsiQuotes: true}, {NoBackslashEscapes: true, AnsiQuotes: true}}
+	// MSSQL, the only mode with brackets, always brings ANSI_QUOTES.
+	return []Mode{{}, {NoBackslashEscapes: true}, {AnsiQuotes: true}, {NoBackslashEscapes: true, AnsiQuotes: true},
+		{AnsiQuotes: true, Brackets: true}, {NoBackslashEscapes: true, AnsiQuotes: true, Brackets: true}}
 }
 
 // AllModes is the set of modes to assume when a session's mode is unknown.
@@ -53,8 +57,10 @@ func ParseSQLMode(value string) Mode {
 		switch strings.TrimSpace(f) {
 		case "NO_BACKSLASH_ESCAPES":
 			m.NoBackslashEscapes = true
-		case "ANSI_QUOTES", "ANSI", "DB2", "MAXDB", "MSSQL", "ORACLE", "POSTGRESQL":
+		case "ANSI_QUOTES", "ANSI", "DB2", "MAXDB", "ORACLE", "POSTGRESQL":
 			m.AnsiQuotes = true
+		case "MSSQL":
+			m.AnsiQuotes, m.Brackets = true, true
 		}
 	}
 	return m
@@ -73,18 +79,31 @@ func ClassifyAll(sql string, syn Syntax, modes []Mode) Info {
 }
 
 var (
-	// An assignment of sql_mode, and one with a plain string that ends the
-	// value: "SET sql_mode = '' 'NO_BACKSLASH_ESCAPES'" joins two strings.
-	mariaModeSet     = regexp.MustCompile(`(?i)\bsql_mode\s*:?=`)
-	mariaModeLiteral = regexp.MustCompile(`(?i)\bsql_mode\s*:?=\s*'([A-Za-z_,]*)'\s*(?:,|;|\*/|$)`)
-	mariaModeScope   = regexp.MustCompile(`(?i)\bglobal\b|\bstatement\b|\bpersist`)
-	pgModeSet        = regexp.MustCompile(`(?is)^\s*SET\s+(?:SESSION\s+)?standard_conforming_strings\s*(?:=|TO)\s*'?(on|off|true|false|yes|no|1|0)'?\s*$`)
+	// The whole statement must be a SET of the session's sql_mode to plain
+	// strings, perhaps with a saved copy as mariadb-dump writes it:
+	// /*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */
+	// Comments, other values and strings next to each other ('' 'X' is one
+	// string) do not match.
+	mariaModeAssign = `(?:@\w+\s*:?=\s*@@(?:SESSION\.)?SQL_MODE|(?:SESSION\s+|LOCAL\s+|@@(?:SESSION\.|LOCAL\.)?)?SQL_MODE\s*:?=\s*'[A-Za-z_,]*')`
+	mariaModeSet    = regexp.MustCompile(`(?is)^\s*(?:/\*!\d{5,6}\s*)?SET\s+` + mariaModeAssign +
+		`(?:\s*,\s*` + mariaModeAssign + `)*\s*(?:\*/)?\s*;?\s*$`)
+	mariaModeValue = regexp.MustCompile(`'([A-Za-z_,]*)'`)
+	pgModeSet      = regexp.MustCompile(`(?is)^\s*SET\s+(?:SESSION\s+)?standard_conforming_strings\s*(?:=|TO)\s*'?(on|off|true|false|yes|no|1|0)'?\s*;?\s*$`)
 )
 
 // ModesAfter returns the modes a session may be in after stmt ran in a
 // session in one of modes. A statement that sets the mode to a plain value
 // leaves that mode; any other mention of the setting leaves every mode.
 func ModesAfter(stmt string, syn Syntax, modes []Mode) []Mode {
+	if syn == Postgres {
+		// RESET, DISCARD and a rollback may undo an earlier SET.
+		if toks := Tokens(stmt, syn); len(toks) > 0 {
+			switch toks[0].Text {
+			case "RESET", "DISCARD", "ROLLBACK", "ABORT":
+				return allModes(syn)
+			}
+		}
+	}
 	if !mentionsMode(stmt, syn) {
 		return modes
 	}
@@ -99,13 +118,31 @@ func ModesAfter(stmt string, syn Syntax, modes []Mode) []Mode {
 		}
 		return []Mode{{}}
 	}
-	toks := Tokens(stmt, syn)
-	sets := mariaModeSet.FindAllStringIndex(stmt, -1)
-	lits := mariaModeLiteral.FindAllStringSubmatch(stmt, -1)
-	// Only a plain SET of the session's sql_mode to string values is known.
-	if len(toks) == 0 || toks[0].Text != "SET" || mariaModeScope.MatchString(stmt) ||
-		len(sets) == 0 || len(sets) != len(lits) {
+	if !mariaModeSet.MatchString(stmt) {
 		return allModes(syn)
 	}
-	return []Mode{ParseSQLMode(lits[len(lits)-1][1])}
+	values := mariaModeValue.FindAllStringSubmatch(stmt, -1)
+	if len(values) == 0 {
+		return allModes(syn)
+	}
+	return []Mode{ParseSQLMode(values[len(values)-1][1])}
+}
+
+// LexSensitive tells whether the session may change how the server reads
+// stmt: it holds bytes beyond ASCII, which a client character set other
+// than UTF-8 reads differently, or it reads differently in some mode.
+func LexSensitive(stmt string, syn Syntax) bool {
+	for i := 0; i < len(stmt); i++ {
+		if stmt[i] >= 0x80 {
+			return true
+		}
+	}
+	modes := allModes(syn)
+	first := classifyModes(stmt, syn, modes[:1])
+	for _, m := range modes[1:] {
+		if classifyModes(stmt, syn, []Mode{m}) != first {
+			return true
+		}
+	}
+	return false
 }

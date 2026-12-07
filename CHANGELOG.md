@@ -104,9 +104,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after `.`, a label after `AS` on PostgreSQL, and `$where` or `@x.where`
   on MariaDB. `UPDATE (t) SET ...` asks first again.
 - The SQL editor and the file import read strings the way their session
-  does. A server or account with `NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES` or
-  `standard_conforming_strings = off` could hide `INTO OUTFILE` or a
-  missing `WHERE` inside what looked like a string.
+  does. A server or account with `NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES`,
+  `MSSQL` or `standard_conforming_strings = off` could hide `INTO OUTFILE`
+  or a missing `WHERE` inside what looked like a string. The import reads
+  the setting again before each statement where it matters, and sessions
+  that do not use UTF-8 are refused.
+- On PostgreSQL, changes in the SQL editor and the file import ran over
+  the simple protocol, which runs every statement in one text. They now go
+  over the extended protocol, which refuses a second one.
 - SQL files are split the way the classifier reads them: a doubled quote
   in a string with backslash escapes keeps the string open, MariaDB's `--`
   needs a space after it, dollar tags may contain any letter, and a `SET`

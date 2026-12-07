@@ -144,6 +144,24 @@ func tokens(sql string, syn Syntax, skipVersioned bool, mode Mode) (out []Token,
 			j := mariaNumber(r, i)
 			word(strings.ToUpper(string(r[i:j])))
 			i = j
+		case syn == Postgres && (isDigit(c) ||
+			c == '.' && i+1 < len(r) && isDigit(r[i+1]) && (i == 0 || !isWordPart(r[i-1]) && r[i-1] != '"' && r[i-1] != ')')):
+			// A number is one token, so "1. INTO" is 1. and INTO, not a
+			// name after a dot.
+			i = pgNumber(r, i)
+			// Letters right after a number are its exponent, a 0x prefix or
+			// an error on the server ("trailing junk"); keep them with the
+			// number, as Split does.
+			if i < len(r) && isWordStart(r[i]) {
+				for i < len(r) && isWordPart(r[i]) {
+					i++
+				}
+			}
+			out = append(out, Token{Text: "<number>", Depth: depth})
+		case syn == MariaDB && mode.Brackets && c == '[':
+			// MSSQL mode quotes names in brackets.
+			i = skipQuotedTo(r, i, ']', false)
+			out = append(out, Token{Text: "<literal>", Depth: depth})
 		case syn == MariaDB && c == '@':
 			// @@x is a system variable; @x and @x.y are one user variable,
 			// so a keyword in them is no keyword.
@@ -271,6 +289,23 @@ func mariaNumber(r []rune, i int) int {
 	return j
 }
 
+// pgNumber returns the index after the digits and decimal point of a
+// PostgreSQL number at i. An exponent or a 0x prefix is left to the letters
+// that follow, which the caller keeps with the number, as Split does.
+func pgNumber(r []rune, i int) int {
+	j := i
+	for j < len(r) && isDigit(r[j]) {
+		j++
+	}
+	if j < len(r) && r[j] == '.' && (j+1 >= len(r) || r[j+1] != '.') {
+		j++
+		for j < len(r) && isDigit(r[j]) {
+			j++
+		}
+	}
+	return j
+}
+
 // skipVersionedComment returns the index after a versioned comment the
 // server skips, from i after its version. Like the server, it lets one
 // comment nest inside; nested tells whether one did.
@@ -323,7 +358,11 @@ func skipBlockComment(r []rune, i int, nested bool) int {
 // skipQuoted returns the index after the quoted text starting at i. A
 // doubled quote stands for itself; backslash escapes the next character.
 func skipQuoted(r []rune, i int, backslash bool) int {
-	q := r[i]
+	return skipQuotedTo(r, i, r[i], backslash)
+}
+
+// skipQuotedTo is skipQuoted for text that ends with q, as [name] does.
+func skipQuotedTo(r []rune, i int, q rune, backslash bool) int {
 	i++
 	for i < len(r) {
 		if backslash && r[i] == '\\' && i+1 < len(r) {

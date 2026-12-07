@@ -66,16 +66,23 @@ and MariaDB runs code inside `/*! ... */` comments.
   settings from their session and classify in that mode. A statement that
   names one of the settings is read in every mode. The import follows a
   plain `SET` of the setting to a string, so a `mariadb-dump` file reads as
-  before; after any other change it checks every statement in every mode
-  and refuses one that reads differently.
+  before. No text shows every change, though: a function may call
+  `set_config`, a prepared statement may set `sql_mode`. So before each
+  statement whose rights differ between modes, or that holds bytes beyond
+  ASCII, the import reads the setting from its session again and checks the
+  statement in that mode. A session whose client character set is not UTF-8
+  is refused, because such a set reads those bytes differently.
 - `EXPLAIN` and `ANALYZE` are judged by the statement they explain, after
   their options. String functions named `REPLACE()` or `INSERT()` and a
   `FOR UPDATE` clause do not turn a query into a change.
 - Reads run in a read-only transaction, so the server rejects writes hidden in
   functions. `EXPLAIN ANALYZE` and `WITH` count as writes when they contain one.
 - One statement per request. The classifier counts statements, and the drivers
-  refuse a second one as well (PostgreSQL uses the extended protocol, MariaDB
-  runs without multi-statements).
+  refuse a second one as well: MariaDB runs without multi-statements, and on
+  PostgreSQL every statement goes over the extended protocol. database/sql
+  sends a statement without arguments over the simple protocol, which runs
+  any number of statements in one text; until 2026-12-07 changes in the
+  editor and the import went that way.
 - `UPDATE` and `DELETE` without `WHERE` run only after a confirmation.
 - A dry run executes the statement in a transaction that is rolled back. It is
   refused for structure changes on MariaDB, which commits them at once.

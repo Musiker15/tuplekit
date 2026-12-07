@@ -98,6 +98,13 @@ func TestClassifyPostgres(t *testing.T) {
 		{`SELECT E'a\'; DROP TABLE t; --'`, Read, false, 1},
 		{"/* outer /* inner */ DROP TABLE t; */ SELECT 1", Read, false, 1},
 		{"SELECT * INTO copy FROM t", Structure, false, 1},
+		// "1." is a number, so INTO after it is a keyword, not a name.
+		{"SELECT 1. INTO t2", Structure, false, 1},
+		{"SELECT 1.\nINTO t2", Structure, false, 1},
+		{"SELECT 1.e5 INTO t2", Structure, false, 1},
+		{"SELECT .5 INTO t2", Structure, false, 1},
+		{"SELECT 0x1F INTO t2", Structure, false, 1},
+		{"EXPLAIN ANALYZE SELECT 1. INTO t2", Structure, false, 1},
 		{"SELECT 1 # 2", Read, false, 1},
 	})
 	if info := Classify("INSERT INTO t VALUES (1) RETURNING id", Postgres); !info.Returns {

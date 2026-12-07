@@ -545,3 +545,20 @@ func (Driver) indexes(ctx context.Context, db *sql.DB, oid int64, s *driver.Stru
 	}
 	return rows.Err()
 }
+
+// ExecOne implements driver.Driver. database/sql sends a statement without
+// arguments over the simple protocol, which runs any number of statements
+// in one text; the extended protocol used here refuses a second one.
+func (Driver) ExecOne(ctx context.Context, conn *sql.Conn, query string) (int64, error) {
+	var tag pgconn.CommandTag
+	err := conn.Raw(func(dc any) error {
+		c, ok := dc.(*stdlib.Conn)
+		if !ok {
+			return fmt.Errorf("postgres: unexpected driver connection %T", dc)
+		}
+		var err error
+		tag, err = c.Conn().PgConn().ExecParams(ctx, query, nil, nil, nil, nil).Close()
+		return err
+	})
+	return tag.RowsAffected(), err
+}

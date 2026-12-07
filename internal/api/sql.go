@@ -142,18 +142,27 @@ func checkEditorStatement(rc *Req, t *target, level authz.Level, info sqlexec.In
 
 // lexMode reads the settings of a session that change how the server reads
 // strings: standard_conforming_strings on PostgreSQL, sql_mode on MariaDB.
-func lexMode(ctx context.Context, conn *sql.Conn, d driver.Driver) (sqlexec.Mode, error) {
-	var v string
+// A client character set other than UTF-8 reads bytes beyond ASCII
+// differently, so it is refused.
+func lexMode(ctx context.Context, q interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}, d driver.Driver) (sqlexec.Mode, error) {
+	var mode, charset string
+	query := "SELECT @@SESSION.sql_mode, @@SESSION.character_set_client"
 	if syntaxOf(d) == sqlexec.Postgres {
-		if err := conn.QueryRowContext(ctx, "SHOW standard_conforming_strings").Scan(&v); err != nil {
-			return sqlexec.Mode{}, err
-		}
-		return sqlexec.Mode{BackslashStrings: v != "on"}, nil
+		query = "SELECT current_setting('standard_conforming_strings'), current_setting('client_encoding')"
 	}
-	if err := conn.QueryRowContext(ctx, "SELECT @@SESSION.sql_mode").Scan(&v); err != nil {
+	if err := q.QueryRowContext(ctx, query).Scan(&mode, &charset); err != nil {
 		return sqlexec.Mode{}, err
 	}
-	return sqlexec.ParseSQLMode(v), nil
+	if !strings.HasPrefix(strings.ToLower(strings.ReplaceAll(charset, "-", "")), "utf8") {
+		return sqlexec.Mode{}, &Error{Status: http.StatusUnprocessableEntity, Code: "charset_unsupported",
+			Message: "the session uses the character set " + charset + "; Tuplekit needs UTF-8"}
+	}
+	if syntaxOf(d) == sqlexec.Postgres {
+		return sqlexec.Mode{BackslashStrings: mode != "on"}, nil
+	}
+	return sqlexec.ParseSQLMode(mode), nil
 }
 
 // editorTarget checks the connection and database of an editor request,
@@ -264,7 +273,10 @@ func (a *API) postSQL(w http.ResponseWriter, r *http.Request, rc *Req) error {
 	// The session's settings decide how the server reads strings; check the
 	// statement again the way this session reads it.
 	mode, err := lexMode(ctx, conn, t.drv)
-	if err != nil {
+	var refused *Error
+	if errors.As(err, &refused) {
+		return refused
+	} else if err != nil {
 		return dbError(rc, err)
 	}
 	if real := sqlexec.ClassifyIn(in.SQL, syntaxOf(t.drv), mode); real != info {
@@ -357,14 +369,12 @@ func (a *API) runStatement(ctx context.Context, conn *sql.Conn, t *target, info 
 	// Structure statements go through Query as well: some of them return
 	// rows (CHECK TABLE, ANALYZE TABLE on MariaDB).
 	if !info.Returns && info.Kind != sqlexec.Structure {
-		r, err := q.ExecContext(ctx, in.SQL)
+		// One statement only, also inside the transaction begun on conn.
+		n, err := t.drv.ExecOne(ctx, conn, in.SQL)
 		if err != nil {
 			return nil, err
 		}
-		n, err := r.RowsAffected()
-		if err == nil {
-			res.Affected = &n
-		}
+		res.Affected = &n
 		return res, nil
 	}
 	rows, err := q.QueryContext(ctx, in.SQL)

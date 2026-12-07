@@ -449,6 +449,7 @@
   "error.editor_needs_connection_role": "Auf MariaDB braucht der SQL-Editor eine Rolle auf der ganzen Verbindung, weil ein Statement jede Datenbank des Servers ansprechen kann.",
   "error.editor_needs_database_role": "Der SQL-Editor braucht eine Rolle auf der ganzen Datenbank. Eine Rolle auf einem einzelnen Schema reicht nicht.",
   "error.multiple_statements": "Es lässt sich nur ein Statement auf einmal ausführen.",
+  "error.charset_unsupported": "Die Datenbanksitzung nutzt einen anderen Zeichensatz als UTF-8. Tuplekit führt SQL nur in UTF-8-Sitzungen aus.",
   "error.confirm_unbounded": "Dieses Statement ändert jede Zeile und muss erst bestätigt werden.",
   "error.dry_run_unsupported": "MariaDB speichert Strukturänderungen sofort, ein Testlauf mit Zurückrollen ist dafür nicht möglich.",
   "error.query_id_in_use": "Dieses Statement läuft noch.",

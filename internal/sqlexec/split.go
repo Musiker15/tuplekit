@@ -158,6 +158,8 @@ func SplitIn(r io.Reader, syn Syntax, maxStatement int, mode Mode, fn func(stmt 
 			}
 			leave()
 			continue
+		case c == '[' && syn == MariaDB && mode.Brackets:
+			state, quote, backslash = quoted, ']', false
 		case c == '\'' || c == '"' || (c == '`' && syn == MariaDB):
 			state, quote = quoted, c
 			switch {

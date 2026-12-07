@@ -4,6 +4,7 @@ package sqlexec
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -101,5 +102,55 @@ func TestClassifyAllReadsMentionsInEveryMode(t *testing.T) {
 	}
 	if info := ClassifyAll(`SELECT 'a\'`, MariaDB, AllModes(MariaDB)); info.Statements != 1 {
 		t.Errorf("every mode: %+v", info)
+	}
+}
+
+func TestBracketsInMSSQLMode(t *testing.T) {
+	if got := ParseSQLMode("PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,MSSQL"); got != (Mode{AnsiQuotes: true, Brackets: true}) {
+		t.Fatalf("%+v", got)
+	}
+	sql := "UPDATE t AS [ WHERE ] SET a = 0"
+	if info := ClassifyIn(sql, MariaDB, Mode{AnsiQuotes: true, Brackets: true}); !info.Unbounded {
+		t.Errorf("brackets: %+v", info)
+	}
+	var stmts []string
+	err := SplitIn(strings.NewReader("SET sql_mode = 'MSSQL'; SELECT [a;b]; SELECT 2"), MariaDB, 1<<20, Mode{},
+		func(s string, _ int) error { stmts = append(stmts, s); return nil })
+	if err != nil || len(stmts) != 3 {
+		t.Errorf("split: %q %v", stmts, err)
+	}
+}
+
+func TestModesAfterOnlyTrustsPlainSets(t *testing.T) {
+	all := AllModes(MariaDB)
+	for _, stmt := range []string{
+		"SET sql_mode='NO_BACKSLASH_ESCAPES',/* sql_mode='' */ @a=1",
+		"SET sql_mode='NO_BACKSLASH_ESCAPES', /*!999999 sql_mode='' */ @a=1",
+		"SET sql_mode='NO_BACKSLASH_ESCAPES', @a='x', sql_mode=''",
+		"SET sql_mode=DEFAULT",
+	} {
+		if got := ModesAfter(stmt, MariaDB, []Mode{{}}); !reflect.DeepEqual(got, all) {
+			t.Errorf("%q: %+v", stmt, got)
+		}
+	}
+	for _, stmt := range []string{"RESET ALL", "DISCARD ALL", "ROLLBACK TO SAVEPOINT s", "ROLLBACK"} {
+		if got := ModesAfter(stmt, Postgres, []Mode{{BackslashStrings: true}}); !reflect.DeepEqual(got, AllModes(Postgres)) {
+			t.Errorf("%q: %+v", stmt, got)
+		}
+	}
+}
+
+func TestLexSensitive(t *testing.T) {
+	for sql, want := range map[string]bool{
+		"SELECT 1":                      false,
+		"INSERT INTO t VALUES (1, 'a')": false,
+		"SELECT 'ä'":                    true,
+		// The same rights in every mode, so the mode does not matter.
+		`SELECT 'a\', 1`: false,
+		`DELETE FROM t ORDER BY '\', ' WHERE 1=0 -- '`: true,
+	} {
+		if got := LexSensitive(sql, MariaDB); got != want {
+			t.Errorf("%q: %v", sql, got)
+		}
 	}
 }

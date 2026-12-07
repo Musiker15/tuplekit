@@ -449,6 +449,7 @@
   "error.editor_needs_connection_role": "On MariaDB the SQL editor needs a role on the whole connection, because a statement can name every database on the server.",
   "error.editor_needs_database_role": "The SQL editor needs a role on the whole database. A role on a single schema is not enough.",
   "error.multiple_statements": "Run one statement at a time.",
+  "error.charset_unsupported": "The database session uses a character set other than UTF-8. Tuplekit only runs SQL in UTF-8 sessions.",
   "error.confirm_unbounded": "This statement changes every row and has to be confirmed first.",
   "error.dry_run_unsupported": "MariaDB saves structure changes at once, so they cannot be tried and rolled back.",
   "error.query_id_in_use": "This statement is still running.",

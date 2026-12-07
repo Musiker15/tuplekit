@@ -499,11 +499,17 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 	}
 	// Check the file again the way this session reads strings.
 	mode, err := lexMode(ctx, conn, t.drv)
-	if err != nil {
+	var refused *Error
+	if errors.As(err, &refused) {
+		return refused
+	} else if err != nil {
 		return dbError(rc, err)
 	}
 	if mode != (sqlexec.Mode{}) {
-		if err := check(mode); err != nil {
+		err := check(mode)
+		rc.Statement = preview.String()
+		rc.note("statements", total)
+		if err != nil {
 			return bodyError(err)
 		}
 	}
@@ -519,9 +525,6 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 		}
 		defer a.running.Remove(rc.User.ID, queryID)
 	}
-	var exec interface {
-		ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-	} = conn
 	var tx *sql.Tx
 	if !t.drv.DDLCommits() {
 		// PostgreSQL: the whole file is one transaction.
@@ -529,11 +532,30 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 			return dbError(rc, err)
 		}
 		defer func() { _ = tx.Rollback() }()
-		exec = tx
 	}
 	done := 0
+	var live interface {
+		QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	} = conn
+	if tx != nil {
+		live = tx
+	}
 	err = read(mode, func(stmt string, line int) error {
-		if _, err := exec.ExecContext(qctx, stmt); err != nil {
+		// An earlier statement may have changed how the session reads
+		// strings in ways no text shows (a function calling set_config).
+		// Where that matters, check this statement in the live mode.
+		if sqlexec.LexSensitive(stmt, syn) {
+			now, err := lexMode(qctx, live, t.drv)
+			if err != nil {
+				return err
+			}
+			var ignored strings.Builder
+			var n int
+			if err := checkScriptStatement(rc, t, level, confirm, stmt, line, sqlexec.ClassifyIn(stmt, syn, now), &ignored, &n); err != nil {
+				return err
+			}
+		}
+		if _, err := t.drv.ExecOne(qctx, conn, stmt); err != nil {
 			return fmt.Errorf("line %d: %w", line, err)
 		}
 		done++
@@ -552,6 +574,10 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 		if errors.Is(err, context.Canceled) && r.Context().Err() == nil {
 			rc.Result = "cancelled"
 			return &Error{Status: http.StatusConflict, Code: "query_cancelled", Message: "the file was stopped; nothing was saved"}
+		}
+		// A statement refused in the live check: nothing was saved.
+		if errors.As(err, &refused) {
+			return refused
 		}
 		return dbError(rc, err)
 	}
