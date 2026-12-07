@@ -394,10 +394,6 @@ type Inspector interface {
 	// DDLCommits reports whether structure changes commit at once and cannot
 	// be rolled back (MariaDB), which rules out a dry run for them.
 	DDLCommits() bool
-	// ExecOne runs one statement from the SQL editor or an SQL file on conn,
-	// also inside a transaction begun on it, and returns the rows it
-	// changed. The server must refuse a second statement in the text.
-	ExecOne(ctx context.Context, conn *sql.Conn, query string) (int64, error)
 	// TableColumns lists table and column names of a schema (PostgreSQL) or
 	// database (MariaDB) for completion in the SQL editor.
 	TableColumns(ctx context.Context, db *sql.DB, database, schema string) ([]TableColumns, error)
@@ -430,4 +426,15 @@ func QueryTableColumns(ctx context.Context, db *sql.DB, query string, args ...an
 		last.Columns = append(last.Columns, column)
 	}
 	return out, rows.Err()
+}
+
+// SingleStatementExecer runs one statement from the SQL editor or an SQL
+// file so that the server refuses a second statement in the same text.
+// PostgreSQL needs it: database/sql sends a statement without arguments over
+// the simple protocol, which runs any number of statements. MariaDB
+// connections run without multi-statements, so a plain ExecContext does.
+type SingleStatementExecer interface {
+	// ExecOne runs query on conn, also inside a transaction begun on it,
+	// and returns the rows it changed.
+	ExecOne(ctx context.Context, conn *sql.Conn, query string) (int64, error)
 }

@@ -525,6 +525,9 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 		}
 		defer a.running.Remove(rc.User.ID, queryID)
 	}
+	var exec interface {
+		ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	} = conn
 	var tx *sql.Tx
 	if !t.drv.DDLCommits() {
 		// PostgreSQL: the whole file is one transaction.
@@ -532,6 +535,7 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 			return dbError(rc, err)
 		}
 		defer func() { _ = tx.Rollback() }()
+		exec = tx
 	}
 	done := 0
 	var live interface {
@@ -565,7 +569,7 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 			}
 		}
 		stale = info.Kind == sqlexec.Structure
-		if _, err := t.drv.ExecOne(qctx, conn, stmt); err != nil {
+		if _, err := execStatement(qctx, t.drv, conn, exec, stmt); err != nil {
 			return fmt.Errorf("line %d: %w", line, err)
 		}
 		done++
