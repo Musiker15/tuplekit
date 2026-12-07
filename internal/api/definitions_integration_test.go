@@ -287,7 +287,7 @@ func TestDefinitionFormsAgainstRealServers(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, q := range []string{
-				"SELECT set_config('search_path', 'public,a;DROP/**/TABLE/**/b;--', false)",
+				"SELECT set_config('search_path', 'public,a;drop/**/table/**/b;--', false)",
 				"CREATE FUNCTION f_set() RETURNS int LANGUAGE sql SET search_path FROM CURRENT AS 'SELECT 1'",
 				"SET search_path = public",
 				"CREATE FUNCTION f_empty() RETURNS int LANGUAGE sql SET search_path = '' AS 'SELECT 1'",
@@ -299,7 +299,7 @@ func TestDefinitionFormsAgainstRealServers(t *testing.T) {
 			}
 			_ = c1.Close()
 			for name, want := range map[string]string{
-				"f_set":   `2 search_path=public, "a;DROP/**/TABLE/**/b;--"`,
+				"f_set":   `2 search_path=public, "a;drop/**/table/**/b;--"`,
 				"f_empty": `2 search_path=""`,
 				"f_rows":  `2  50`,
 			} {
@@ -371,7 +371,9 @@ func TestDefinitionFormsAgainstRealServers(t *testing.T) {
 			// The server's own trigger functions can be chosen too.
 			sup := driver.QualifiedName{Schema: "pg_catalog", Name: "suppress_redundant_updates_trigger"}
 			if !slices.Contains(opts.TriggerFunctions, sup) ||
-				slices.ContainsFunc(opts.TriggerFunctions, func(q driver.QualifiedName) bool { return strings.HasPrefix(q.Name, "RI_FKey_") }) {
+				slices.ContainsFunc(opts.TriggerFunctions, func(q driver.QualifiedName) bool {
+					return strings.HasPrefix(q.Name, "RI_FKey_") || q.Name == "unique_key_recheck"
+				}) {
 				t.Fatalf("trigger functions: %+v", opts.TriggerFunctions)
 			}
 			mustWrite(dev, body(schema, "trigger", map[string]any{"name": "t_sup", "table": "b", "timing": "before",

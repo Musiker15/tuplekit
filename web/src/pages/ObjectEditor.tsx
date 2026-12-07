@@ -733,11 +733,16 @@ function ObjectEditor({ mode, search }: { mode: "new" | "edit"; search: string }
               : t("obj.edit_not_allowed")}
           </Alert>
         )}
-        {def && !def.editable && def.sql_editable && def.definition.definition && (
-          <div>
-            <Button onPress={() => toSql(def.definition.definition)}>{t("obj.edit_sql")}</Button>
-          </div>
-        )}
+        {def &&
+          !def.editable &&
+          def.sql_editable &&
+          def.definition.definition &&
+          // The account cannot use the language in the SQL editor either.
+          unsupported !== "language_usage" && (
+            <div>
+              <Button onPress={() => toSql(def.definition.definition)}>{t("obj.edit_sql")}</Button>
+            </div>
+          )}
         {def?.editable && def.source && data?.options && (
           <Section title={t("obj.definition")}>
             <DefinitionForm

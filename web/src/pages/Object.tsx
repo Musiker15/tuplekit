@@ -173,6 +173,7 @@ export function ObjectPage() {
   const sqlChange =
     !data?.editable &&
     Boolean(data?.sql_editable && def?.definition) &&
+    data?.source?.unsupported !== "language_usage" &&
     ["view", "function", "procedure", "trigger", "event"].includes(k);
   return (
     <>

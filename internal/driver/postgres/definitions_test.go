@@ -23,11 +23,13 @@ func TestSplitGUCList(t *testing.T) {
 		{`"say ""hi"""`, []string{`say "hi"`}, true},
 		// set_config takes unquoted names with any character but a comma
 		// or a blank; the form writes each as a literal.
-		{`public,a;SELECT/**/1;--`, []string{"public", "a;SELECT/**/1;--"}, true},
+		{`public,a;select/**/1;--`, []string{"public", "a;select/**/1;--"}, true},
 		{`a,`, nil, false},
 		{`,a`, nil, false},
 		{`"open`, nil, false},
 		{`a b`, nil, false},
+		{`MySchema`, nil, false},
+		{`"MySchema"`, []string{"MySchema"}, true},
 	} {
 		got, ok := splitGUCList(c.raw)
 		if ok != c.ok || (ok && !slices.Equal(got, c.want)) {

@@ -66,7 +66,10 @@ func splitGUCList(raw string) (names []string, ok bool) {
 			for i < len(raw) && raw[i] != ',' && !isSpace(raw[i]) {
 				i++
 			}
-			if i == start {
+			// The server folds an unquoted name to lower case when it uses
+			// it; written back as a literal, upper case would stay. Such a
+			// list is left to the SQL editor.
+			if i == start || strings.ContainsAny(raw[start:i], "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
 				return nil, false
 			}
 			name.WriteString(raw[start:i])
@@ -240,7 +243,7 @@ SELECT n.nspname, p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pron
 WHERE p.prorettype = 'trigger'::regtype AND p.pronargs = 0 AND p.prokind = 'f'
   AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_toast%'
   -- The functions behind foreign keys are the server's own.
-  AND NOT (n.nspname = 'pg_catalog' AND p.proname LIKE 'RI\_FKey\_%')
+  AND NOT (n.nspname = 'pg_catalog' AND (p.proname LIKE 'RI\_FKey\_%' OR p.proname = 'unique_key_recheck'))
   AND has_schema_privilege(n.oid, 'USAGE') AND has_function_privilege(p.oid, 'EXECUTE')
 ORDER BY n.nspname, p.proname LIMIT $1`, driver.MaxSchemaObjects)
 	if err != nil {
