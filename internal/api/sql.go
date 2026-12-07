@@ -114,6 +114,48 @@ func serverStatementAllowed(rc *Req, t *target, info sqlexec.Info, at string) er
 	return nil
 }
 
+// checkEditorStatement refuses a classified statement that the role does
+// not allow or that needs a confirmation first.
+func checkEditorStatement(rc *Req, t *target, level authz.Level, info sqlexec.Info, in sqlRun) error {
+	rc.note("kind", info.Kind.String())
+	if info.Statements > 1 {
+		return &Error{Status: http.StatusUnprocessableEntity, Code: "multiple_statements", Field: "sql",
+			Message: "run one statement at a time"}
+	}
+	if level < neededLevel(info.Kind) {
+		return &Error{Status: http.StatusForbidden, Code: "statement_not_allowed",
+			Message: fmt.Sprintf("your role does not allow %s statements on this database", info.Kind)}
+	}
+	if err := serverStatementAllowed(rc, t, info, ""); err != nil {
+		return err
+	}
+	if info.Unbounded && !in.ConfirmUnbounded {
+		return &Error{Status: http.StatusUnprocessableEntity, Code: "confirm_unbounded", Field: "sql",
+			Message: info.Keyword + " without WHERE changes every row; confirm to run it"}
+	}
+	if in.DryRun && info.Kind == sqlexec.Structure && t.drv.DDLCommits() {
+		return &Error{Status: http.StatusUnprocessableEntity, Code: "dry_run_unsupported", Field: "dry_run",
+			Message: "this server commits structure changes at once, so they cannot be tried out"}
+	}
+	return nil
+}
+
+// lexMode reads the settings of a session that change how the server reads
+// strings: standard_conforming_strings on PostgreSQL, sql_mode on MariaDB.
+func lexMode(ctx context.Context, conn *sql.Conn, d driver.Driver) (sqlexec.Mode, error) {
+	var v string
+	if syntaxOf(d) == sqlexec.Postgres {
+		if err := conn.QueryRowContext(ctx, "SHOW standard_conforming_strings").Scan(&v); err != nil {
+			return sqlexec.Mode{}, err
+		}
+		return sqlexec.Mode{BackslashStrings: v != "on"}, nil
+	}
+	if err := conn.QueryRowContext(ctx, "SELECT @@SESSION.sql_mode").Scan(&v); err != nil {
+		return sqlexec.Mode{}, err
+	}
+	return sqlexec.ParseSQLMode(v), nil
+}
+
 // editorTarget checks the connection and database of an editor request,
 // with the role level from editorLevel.
 func (a *API) editorTarget(r *http.Request, rc *Req, database, schema string) (*target, authz.Level, error) {
@@ -184,25 +226,8 @@ func (a *API) postSQL(w http.ResponseWriter, r *http.Request, rc *Req) error {
 	if info.Empty {
 		return invalid("sql", "enter a statement")
 	}
-	rc.note("kind", info.Kind.String())
-	if info.Statements > 1 {
-		return &Error{Status: http.StatusUnprocessableEntity, Code: "multiple_statements", Field: "sql",
-			Message: "run one statement at a time"}
-	}
-	if level < neededLevel(info.Kind) {
-		return &Error{Status: http.StatusForbidden, Code: "statement_not_allowed",
-			Message: fmt.Sprintf("your role does not allow %s statements on this database", info.Kind)}
-	}
-	if err := serverStatementAllowed(rc, t, info, ""); err != nil {
+	if err := checkEditorStatement(rc, t, level, info, in); err != nil {
 		return err
-	}
-	if info.Unbounded && !in.ConfirmUnbounded {
-		return &Error{Status: http.StatusUnprocessableEntity, Code: "confirm_unbounded", Field: "sql",
-			Message: info.Keyword + " without WHERE changes every row; confirm to run it"}
-	}
-	if in.DryRun && info.Kind == sqlexec.Structure && t.drv.DDLCommits() {
-		return &Error{Status: http.StatusUnprocessableEntity, Code: "dry_run_unsupported", Field: "dry_run",
-			Message: "this server commits structure changes at once, so they cannot be tried out"}
 	}
 	if in.DryRun {
 		rc.note("dry_run", true)
@@ -235,6 +260,18 @@ func (a *API) postSQL(w http.ResponseWriter, r *http.Request, rc *Req) error {
 	}
 	if err := t.drv.SessionTimeout(ctx, conn, timeout); err != nil {
 		return dbError(rc, err)
+	}
+	// The session's settings decide how the server reads strings; check the
+	// statement again the way this session reads it.
+	mode, err := lexMode(ctx, conn, t.drv)
+	if err != nil {
+		return dbError(rc, err)
+	}
+	if real := sqlexec.ClassifyIn(in.SQL, syntaxOf(t.drv), mode); real != info {
+		info = real
+		if err := checkEditorStatement(rc, t, level, info, in); err != nil {
+			return err
+		}
 	}
 
 	qctx, qcancel := context.WithCancel(ctx)

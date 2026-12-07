@@ -70,7 +70,7 @@ func isSpace(c rune) bool    { return c == 0x20 || c >= 0x09 && c <= 0x0d }
 // quoted identifiers, dollar-quoted strings and comments. MariaDB's
 // executable comments are read as code, because the server runs them.
 func Tokens(sql string, syn Syntax) []Token {
-	toks, _ := tokens(sql, syn, false)
+	toks, _ := tokens(sql, syn, false, Mode{})
 	return toks
 }
 
@@ -80,11 +80,19 @@ func isDigit(c rune) bool { return c >= '0' && c <= '9' }
 // with skipVersioned as comments: the server runs them only from that
 // version on, so the classifier must consider both readings. nested reports
 // a comment inside an executable comment, which the server reads by rules
-// of its own.
-func tokens(sql string, syn Syntax, skipVersioned bool) (out []Token, nested bool) {
+// of its own. mode says how the session reads strings.
+func tokens(sql string, syn Syntax, skipVersioned bool, mode Mode) (out []Token, nested bool) {
 	r := []rune(sql)
 	depth := 0
 	inExec := 0 // open MariaDB executable comments
+	// word adds a word. After "." it is a name on both servers, also a
+	// keyword, and so is any word after AS on PostgreSQL.
+	word := func(text string) {
+		if n := len(out); n > 0 && (out[n-1].Text == "." || syn == Postgres && out[n-1].Text == "AS") {
+			text = "<name>"
+		}
+		out = append(out, Token{Text: text, Depth: depth})
+	}
 	for i := 0; i < len(r); {
 		c := r[i]
 		switch {
@@ -134,10 +142,37 @@ func tokens(sql string, syn Syntax, skipVersioned bool) (out []Token, nested boo
 		case syn == MariaDB && (isDigit(c) ||
 			c == '.' && i+1 < len(r) && isDigit(r[i+1]) && (i == 0 || !isWordPart(r[i-1]) && r[i-1] != '`')):
 			j := mariaNumber(r, i)
-			out = append(out, Token{Text: strings.ToUpper(string(r[i:j])), Depth: depth})
+			word(strings.ToUpper(string(r[i:j])))
+			i = j
+		case syn == MariaDB && c == '@':
+			// @@x is a system variable; @x and @x.y are one user variable,
+			// so a keyword in them is no keyword.
+			if i+1 < len(r) && r[i+1] == '@' {
+				out = append(out, Token{Text: "@", Depth: depth}, Token{Text: "@", Depth: depth})
+				i += 2
+				continue
+			}
+			j := i + 1
+			for j < len(r) && (isWordPart(r[j]) || r[j] == '.') {
+				j++
+			}
+			if j == i+1 {
+				out = append(out, Token{Text: "@", Depth: depth})
+				i++
+				continue
+			}
+			out = append(out, Token{Text: "<var>", Depth: depth})
 			i = j
 		case c == '\'' || c == '"' || c == '`' && syn == MariaDB:
-			backslash := c != '`' && syn == MariaDB
+			var backslash bool
+			switch {
+			case syn == MariaDB && c == '\'':
+				backslash = !mode.NoBackslashEscapes
+			case syn == MariaDB && c == '"':
+				backslash = !mode.NoBackslashEscapes && !mode.AnsiQuotes
+			case syn == Postgres && c == '\'':
+				backslash = mode.BackslashStrings
+			}
 			if syn == Postgres && c == '\'' && i > 0 && (r[i-1] == 'E' || r[i-1] == 'e') && (i < 2 || !isWordPart(r[i-2])) {
 				backslash = true // E'...' escape string
 				if n := len(out); n > 0 && out[n-1].Text == "E" {
@@ -173,12 +208,13 @@ func tokens(sql string, syn Syntax, skipVersioned bool) (out []Token, nested boo
 			}
 			out = append(out, Token{Text: "$", Depth: depth})
 			i++
-		case isWordStart(c):
-			j := i
+		case isWordStart(c) || c == '$' && syn == MariaDB:
+			// MariaDB lets a name start with "$".
+			j := i + 1
 			for j < len(r) && isWordPart(r[j]) {
 				j++
 			}
-			out = append(out, Token{Text: strings.ToUpper(string(r[i:j])), Depth: depth})
+			word(strings.ToUpper(string(r[i:j])))
 			i = j
 		case c == '(':
 			out = append(out, Token{Text: "(", Depth: depth})
@@ -334,25 +370,49 @@ var serverObjects = map[string]bool{
 
 // Classify tells what sql does. Anything it does not recognize counts as a
 // structure change, so it needs the strongest right.
-func Classify(sql string, syn Syntax) Info {
-	toks, nested := tokens(sql, syn, false)
-	info := classifyTokens(toks, syn)
+func Classify(sql string, syn Syntax) Info { return ClassifyIn(sql, syn, Mode{}) }
+
+// ClassifyIn classifies sql as a session in mode reads it. A statement that
+// names the settings behind the mode may change how the server reads it,
+// so it is read in every mode.
+func ClassifyIn(sql string, syn Syntax, mode Mode) Info {
+	modes := []Mode{mode}
+	if mentionsMode(sql, syn) {
+		modes = append(modes, allModes(syn)...)
+	}
+	return classifyModes(sql, syn, modes)
+}
+
+// classifyModes reads sql in each mode and keeps what needs more rights.
+func classifyModes(sql string, syn Syntax, modes []Mode) Info {
 	// A versioned executable comment runs only on servers from its version
-	// on. Read it both ways and keep what needs more rights, so
-	// "/*!999999 SELECT */ DROP TABLE t" does not pass as a read.
+	// on. Read it both ways too, so "/*!999999 SELECT */ DROP TABLE t" does
+	// not pass as a read.
+	skips := []bool{false}
 	if syn == MariaDB && (strings.Contains(sql, "/*!") || strings.Contains(sql, "/*M!")) {
-		skipped, inner := tokens(sql, syn, true)
-		nested = nested || inner
-		other := classifyTokens(skipped, syn)
-		// Nothing left without the comments means nothing runs there.
-		if !other.Empty && other.Kind > info.Kind {
-			info.Kind, info.Keyword, info.Returns = other.Kind, other.Keyword, other.Returns
+		skips = append(skips, true)
+	}
+	var info Info
+	nested, first := false, true
+	for _, mode := range modes {
+		for _, skip := range skips {
+			toks, inner := tokens(sql, syn, skip, mode)
+			nested = nested || inner
+			other := classifyTokens(toks, syn)
+			if first {
+				info, first = other, false
+				continue
+			}
+			// Nothing left in a reading means nothing runs there.
+			if !other.Empty && other.Kind > info.Kind {
+				info.Kind, info.Keyword, info.Returns = other.Kind, other.Keyword, other.Returns
+			}
+			info.Unbounded = info.Unbounded || other.Unbounded
+			info.Server = info.Server || other.Server
+			info.Discard = (info.Discard || other.Discard) && info.Kind == Write
+			info.Statements = max(info.Statements, other.Statements)
+			info.Empty = info.Empty && other.Empty
 		}
-		info.Unbounded = info.Unbounded || other.Unbounded
-		info.Server = info.Server || other.Server
-		info.Discard = (info.Discard || other.Discard) && info.Kind == Write
-		info.Statements = max(info.Statements, other.Statements)
-		info.Empty = info.Empty && other.Empty
 	}
 	// A comment inside an executable comment can hide code from both
 	// readings: the server lets one level nest where the comment is
@@ -424,7 +484,7 @@ func classifyTokens(toks []Token, syn Syntax) Info {
 	}
 	// EXPLAIN ANALYZE and MariaDB's ANALYZE <statement> run the statement
 	// they explain.
-	runs := (info.Keyword == "EXPLAIN" && (has("ANALYZE") || has("ANALYSE"))) ||
+	runs := (info.Keyword == "EXPLAIN" && (has("ANALYZE") || has("ANALYSE") || quotedOption(first[k+1:]))) ||
 		(info.Keyword == "ANALYZE" && syn == MariaDB && mariaAnalyzeStatement(first[k+1:]))
 	switch {
 	case runs:
@@ -607,21 +667,40 @@ func topLevel(toks []Token, word string) int {
 }
 
 // writeAt tells whether toks[j] starts a change of rows. REPLACE( and
-// INSERT( are string functions on MariaDB; FOR UPDATE locks rows; ON
-// DUPLICATE KEY UPDATE, ON CONFLICT DO UPDATE and MERGE's THEN UPDATE are
-// parts of the change around them.
+// INSERT( are string functions on MariaDB; FOR [NO KEY] UPDATE locks rows;
+// ON DUPLICATE KEY UPDATE, ON CONFLICT ... DO UPDATE and MERGE's
+// THEN UPDATE are parts of the change around them.
 func writeAt(toks []Token, j int) bool {
-	if !writeWords[toks[j].Text] {
+	w := toks[j].Text
+	if !writeWords[w] {
 		return false
 	}
-	if j+1 < len(toks) && toks[j+1].Text == "(" {
+	if (w == "INSERT" || w == "REPLACE") && j+1 < len(toks) && toks[j+1].Text == "(" {
 		return false
 	}
-	if j > 0 {
-		switch toks[j-1].Text {
-		case "FOR", "KEY", "DO", "THEN":
-			return false
+	word := func(i int) string {
+		if i >= 0 {
+			return toks[i].Text
 		}
+		return ""
+	}
+	earlier := func(kw string) bool {
+		for _, t := range toks[:j] {
+			if t.Text == kw {
+				return true
+			}
+		}
+		return false
+	}
+	switch word(j - 1) {
+	case "FOR":
+		return false
+	case "KEY":
+		return word(j-2) != "DUPLICATE" && !(word(j-2) == "NO" && word(j-3) == "FOR")
+	case "DO":
+		return !earlier("CONFLICT")
+	case "THEN":
+		return !earlier("MERGE")
 	}
 	return true
 }
@@ -654,6 +733,23 @@ func unbounded(toks []Token) bool {
 			}
 		}
 		if !where {
+			return true
+		}
+	}
+	return false
+}
+
+// quotedOption tells whether PostgreSQL's option list of EXPLAIN holds a
+// quoted name, as in EXPLAIN ("analyze"); it may be ANALYZE.
+func quotedOption(rest []Token) bool {
+	if len(rest) < 2 || rest[0].Text != "(" || statementStart(rest[1].Text) {
+		return false
+	}
+	for _, t := range rest[1:] {
+		if t.Text == ")" && t.Depth == rest[0].Depth {
+			return false
+		}
+		if t.Text == "<literal>" {
 			return true
 		}
 	}

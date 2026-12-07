@@ -149,6 +149,29 @@ describe("query plans", () => {
     expect(flatten(maria).map((x) => x.node.time)).toEqual([1, 2, null, 7]);
   });
 
+  it("counts the time of parallel workers once", () => {
+    // A Gather of 10 ms over a scan of 9 ms per loop in two workers and the leader.
+    const plan = parsePlan(
+      JSON.stringify([
+        {
+          Plan: {
+            ...step("Gather", 10),
+            "Workers Launched": 2,
+            Plans: [{ ...step("Parallel Seq Scan", 9), "Actual Loops": 3 }],
+          },
+        },
+      ]),
+      "postgres",
+    )!;
+    expect(flatten(plan).map((x) => x.node.time)).toEqual([1, 9]);
+  });
+
+  it("falls back to text for a PostgreSQL plan nested too deep", () => {
+    let deep: object = step("Leaf", 1);
+    for (let i = 0; i < 20000; i++) deep = step("Node", 1, [deep]);
+    expect(parsePlan(JSON.stringify([{ Plan: deep }]), "postgres")).toBeNull();
+  });
+
   it("reads strings with escapes and refuses broken ones", () => {
     const root = parsePlan(
       String.raw`{"query_block": {"table": {"table_name": "a\"b\\cä", "rows": 1}}}`,

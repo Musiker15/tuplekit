@@ -50,14 +50,23 @@ const pgShown = new Set([
 type Built = { node: PlanNode; inclusive: number | null };
 
 /** The time of the steps below a step, each with what lies below it. */
-const below = (children: Built[]) => children.reduce((s, c) => s + (c.inclusive ?? 0), 0);
+const subtree = (children: Built[]) => children.reduce((s, c) => s + (c.inclusive ?? 0), 0);
 
-function fromPostgres(p: Obj): Built {
-  const built = Array.isArray(p.Plans) ? p.Plans.filter(isObj).map(fromPostgres) : [];
+/**
+ * workers is how many processes share the loops of a step: below a Gather,
+ * the workers and the leader run the loops side by side, so their time
+ * adds up only once.
+ */
+function fromPostgres(p: Obj, workers = 1): Built {
+  const gather = p["Node Type"] === "Gather" || p["Node Type"] === "Gather Merge";
+  const below = gather ? (num(p["Workers Launched"]) ?? 0) + 1 : workers;
+  const built = Array.isArray(p.Plans)
+    ? p.Plans.filter(isObj).map((c) => fromPostgres(c, below))
+    : [];
   const loops = num(p["Actual Loops"]) ?? 1;
   const total = num(p["Actual Total Time"]);
   // The time of a node includes its children; per loop, so multiply.
-  const inclusive = total === null ? null : total * loops;
+  const inclusive = total === null ? null : (total * loops) / workers;
   const details: [string, string][] = Object.entries(p)
     .filter(([k]) => !pgShown.has(k))
     .map(([k, v]) => [k, text(v)]);
@@ -69,7 +78,7 @@ function fromPostgres(p: Obj): Built {
     // Both row counts are totals over all loops, so they compare.
     rows: p["Plan Rows"] === undefined ? null : (num(p["Plan Rows"]) ?? 0) * loops,
     // Store the node's own share, so the tree can show where time goes.
-    time: inclusive === null ? null : Math.max(0, inclusive - below(built)),
+    time: inclusive === null ? null : Math.max(0, inclusive - subtree(built)),
     actualRows: p["Actual Rows"] === undefined ? null : (num(p["Actual Rows"]) ?? 0) * loops,
     details,
     children: built.map((b) => b.node),
@@ -229,12 +238,12 @@ function fromMariaDB(key: string, v: Entries): Built {
   const measured = built.some((b) => b.inclusive !== null);
   if (tableTime !== null || otherTime !== null) {
     time = (tableTime ?? 0) + (otherTime ?? 0);
-    inclusive = time + below(built);
+    inclusive = time + subtree(built);
   } else if (total !== null) {
-    time = Math.max(0, total - below(built));
+    time = Math.max(0, total - subtree(built));
     inclusive = total;
   } else if (measured) {
-    inclusive = below(built);
+    inclusive = subtree(built);
   }
   const name = get(v, "table_name");
   const index = get(v, "key");

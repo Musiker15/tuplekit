@@ -192,6 +192,18 @@ func TestImportExportAgainstRealServers(t *testing.T) {
 			if snapshot("items") != original {
 				t.Fatal("a refused file must not run any statement")
 			}
+			// After a statement that changes how the session reads strings,
+			// the file is read that way: here the WHERE is inside a string.
+			modeScript := `SET standard_conforming_strings = off;
+UPDATE items SET note = 'x\' WHERE 1=0 --';`
+			if !pg {
+				modeScript = `SET sql_mode = 'NO_BACKSLASH_ESCAPES';
+UPDATE items SET note = 'x\' , note = ' WHERE 1=0 ';`
+			}
+			if r := e.raw("POST", base+"/sql/script?database=sample&schema="+schema, []byte(modeScript), admin); r.code() != "confirm_unbounded" ||
+				!strings.Contains(r.Body.String(), "line 2") {
+				t.Fatalf("script that changes the string mode: %d %s", r.Code, r.Body.String())
+			}
 			if pg {
 				// PostgreSQL runs the file in one transaction.
 				bad := []byte("INSERT INTO items (id) VALUES (30);\nINSERT INTO nope VALUES (1);")

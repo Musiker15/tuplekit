@@ -100,9 +100,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after it, words such as `1where` and a no-break space before `WHERE` no
   longer hide a change from the SQL editor either. A statement with a
   nested comment needs the Developer role on the whole connection.
+- Names that look like keywords no longer pass for a `WHERE`: a word
+  after `.`, a label after `AS` on PostgreSQL, and `$where` or `@x.where`
+  on MariaDB. `UPDATE (t) SET ...` asks first again.
+- The SQL editor and the file import read strings the way their session
+  does. A server or account with `NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES` or
+  `standard_conforming_strings = off` could hide `INTO OUTFILE` or a
+  missing `WHERE` inside what looked like a string.
 - SQL files are split the way the classifier reads them: a doubled quote
-  in a string with backslash escapes keeps the string open, and MariaDB's
-  `--` needs a space after it.
+  in a string with backslash escapes keeps the string open, MariaDB's `--`
+  needs a space after it, dollar tags may contain any letter, and a `SET`
+  of the string mode changes how the rest of the file is read.
 - `DO` blocks on PostgreSQL need the Developer role on the whole
   connection. They counted as data changes, so an Editor could run DDL
   inside one.

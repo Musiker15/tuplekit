@@ -99,6 +99,23 @@ func FuzzSplit(f *testing.F) {
 	})
 }
 
+func TestSplitFollowsTheStringMode(t *testing.T) {
+	var stmts []string
+	collect := func(s string, _ int) error { stmts = append(stmts, s); return nil }
+	script := `SET sql_mode = 'NO_BACKSLASH_ESCAPES'; SELECT 'a\'; SELECT 2`
+	if err := SplitIn(strings.NewReader(script), MariaDB, 1<<20, Mode{}, collect); err != nil || len(stmts) != 3 {
+		t.Fatalf("after the change: %q %v", stmts, err)
+	}
+	stmts = nil
+	if err := SplitIn(strings.NewReader(`SELECT 'a\'; SELECT 2`), MariaDB, 1<<20, Mode{NoBackslashEscapes: true}, collect); err != nil || len(stmts) != 2 {
+		t.Fatalf("from the start: %q %v", stmts, err)
+	}
+	stmts = nil
+	if err := SplitIn(strings.NewReader(`SELECT 'a\'; SELECT 2'`), Postgres, 1<<20, Mode{BackslashStrings: true}, collect); err != nil || len(stmts) != 1 {
+		t.Fatalf("PostgreSQL: %q %v", stmts, err)
+	}
+}
+
 func TestSplitDoubleDash(t *testing.T) {
 	// MariaDB reads 1--1 as 1 - -1, so the semicolon after it ends the
 	// statement; in PostgreSQL "--" always starts a comment.

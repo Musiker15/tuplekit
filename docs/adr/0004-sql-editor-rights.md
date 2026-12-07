@@ -55,8 +55,19 @@ and MariaDB runs code inside `/*! ... */` comments.
   one identifier, while `1e5where` is a number and `WHERE`. For both
   engines, every character from U+0080 on, the no-break space U+00A0
   included, belongs to an unquoted identifier, and only ASCII whitespace
-  separates words. Backticks quote names only on MariaDB. Added on
+  separates words. Backticks quote names only on MariaDB. A word after
+  `.` is a name on both engines, as is a word after `AS` on PostgreSQL; on
+  MariaDB `$` starts a name and `@x.y` is one user variable. So
+  `RETURNING a AS where` or `@x.where` do not pass for a `WHERE`. Added on
   2026-12-07 after a review found these gaps.
+- How a server reads strings depends on the session: MariaDB's `sql_mode`
+  with `NO_BACKSLASH_ESCAPES` or `ANSI_QUOTES`, PostgreSQL's
+  `standard_conforming_strings`. The editor and the file import read these
+  settings from their session and classify in that mode. A statement that
+  names one of the settings is read in every mode. The import follows a
+  plain `SET` of the setting to a string, so a `mariadb-dump` file reads as
+  before; after any other change it checks every statement in every mode
+  and refuses one that reads differently.
 - `EXPLAIN` and `ANALYZE` are judged by the statement they explain, after
   their options. String functions named `REPLACE()` or `INSERT()` and a
   `FOR UPDATE` clause do not turn a query into a change.
