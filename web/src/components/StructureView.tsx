@@ -11,6 +11,7 @@ import { exploreHref, type ObjectRef } from "../lib/explore";
 import { useLoad } from "../lib/useLoad";
 import { useTreeRefresh } from "../lib/tree";
 import { type DesignChange, DesignDialog, type DesignTarget } from "./DesignDialog";
+import { Maintenance } from "./Maintenance";
 import { Alert, Button, Field, Section, SelectField, Status } from "./ui";
 
 type Structure = Schemas["Structure"];
@@ -242,7 +243,16 @@ function specOf(c: Column): ColumnSpec {
   };
 }
 
-export function StructureView({ target, engine }: { target: ObjectRef; engine: Engine }) {
+export function StructureView({
+  target,
+  engine,
+  kind,
+}: {
+  target: ObjectRef;
+  engine: Engine;
+  /** The object's type from the tree; maintenance is for tables only. */
+  kind?: string;
+}) {
   const t = useT();
   const navigate = useNavigate();
   const refreshTree = useTreeRefresh();
@@ -462,6 +472,9 @@ export function StructureView({ target, engine }: { target: ObjectRef; engine: E
           </div>
         )}
       </Section>
+      {w && kind && ["table", "materialized_view", "foreign_table"].includes(kind) && (
+        <Maintenance target={target} engine={engine} kind={kind} />
+      )}
 
       {dialog?.kind === "add_column" && (
         <ColumnDialog

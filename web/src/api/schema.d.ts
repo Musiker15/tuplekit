@@ -966,6 +966,44 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/maintenance/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Show the statement of a maintenance operation on a table (Developer) */
+    post: operations["postMaintenancePreview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/maintenance/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run a previewed maintenance operation (Developer) */
+    post: operations["postMaintenanceApply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/config": {
     parameters: {
       query?: never;
@@ -2109,6 +2147,43 @@ export interface components {
       confirm?: string;
       /** @description From the preview; required to apply */
       fingerprint?: string;
+    };
+    Maintenance: {
+      database: string;
+      schema?: string;
+      table: string;
+      /**
+       * @description PostgreSQL: vacuum, vacuum_analyze, analyze, vacuum_full, reindex, reindex_online; MariaDB: analyze, check, optimize, repair
+       * @enum {string}
+       */
+      operation:
+        | "vacuum"
+        | "vacuum_analyze"
+        | "analyze"
+        | "vacuum_full"
+        | "reindex"
+        | "reindex_online"
+        | "check"
+        | "optimize"
+        | "repair";
+      /** @description The table name, required for operations that lock or rewrite the table on a production connection */
+      confirm?: string;
+      /** @description From the preview; required to apply */
+      fingerprint?: string;
+      /** @description An id the browser picks, to stop the run with /sql/cancel */
+      query_id?: string;
+    };
+    MaintenanceResult: {
+      /** @description MariaDB reported an error in its messages */
+      failed: boolean;
+      /** @description The rows MariaDB returns; empty on PostgreSQL */
+      messages: {
+        table: string;
+        type: string;
+        text: string;
+      }[];
+      /** Format: int64 */
+      duration_ms: number;
     };
     ConfigSetting: {
       name: string;
@@ -3854,6 +3929,66 @@ export interface operations {
             }[];
             transactional: boolean;
           };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postMaintenancePreview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Maintenance"];
+      };
+    };
+    responses: {
+      /** @description Statement */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            statements: components["schemas"]["Statement"][];
+            fingerprint: string;
+            confirm_required: boolean;
+            /** @description The operation locks or rewrites the table */
+            heavy: boolean;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postMaintenanceApply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Maintenance"];
+      };
+    };
+    responses: {
+      /** @description Done */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MaintenanceResult"];
         };
       };
       default: components["responses"]["Error"];

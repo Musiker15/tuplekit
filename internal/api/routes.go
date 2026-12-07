@@ -116,6 +116,8 @@ func (a *API) Routes() []Route {
 		{get, "/connections/{id}/structure", "structure.get", Active, "", false, a.getStructure},
 		{post, "/connections/{id}/ddl/preview", "ddl.preview", Active, "", false, a.postDDLPreview},
 		{post, "/connections/{id}/ddl/apply", "ddl.apply", Active, "", false, a.postDDLApply},
+		{post, "/connections/{id}/maintenance/preview", "maintenance.preview", Active, "", false, a.postMaintenancePreview},
+		{post, "/connections/{id}/maintenance/apply", "maintenance.apply", Active, "", false, a.postMaintenanceApply},
 		{get, "/connections/{id}/export", "data.export", Active, "", false, a.getExport},
 		{post, "/connections/{id}/import", "data.import", Active, "", false, a.postImport},
 		{get, "/connections/{id}/accounts", "accounts.list", Active, "", false, a.getAccounts},

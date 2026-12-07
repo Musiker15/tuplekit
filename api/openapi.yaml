@@ -673,6 +673,36 @@ components:
         signature: { type: string, description: "PostgreSQL: the argument types of a function or procedure, or the table of a trigger" }
         confirm: { type: string, description: "The object name, required on a production connection" }
         fingerprint: { type: string, description: From the preview; required to apply }
+    Maintenance:
+      type: object
+      required: [database, table, operation]
+      properties:
+        database: { type: string }
+        schema: { type: string }
+        table: { type: string }
+        operation:
+          type: string
+          enum: [vacuum, vacuum_analyze, analyze, vacuum_full, reindex, reindex_online, check, optimize, repair]
+          description: "PostgreSQL: vacuum, vacuum_analyze, analyze, vacuum_full, reindex, reindex_online; MariaDB: analyze, check, optimize, repair"
+        confirm: { type: string, description: "The table name, required for operations that lock or rewrite the table on a production connection" }
+        fingerprint: { type: string, description: From the preview; required to apply }
+        query_id: { type: string, description: "An id the browser picks, to stop the run with /sql/cancel" }
+    MaintenanceResult:
+      type: object
+      required: [messages, duration_ms, failed]
+      properties:
+        failed: { type: boolean, description: "MariaDB reported an error in its messages" }
+        messages:
+          type: array
+          description: The rows MariaDB returns; empty on PostgreSQL
+          items:
+            type: object
+            required: [table, type, text]
+            properties:
+              table: { type: string }
+              type: { type: string }
+              text: { type: string }
+        duration_ms: { type: integer, format: int64 }
     ConfigSetting:
       type: object
       required: [name, value, unit, category, description, type, options, min, max, default, source, changed, applies, pending_restart, list, sensitive]
@@ -1750,6 +1780,41 @@ paths:
                         name: { type: string }
                         object: { $ref: "#/components/schemas/ObjectRef" }
                   transactional: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/maintenance/preview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postMaintenancePreview
+      summary: Show the statement of a maintenance operation on a table (Developer)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Maintenance" } } }
+      responses:
+        "200":
+          description: Statement
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statements, fingerprint, confirm_required, heavy]
+                properties:
+                  statements: { type: array, items: { $ref: "#/components/schemas/Statement" } }
+                  fingerprint: { type: string }
+                  confirm_required: { type: boolean }
+                  heavy: { type: boolean, description: The operation locks or rewrites the table }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/maintenance/apply:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postMaintenanceApply
+      summary: Run a previewed maintenance operation (Developer)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Maintenance" } } }
+      responses:
+        "200":
+          description: Done
+          content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceResult" } } }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/config:
     parameters: [{ $ref: "#/components/parameters/id" }]

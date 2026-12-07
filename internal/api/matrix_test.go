@@ -100,6 +100,8 @@ var expected = map[string][]string{
 	"accounts.preview":                designers,
 	"accounts.apply":                  designers,
 	"config.get":                      dataRoleUsers,
+	"maintenance.preview":             designers,
+	"maintenance.apply":               designers,
 	"config.preview":                  designers,
 	"config.apply":                    designers,
 	"server.sessions":                 designers,
@@ -137,6 +139,7 @@ var hiddenAs404 = map[string]bool{
 	"ddl.definition_preview": true, "ddl.definition_apply": true, "ddl.object_action_preview": true, "ddl.object_action_apply": true,
 	"explore.definition_options": true,
 	"config.get":                 true, "config.preview": true, "config.apply": true,
+	"maintenance.preview": true, "maintenance.apply": true,
 	"explore.extensions": true, "ddl.extension_preview": true, "ddl.extension_apply": true, "explore.partitions": true,
 }
 
@@ -177,6 +180,8 @@ var sampleBody = map[string]any{
 	"ddl.definition_apply":      sampleDefinition,
 	"ddl.object_action_preview": sampleAction,
 	"ddl.object_action_apply":   sampleAction,
+	"maintenance.preview":       map[string]any{"database": "shop", "schema": "public", "table": "t", "operation": "analyze"},
+	"maintenance.apply":         map[string]any{"database": "shop", "schema": "public", "table": "t", "operation": "analyze"},
 	"config.preview":            map[string]any{"name": "work_mem", "value": "8MB"},
 	"config.apply":              map[string]any{"name": "work_mem", "value": "8MB"},
 	"ddl.extension_preview":     sampleExtension,
