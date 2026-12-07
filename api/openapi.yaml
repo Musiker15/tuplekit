@@ -706,8 +706,8 @@ components:
         name: { type: string }
         bound: { type: string, description: "The server's text of the bound, such as FOR VALUES FROM (1) TO (10) or DEFAULT" }
         partitioned: { type: boolean, description: "The partition has partitions itself" }
-        estimated_rows: { type: integer, format: int64, description: "Sum over the leaf partitions; -1 when unknown or when some lie in schemas the user may not see" }
-        size_bytes: { type: integer, format: int64, description: "Sum over the leaf partitions; -1 when some lie in schemas the user may not see" }
+        estimated_rows: { type: integer, format: int64, description: "Sum over the leaf partitions; -1 when unknown or when partitions below it lie in schemas the user may not see" }
+        size_bytes: { type: integer, format: int64, description: "Sum over the leaf partitions; -1 when partitions below it lie in schemas the user may not see" }
     Partitioning:
       type: object
       required: [key, parent, partitions, more]

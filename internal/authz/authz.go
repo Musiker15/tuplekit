@@ -186,7 +186,8 @@ func (p Principal) CanSeeDatabase(connectionID, database string) bool {
 func (p Principal) VisibleSchemas(connectionID, database string) []string {
 	out := []string{}
 	for _, a := range p.Assignments {
-		if a.Role == Auditor || !matches(a.ConnectionID, connectionID) || !matches(a.Database, database) {
+		// The same rule as CanSeeSchema: a role that grants some data level.
+		if a.Role.level() == None || !matches(a.ConnectionID, connectionID) || !matches(a.Database, database) {
 			continue
 		}
 		if a.Schema == "" {

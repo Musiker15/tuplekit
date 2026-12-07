@@ -33,9 +33,10 @@ the object tree hid them, so they had no page at all.
   extension's name typed to confirm.
 - Partitions stay out of the object tree. The Structure tab of a partitioned
   table lists its direct partitions with bound, estimated rows and size,
-  capped at 1,000, and a partition names its parent. Partitions and parents
-  in schemas the user may not see are left out before the cap, and rows and
-  sizes that would include them are reported as unknown. A search for a
+  capped at 1,000, and a partition names its parent. Partitions in schemas
+  the user may not see are left out before the cap; a parent there keeps
+  its bound but is not named, and rows and sizes that would include hidden
+  partitions are reported as unknown. A search for a
   partition's exact name finds it, so its page can load.
 - The schema of an installed extension is only named to users who may see
   it.

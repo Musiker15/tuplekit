@@ -14,4 +14,12 @@ func TestCompareVersions(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{{"1.0", "1.00", -1}, {"1.00", "1.0", 1}, {"1.0", "1.0", 0}, {"", "1", -1}, {"1", "", 1}, {"", "", 0}} {
+		if got := compareVersions(c.a, c.b); got != c.want {
+			t.Errorf("compareVersions(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+		}
+	}
 }

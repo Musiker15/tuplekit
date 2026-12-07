@@ -61,15 +61,16 @@ partition shows what it is a partition of and its own bound. For a partition
 that has partitions itself, rows and size add up its partitions; if some of
 them lie in schemas you may not see, both stay unknown. Up to 1,000
 partitions are listed, and only those in schemas you may see. A parent in
-such a schema is not named. New partitions
-are created in the SQL editor; the designer deletes them like other tables.
+such a schema is not named. New partitions are created in the SQL editor;
+the designer deletes them like other tables.
 
 ### Extensions
 
 The last entry below a PostgreSQL database opens its extensions: the
 installed ones with their version and schema (if you may see it), and the
-ones the server offers. Anyone with a role in the database can see the list. Installing,
-updating and removing need the Developer role on the whole database,
+ones the server offers. Anyone with a role in the database can see the
+list. Installing, updating and removing need the Developer role on the
+whole database,
 because an extension puts objects into schemas and its scripts run with the
 rights of the connection's account.
 

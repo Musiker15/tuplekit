@@ -2096,12 +2096,12 @@ export interface components {
       partitioned: boolean;
       /**
        * Format: int64
-       * @description Sum over the leaf partitions; -1 when unknown or when some lie in schemas the user may not see
+       * @description Sum over the leaf partitions; -1 when unknown or when partitions below it lie in schemas the user may not see
        */
       estimated_rows: number;
       /**
        * Format: int64
-       * @description Sum over the leaf partitions; -1 when some lie in schemas the user may not see
+       * @description Sum over the leaf partitions; -1 when partitions below it lie in schemas the user may not see
        */
       size_bytes: number;
     };

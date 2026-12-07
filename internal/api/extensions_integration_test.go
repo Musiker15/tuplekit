@@ -107,6 +107,11 @@ func TestExtensionsAndPartitionsAgainstRealServers(t *testing.T) {
 			if len(part.Partitions) != 4 || part.Partitions[1].Name != "ev_2027" || part.Partitions[1].EstimatedRows != 2 || part.Partitions[1].SizeBytes <= 0 {
 				t.Fatalf("a role on the database sees every partition: %+v", part.Partitions)
 			}
+			// Below ev_2027, schemaDev sees only the partition in public.
+			partitions(schemaDev, "ev_2027").json(&part)
+			if len(part.Partitions) != 1 || part.Partitions[0].Name != "ev_2027_one" || part.Parent == nil || part.Parent.Name != "ev" {
+				t.Fatalf("ev_2027 for a schema role: %+v", part)
+			}
 			// A parent in a hidden schema is not named, the bound stays.
 			partitions(schemaDev, "hp_one").json(&part)
 			if part.Parent == nil || part.Parent.Name != "" || part.Parent.Schema != "" || part.Parent.Bound != "FOR VALUES IN (1)" {

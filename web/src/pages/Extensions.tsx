@@ -179,19 +179,21 @@ function ExtensionDialog({
                 ...versions.map((v) => ({ value: v, label: v })),
               ]}
             />
-            {action === "install" && ext.requires.length > 0 && (
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={choice.cascade}
-                  onChange={(e) => change({ cascade: e.target.checked })}
-                />
-                {/* The server lists what the default version needs. */}
-                {choice.version === "" || choice.version === ext.default
-                  ? t("ext.cascade", { list: ext.requires.join(", ") })
-                  : t("ext.cascade_any")}
-              </label>
-            )}
+            {action === "install" &&
+              (ext.requires.length > 0 ||
+                (choice.version !== "" && choice.version !== ext.default)) && (
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={choice.cascade}
+                    onChange={(e) => change({ cascade: e.target.checked })}
+                  />
+                  {/* The server lists what the default version needs. */}
+                  {choice.version === "" || choice.version === ext.default
+                    ? t("ext.cascade", { list: ext.requires.join(", ") })
+                    : t("ext.cascade_any")}
+                </label>
+              )}
             <div>
               <Button type="submit">{t("design.show_sql")}</Button>
             </div>
@@ -337,7 +339,11 @@ export function ExtensionsPage() {
                             </span>
                           )}
                         </td>
-                        <td className={`${td} font-mono`}>{x.schema}</td>
+                        <td className={`${td} font-mono`}>
+                          {x.schema || (
+                            <span className="font-sans text-muted">{t("ext.schema_hidden")}</span>
+                          )}
+                        </td>
                         <td className={td}>{x.comment}</td>
                         {writable && (
                           <td className={td}>

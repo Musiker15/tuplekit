@@ -1066,5 +1066,6 @@
   "error.unknown_schema": "This schema does not exist.",
   "ext.cascade_any": "Also install the extensions it needs",
   "part.parent_hidden": "A table in a schema you cannot see",
-  "part.size_unknown": "Unknown"
+  "part.size_unknown": "Unknown",
+  "ext.schema_hidden": "Not visible"
 }
