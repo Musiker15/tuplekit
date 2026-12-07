@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Server configuration: a page per connection lists the settings of the
+  database server with the server's explanation and when a change takes
+  effect. With the Developer role on the whole connection a setting can be
+  changed or reset after an SQL preview and a passkey or TOTP confirmation,
+  on PostgreSQL with `ALTER SYSTEM` and a reload, on MariaDB with
+  `SET GLOBAL`. Settings that can hold a password are masked.
+
 - Extensions of a PostgreSQL database: a page lists the installed ones and
   the ones the server offers. With the Developer role on the whole database
   they can be installed into a chosen schema and version, updated to another

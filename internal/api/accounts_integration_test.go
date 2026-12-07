@@ -407,7 +407,14 @@ func TestDatabaseAccountsAgainstRealServers(t *testing.T) {
 // auditStatements returns the statements the audit log recorded for account changes.
 func auditStatements(t *testing.T, e *env) []string {
 	t.Helper()
-	rows, err := e.db.QueryContext(context.Background(), "SELECT statement FROM audit_log WHERE action LIKE 'accounts.%'")
+	return auditStatementsOf(t, e, "accounts.")
+}
+
+// auditStatementsOf returns the statements the audit log keeps for the
+// actions that start with prefix.
+func auditStatementsOf(t *testing.T, e *env, prefix string) []string {
+	t.Helper()
+	rows, err := e.db.QueryContext(context.Background(), "SELECT statement FROM audit_log WHERE action LIKE ? || '%'", prefix)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -966,6 +966,63 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/config": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Settings of the database server (any role on the whole connection) */
+    get: operations["getConfig"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/config/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Show the statements that change a setting (Developer on the whole connection) */
+    post: operations["postConfigPreview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/config/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Change a setting as previewed (Developer on the whole connection, confirmed by passkey or TOTP) */
+    post: operations["postConfigApply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/accounts/apply": {
     parameters: {
       query?: never;
@@ -2049,6 +2106,43 @@ export interface components {
       /** @description PostgreSQL: the argument types of a function or procedure, or the table of a trigger */
       signature?: string;
       /** @description The object name, required on a production connection */
+      confirm?: string;
+      /** @description From the preview; required to apply */
+      fingerprint?: string;
+    };
+    ConfigSetting: {
+      name: string;
+      /** @description The value a new session gets; ******** for settings that can hold credentials */
+      value: string;
+      unit: string;
+      category: string;
+      /** @description The server's own explanation */
+      description: string;
+      /** @enum {string} */
+      type: "bool" | "integer" | "real" | "string" | "enum";
+      options: string[];
+      min: string;
+      max: string;
+      default: string;
+      source: string;
+      /** @description The value differs from the server's default */
+      changed: boolean;
+      /**
+       * @description When a change takes effect
+       * @enum {string}
+       */
+      applies: "now" | "new_sessions" | "restart" | "never";
+      pending_restart: boolean;
+      /** @description Takes several values separated by commas */
+      list: boolean;
+      sensitive: boolean;
+    };
+    ConfigChange: {
+      name: string;
+      value?: string;
+      /** @description Return the setting to the server's default */
+      reset?: boolean;
+      /** @description The setting's name, required on a production connection */
       confirm?: string;
       /** @description From the preview; required to apply */
       fingerprint?: string;
@@ -3761,6 +3855,93 @@ export interface operations {
             transactional: boolean;
           };
         };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getConfig: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Settings */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The user may change them: Developer on the whole connection */
+            writable: boolean;
+            /** @description A change survives a restart (PostgreSQL ALTER SYSTEM); MariaDB's SET GLOBAL does not */
+            persists: boolean;
+            settings: components["schemas"]["ConfigSetting"][];
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postConfigPreview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfigChange"];
+      };
+    };
+    responses: {
+      /** @description Statements */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            statements: components["schemas"]["Statement"][];
+            fingerprint: string;
+            confirm_required: boolean;
+            /** @enum {string} */
+            applies: "now" | "new_sessions" | "restart" | "never";
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postConfigApply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfigChange"];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       default: components["responses"]["Error"];
     };

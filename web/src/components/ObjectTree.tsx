@@ -9,6 +9,7 @@ import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
 import {
   accountsHref,
+  configHref,
   extensionsHref,
   exploreHref,
   newObjectHref,
@@ -17,7 +18,7 @@ import {
   serverHref,
 } from "../lib/explore";
 import { useLoad } from "../lib/useLoad";
-import { canManageAccounts, useSession } from "../session";
+import { canManageAccounts, canReadConfig, useSession } from "../session";
 import { EnvironmentBadge } from "./Shell";
 
 type DbList = Schemas["DatabaseList"];
@@ -516,6 +517,26 @@ export function ObjectTree() {
                     )}
                   </TreeItemContent>
                 </TreeItem>
+                {canReadConfig(session, c.id) && (
+                  <TreeItem
+                    key={`g:${c.id}`}
+                    id={`g:${c.id}`}
+                    textValue={t("tree.config")}
+                    href={configHref(c.id)}
+                    className={itemClass}
+                  >
+                    <TreeItemContent>
+                      {({ level }) => (
+                        <span
+                          style={indent(level)}
+                          className="flex min-w-0 items-center gap-2 pl-5 text-accent"
+                        >
+                          {t("tree.config")}
+                        </span>
+                      )}
+                    </TreeItemContent>
+                  </TreeItem>
+                )}
                 {canManageAccounts(session, c.id) && (
                   <TreeItem
                     key={`u:${c.id}`}

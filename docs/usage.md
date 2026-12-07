@@ -237,6 +237,33 @@ happens on the database server.
   MariaDB lists other accounts' sessions only with `PROCESS` and without it
   leaves out transactions, locks and who blocks whom; the page says so.
 
+## Server configuration
+
+"Configuration" at the end of a connection in the object tree lists the
+settings of the database server: PostgreSQL's `pg_settings`, MariaDB's
+global variables. Each one shows its value with the unit, the server's own
+explanation and when a change takes effect: at once, for new sessions, after
+a restart, or not while the server runs. A search, the categories
+(PostgreSQL) and "Only changed settings" narrow the list.
+
+- Reading needs any role on the whole connection, because the settings
+  belong to the whole server. Settings that can hold a password, such as
+  `primary_conninfo`, are shown as `********`.
+- With the Owner, Admin or Developer role on the whole connection,
+  "Change" sets a new value or resets the setting to the server's default.
+  Tuplekit checks the value against the setting's type, list of choices and
+  limits, shows the statement, and asks for your passkey or a TOTP code
+  before it runs. On a production connection you also type the setting's
+  name.
+- PostgreSQL saves the change with `ALTER SYSTEM` in `postgresql.auto.conf`
+  and reloads the configuration. Settings marked "After a restart" are saved
+  but wait for the next restart; the page lists them until then.
+- MariaDB changes the value with `SET GLOBAL`. It is lost when the server
+  restarts, so put lasting changes in the server's configuration file too.
+- The database account needs the right to change settings: a PostgreSQL
+  superuser or the `ALTER SYSTEM` privilege for the setting, on MariaDB
+  `SUPER` or `SYSTEM_VARIABLES_ADMIN`. Otherwise the server refuses.
+
 ## Database users
 
 "Database users" at the end of a connection in the object tree lists the

@@ -673,6 +673,35 @@ components:
         signature: { type: string, description: "PostgreSQL: the argument types of a function or procedure, or the table of a trigger" }
         confirm: { type: string, description: "The object name, required on a production connection" }
         fingerprint: { type: string, description: From the preview; required to apply }
+    ConfigSetting:
+      type: object
+      required: [name, value, unit, category, description, type, options, min, max, default, source, changed, applies, pending_restart, list, sensitive]
+      properties:
+        name: { type: string }
+        value: { type: string, description: "The value a new session gets; ******** for settings that can hold credentials" }
+        unit: { type: string }
+        category: { type: string }
+        description: { type: string, description: The server's own explanation }
+        type: { type: string, enum: [bool, integer, real, string, enum] }
+        options: { type: array, items: { type: string } }
+        min: { type: string }
+        max: { type: string }
+        default: { type: string }
+        source: { type: string }
+        changed: { type: boolean, description: The value differs from the server's default }
+        applies: { type: string, enum: [now, new_sessions, restart, never], description: When a change takes effect }
+        pending_restart: { type: boolean }
+        list: { type: boolean, description: Takes several values separated by commas }
+        sensitive: { type: boolean }
+    ConfigChange:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        value: { type: string }
+        reset: { type: boolean, description: Return the setting to the server's default }
+        confirm: { type: string, description: "The setting's name, required on a production connection" }
+        fingerprint: { type: string, description: From the preview; required to apply }
     Extension:
       type: object
       required: [name, installed, default, versions, updates, schema, comment, requires, superuser]
@@ -1721,6 +1750,57 @@ paths:
                         name: { type: string }
                         object: { $ref: "#/components/schemas/ObjectRef" }
                   transactional: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/config:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getConfig
+      summary: Settings of the database server (any role on the whole connection)
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [writable, persists, settings]
+                properties:
+                  writable: { type: boolean, description: "The user may change them: Developer on the whole connection" }
+                  persists: { type: boolean, description: "A change survives a restart (PostgreSQL ALTER SYSTEM); MariaDB's SET GLOBAL does not" }
+                  settings: { type: array, items: { $ref: "#/components/schemas/ConfigSetting" } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/config/preview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postConfigPreview
+      summary: Show the statements that change a setting (Developer on the whole connection)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ConfigChange" } } }
+      responses:
+        "200":
+          description: Statements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statements, fingerprint, confirm_required, applies]
+                properties:
+                  statements: { type: array, items: { $ref: "#/components/schemas/Statement" } }
+                  fingerprint: { type: string }
+                  confirm_required: { type: boolean }
+                  applies: { type: string, enum: [now, new_sessions, restart, never] }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/config/apply:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postConfigApply
+      summary: Change a setting as previewed (Developer on the whole connection, confirmed by passkey or TOTP)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ConfigChange" } } }
+      responses:
+        "204": { description: Changed }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/accounts/apply:
     parameters: [{ $ref: "#/components/parameters/id" }]

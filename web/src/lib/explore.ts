@@ -41,6 +41,11 @@ export function serverHref(connectionId: string): string {
   return `/server?${new URLSearchParams({ c: connectionId }).toString()}`;
 }
 
+/** The settings of a connection's database server. */
+export function configHref(connectionId: string): string {
+  return `/config?${new URLSearchParams({ c: connectionId }).toString()}`;
+}
+
 /** The page with the database users and roles of a connection's server. */
 export function accountsHref(connectionId: string): string {
   return `/accounts?${new URLSearchParams({ c: connectionId }).toString()}`;

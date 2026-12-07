@@ -99,6 +99,9 @@ var expected = map[string][]string{
 	"accounts.grants":                 designers,
 	"accounts.preview":                designers,
 	"accounts.apply":                  designers,
+	"config.get":                      dataRoleUsers,
+	"config.preview":                  designers,
+	"config.apply":                    designers,
 	"server.sessions":                 designers,
 	"server.stop":                     designers,
 	"server.sizes":                    dataRoleUsers,
@@ -133,7 +136,8 @@ var hiddenAs404 = map[string]bool{
 	"explore.schema_objects": true, "explore.schema_object": true, "ddl.object_drop_preview": true, "ddl.object_drop_apply": true,
 	"ddl.definition_preview": true, "ddl.definition_apply": true, "ddl.object_action_preview": true, "ddl.object_action_apply": true,
 	"explore.definition_options": true,
-	"explore.extensions":         true, "ddl.extension_preview": true, "ddl.extension_apply": true, "explore.partitions": true,
+	"config.get":                 true, "config.preview": true, "config.apply": true,
+	"explore.extensions": true, "ddl.extension_preview": true, "ddl.extension_apply": true, "explore.partitions": true,
 }
 
 // sampleQuery and sampleBody make requests that pass validation, so the
@@ -173,6 +177,8 @@ var sampleBody = map[string]any{
 	"ddl.definition_apply":      sampleDefinition,
 	"ddl.object_action_preview": sampleAction,
 	"ddl.object_action_apply":   sampleAction,
+	"config.preview":            map[string]any{"name": "work_mem", "value": "8MB"},
+	"config.apply":              map[string]any{"name": "work_mem", "value": "8MB"},
 	"ddl.extension_preview":     sampleExtension,
 	"ddl.extension_apply":       sampleExtension,
 	"sql.saved_create":          map[string]any{"name": "q", "sql": "SELECT 1"},

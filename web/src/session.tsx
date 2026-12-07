@@ -30,6 +30,16 @@ export function can(
  * Database users belong to the whole server, so managing them needs a role
  * with structure rights on the whole connection. The server checks this too.
  */
+/** Server settings: any data role on the whole connection may read them. */
+export function canReadConfig(session: Session, connectionId: string) {
+  return (session.user?.roles ?? []).some(
+    (r) =>
+      ["owner", "admin", "developer", "editor", "viewer"].includes(r.role) &&
+      (!r.connection_id || r.connection_id === connectionId) &&
+      !r.database,
+  );
+}
+
 export function canManageAccounts(session: Session, connectionId: string) {
   return (session.user?.roles ?? []).some(
     (r) =>
