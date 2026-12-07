@@ -20,11 +20,14 @@ append-only audit log.
 
 ## Status
 
-Version 0.1 is the first release. It covers day-to-day data work on PostgreSQL
-and MariaDB: the object tree, the data table, the SQL editor, the table
-designer and import and export, with sign-in, roles and the audit log. Server
-administration comes in later milestones. Tuplekit has not had an external
-security review yet; that is planned before version 1.0. The full plan is in
+Version 0.2 covers day-to-day data work and running PostgreSQL and MariaDB
+servers: the object tree, the data table, the SQL editor, the table designer,
+import and export, database users and privileges, the server overview,
+configuration, maintenance, backups with restore tests and query analysis,
+with sign-in, roles and the audit log. Comfort features such as a command
+palette, schema comparison and replication status come in later milestones.
+Tuplekit has not had an external security review yet; that is planned before
+version 1.0. The full plan is in
 [docs/PLAN.md](docs/PLAN.md) (German).
 
 ## Quick start for developers
