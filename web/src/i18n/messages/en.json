@@ -1290,7 +1290,7 @@
   "rls.force": "Hold the owner to it",
   "rls.no_force": "Exempt the owner",
   "rls.new": "New policy in the SQL editor",
-  "rls.template_hint": "Adjust name, command, roles and conditions, then run the statement.",
+  "rls.template_hint": "Adjust name, command, roles and conditions, then run the statement. As written, the policy lets no row through.",
   "rls.policies": "Policies",
   "rls.no_policies": "The table has no policies.",
   "rls.no_policies_on": "The table has no policies. While row-level security is on, nobody but the owner sees a row.",

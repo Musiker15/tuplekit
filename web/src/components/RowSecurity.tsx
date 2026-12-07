@@ -149,6 +149,11 @@ function ChangeDialog({
   );
 }
 
+/** A name for the template, always quoted, so reserved words and upper case work. */
+export function pgIdent(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`;
+}
+
 /** A policy name or role as plain text; "public" means every role. */
 function roleText(t: ReturnType<typeof useT>, roles: string[]): string {
   return roles.map((r) => (r === "public" ? t("rls.all_roles") : r)).join(", ");
@@ -176,8 +181,8 @@ export function RowSecurity({ target }: { target: ObjectRef }) {
   const th = "py-2 pr-3 text-left font-semibold";
   const td = "py-2 pr-3 align-top";
   const template = () => {
-    const name = `${target.s ?? "public"}.${target.o ?? ""}`;
-    return `-- ${t("rls.template_hint")}\nCREATE POLICY own_rows ON ${name}\n  FOR SELECT\n  TO PUBLIC\n  USING (true);\n`;
+    const name = `${pgIdent(target.s ?? "public")}.${pgIdent(target.o ?? "")}`;
+    return `-- ${t("rls.template_hint")}\nCREATE POLICY new_policy ON ${name}\n  FOR SELECT\n  TO PUBLIC\n  USING (false);\n`;
   };
   return (
     <Section title={t("rls.title")} description={t("rls.intro")}>

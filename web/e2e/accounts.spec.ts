@@ -94,7 +94,7 @@ test("database users: create a user, grant and revoke a privilege, delete it", a
     "Grant privileges",
     `ALTER DEFAULT PRIVILEGES FOR ROLE "tuplekit" IN SCHEMA "shop" GRANT SELECT ON TABLES TO "${user}"`,
   );
-  const defaults = page.getByRole("row").filter({ hasText: "tuplekit → shop.*" });
+  const defaults = page.getByRole("row").filter({ hasText: "tuplekit (shop.*)" });
   await expect(defaults).toBeVisible();
   await defaults.getByRole("button", { name: /^Revoke/ }).click();
   await runChange(

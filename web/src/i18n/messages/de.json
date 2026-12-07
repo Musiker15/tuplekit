@@ -1290,7 +1290,7 @@
   "rls.force": "Auch für den Eigentümer",
   "rls.no_force": "Eigentümer ausnehmen",
   "rls.new": "Neue Richtlinie im SQL-Editor",
-  "rls.template_hint": "Name, Befehl, Rollen und Bedingungen anpassen, dann das Statement ausführen.",
+  "rls.template_hint": "Name, Befehl, Rollen und Bedingungen anpassen, dann das Statement ausführen. So wie sie dasteht, lässt die Richtlinie keine Zeile durch.",
   "rls.policies": "Richtlinien",
   "rls.no_policies": "Die Tabelle hat keine Richtlinien.",
   "rls.no_policies_on": "Die Tabelle hat keine Richtlinien. Solange die Zeilensicherheit an ist, sieht außer dem Eigentümer niemand eine Zeile.",

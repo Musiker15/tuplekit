@@ -96,6 +96,11 @@ func (a *API) planRowSecurity(ctx context.Context, r *http.Request, rc *Req, in 
 	if in.Table == "" || len(in.Table) > 128 || len(in.Policy) > 128 {
 		return nil, invalid("table", "table and policy are at most 128 bytes")
 	}
+	switch in.Action {
+	case ddl.EnableRowSecurity, ddl.DisableRowSecurity, ddl.ForceRowSecurity, ddl.NoForceRowSecurity, ddl.DropPolicy:
+	default:
+		return nil, invalid("action", "unknown action")
+	}
 	rc.Target += " table:" + in.Table + " action:" + in.Action
 	if in.Policy != "" {
 		rc.Target += " policy:" + in.Policy

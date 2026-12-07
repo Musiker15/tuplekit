@@ -91,7 +91,7 @@ function objectText(engine: Engine, o: ObjectRef): string {
     case "all_sequences":
       return `${q(o.schema)}.*`;
     default:
-      if (isDefault(o.kind)) return `${q(o.name)} → ${o.schema ? `${o.schema}.*` : "*"}`;
+      if (isDefault(o.kind)) return `${q(o.name)} (${o.schema ? `${q(o.schema)}.*` : "*"})`;
       return engine === "mariadb" ? `${q(o.database)}.${q(o.name)}` : `${q(o.schema)}.${q(o.name)}`;
   }
 }
@@ -882,15 +882,20 @@ function Privileges({
                   </td>
                   <td className="py-2">
                     <div className="flex flex-wrap gap-2">
-                      {!account.system && g.privilege !== "USAGE" && (
-                        <Button onPress={() => revoke(g, false)}>
-                          {t("acc.revoke")}
-                          <span className="sr-only">
-                            {" "}
-                            {g.privilege} {objectText(engine, g.object)}
-                          </span>
-                        </Button>
-                      )}
+                      {/* MariaDB's USAGE on *.* only means "no privileges"; other
+                          default privileges than the offered kinds cannot be
+                          revoked here. */}
+                      {!account.system &&
+                        !(g.object.kind === "global" && g.privilege === "USAGE") &&
+                        g.object.kind !== "default_other" && (
+                          <Button onPress={() => revoke(g, false)}>
+                            {t("acc.revoke")}
+                            <span className="sr-only">
+                              {" "}
+                              {g.privilege} {objectText(engine, g.object)}
+                            </span>
+                          </Button>
+                        )}
                       {!account.system && g.grant_option && (
                         <Button onPress={() => revoke(g, true)}>
                           {t("acc.revoke_grant_option")}

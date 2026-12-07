@@ -70,14 +70,14 @@ test("switches row-level security, adds and deletes a policy", async ({ page, br
   await page.getByRole("tab", { name: "Structure" }).click();
   const policy = section
     .getByRole("row")
-    .filter({ has: page.getByRole("rowheader", { name: "own_rows" }) });
+    .filter({ has: page.getByRole("rowheader", { name: "new_policy" }) });
   await expect(policy).toContainText("SELECT");
   await expect(policy).toContainText("Permissive (OR)");
   if (browserName === "chromium") await expectAccessible(page, "row-level security");
 
-  await section.getByRole("button", { name: "Delete policy own_rows" }).click();
-  await change(page, "Delete policy own_rows", `DROP POLICY "own_rows" ON "shop"."${table}"`);
-  await expect(section.getByRole("rowheader", { name: "own_rows" })).toHaveCount(0);
+  await section.getByRole("button", { name: "Delete policy new_policy" }).click();
+  await change(page, "Delete policy new_policy", `DROP POLICY "new_policy" ON "shop"."${table}"`);
+  await expect(section.getByRole("rowheader", { name: "new_policy" })).toHaveCount(0);
 
   await section.getByRole("button", { name: "Switch off" }).click();
   await change(page, "Switch off", `ALTER TABLE "shop"."${table}" DISABLE ROW LEVEL SECURITY`);
