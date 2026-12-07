@@ -126,8 +126,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in a string with backslash escapes keeps the string open, MariaDB's `--`
   needs a space after it, dollar tags may contain any letter, and a `SET`
   of the string mode changes how the rest of the file is read.
-- Object pages no longer link to the SQL editor for users whose role covers
-  only one schema; the editor would refuse them anyway.
+- The table page and the row-level security section no longer link to the
+  SQL editor for users whose role covers only one schema; the editor would
+  refuse them anyway.
 - `DO` blocks on PostgreSQL need the Developer role on the whole
   connection. They counted as data changes, so an Editor could run DDL
   inside one.

@@ -37,6 +37,7 @@ import {
 } from "../lib/explore";
 import { useTreeRefresh } from "../lib/tree";
 import { useLoad } from "../lib/useLoad";
+import { canUseSqlEditor, useSession } from "../session";
 
 type Preview = {
   statements: Schemas["Statement"][];
@@ -644,6 +645,7 @@ export function ObjectEditorPage({ mode }: { mode: "new" | "edit" }) {
 function ObjectEditor({ mode, search }: { mode: "new" | "edit"; search: string }) {
   const t = useT();
   const navigate = useNavigate();
+  const { session } = useSession();
   const refreshTree = useTreeRefresh();
   const objectRef = useMemo(
     () => (mode === "edit" ? parseObjectRef(search) : null),
@@ -707,11 +709,13 @@ function ObjectEditor({ mode, search }: { mode: "new" | "edit"; search: string }
           title={mode === "new" ? t("obj.new_title") : t("obj.edit_title", { name: o })}
         />
         <Alert>{t("obj.mariadb_hint")}</Alert>
-        <p>
-          <Link to={sqlHref({ c, d, s })} className="text-accent underline">
-            {t("explore.open_sql")}
-          </Link>
-        </p>
+        {canUseSqlEditor(session, c, data.conn.engine, d) && (
+          <p>
+            <Link to={sqlHref({ c, d, s })} className="text-accent underline">
+              {t("explore.open_sql")}
+            </Link>
+          </p>
+        )}
       </>
     );
   }

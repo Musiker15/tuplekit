@@ -26,11 +26,14 @@ export function can(
   return session.permissions.includes(permission);
 }
 
+/** The roles that give access to data; auditor only reads the audit log. */
+const dataRoles = ["owner", "admin", "developer", "editor", "viewer"];
+
 /** Server settings: any data role on the whole connection may read them. */
 export function canReadConfig(session: Session, connectionId: string) {
   return (session.user?.roles ?? []).some(
     (r) =>
-      ["owner", "admin", "developer", "editor", "viewer"].includes(r.role) &&
+      dataRoles.includes(r.role) &&
       (!r.connection_id || r.connection_id === connectionId) &&
       !r.database,
   );
@@ -50,7 +53,7 @@ export function canUseSqlEditor(
 ) {
   return (session.user?.roles ?? []).some(
     (r) =>
-      ["owner", "admin", "developer", "editor", "viewer"].includes(r.role) &&
+      dataRoles.includes(r.role) &&
       (!r.connection_id || r.connection_id === connectionId) &&
       !r.schema &&
       (!r.database || (engine === "postgres" && r.database === database)),

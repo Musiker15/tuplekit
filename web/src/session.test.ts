@@ -60,6 +60,21 @@ describe("SQL editor access", () => {
     ).toBe(true);
   });
 
+  it("counts any role that covers the database", () => {
+    expect(
+      canUseSqlEditor(
+        session(
+          { role: "developer", connection_id: "c", database: "shop", schema: "public" },
+          { role: "viewer", connection_id: "c", database: "shop" },
+        ),
+        "c",
+        "postgres",
+        "shop",
+      ),
+    ).toBe(true);
+    expect(canUseSqlEditor(session({ role: "owner" }), "c", "mariadb", "shop")).toBe(true);
+  });
+
   it("ignores roles on other connections and roles without data rights", () => {
     expect(
       canUseSqlEditor(session({ role: "viewer", connection_id: "x" }), "c", "postgres", "shop"),
