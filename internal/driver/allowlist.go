@@ -86,6 +86,39 @@ func (a *AllowList) Check(host string) error {
 	return ErrHostNotAllowed
 }
 
+// Resolve checks host like Dialer does and returns the address an external
+// program should connect to: the host itself when it is an allowed address
+// or a listed name, otherwise the first resolved address after every
+// resolved address was checked, so the program cannot be sent elsewhere by
+// DNS. It returns ErrHostNotAllowed for hosts outside the list.
+func (a *AllowList) Resolve(ctx context.Context, r Resolver, host string) (string, error) {
+	if r == nil {
+		r = net.DefaultResolver
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if !a.ipAllowed(ip) {
+			return "", fmt.Errorf("%w: %s", ErrHostNotAllowed, host)
+		}
+		return host, nil
+	}
+	if a.nameAllowed(host) {
+		return host, nil
+	}
+	ips, err := r.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return "", err
+	}
+	if len(ips) == 0 {
+		return "", fmt.Errorf("%w: %s", ErrHostNotAllowed, host)
+	}
+	for _, ip := range ips {
+		if !a.ipAllowed(ip) {
+			return "", fmt.Errorf("%w: %s resolves to %s", ErrHostNotAllowed, host, ip)
+		}
+	}
+	return ips[0].Unmap().String(), nil
+}
+
 // Resolver looks up host names; net.DefaultResolver in production.
 type Resolver interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)

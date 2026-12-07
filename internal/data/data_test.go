@@ -5,6 +5,7 @@ package data
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/Musiker15/tuplekit/internal/authz"
 	"github.com/Musiker15/tuplekit/internal/secrets"
@@ -41,17 +42,23 @@ func TestRotateSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	fileKey, _ := oldRing.Encrypt(AADBackupKey("b1"), []byte("file-key"))
+	if err := s.CreateBackup(ctx, &Backup{ID: "b1", ConnectionID: "c1", Database: "shop", Engine: "postgres",
+		Status: JobDone, CreatedBy: "alice", StartedAt: time.Now(), File: "c1/b1.tkbk", FileKey: fileKey}); err != nil {
+		t.Fatal(err)
+	}
+
 	both, _ := secrets.NewKeyring(newKey, oldKey)
 	n, err := s.RotateSecrets(ctx, both)
-	if err != nil || n != 3 {
+	if err != nil || n != 4 {
 		t.Fatalf("rotate: %d %v", n, err)
 	}
 	newOnly, _ := secrets.NewKeyring(newKey)
 	total, failed, err := s.CheckSecrets(ctx, newOnly)
-	if err != nil || total != 3 || failed != 0 {
+	if err != nil || total != 4 || failed != 0 {
 		t.Fatalf("after rotation: total %d failed %d err %v", total, failed, err)
 	}
-	if _, failed, _ := s.CheckSecrets(ctx, oldRing); failed != 3 {
+	if _, failed, _ := s.CheckSecrets(ctx, oldRing); failed != 4 {
 		t.Fatal("old key must no longer decrypt anything")
 	}
 }

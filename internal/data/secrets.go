@@ -50,6 +50,8 @@ var encryptedColumns = []encryptedColumn{
 		func(k []string) string { return AADUserTOTP(k[0]) }, 1, scanKeys(1)},
 	{`SELECT id, secret FROM connections WHERE secret IS NOT NULL`, `UPDATE connections SET secret = ? WHERE id = ?`,
 		func(k []string) string { return AADConnection(k[0]) }, 1, scanKeys(1)},
+	{`SELECT id, file_key FROM backups`, `UPDATE backups SET file_key = ? WHERE id = ?`,
+		func(k []string) string { return AADBackupKey(k[0]) }, 1, scanKeys(1)},
 	{`SELECT user_id, connection_id, secret FROM user_connection_credentials`, `UPDATE user_connection_credentials SET secret = ? WHERE user_id = ? AND connection_id = ?`,
 		func(k []string) string { return AADUserCredential(k[0], k[1]) }, 2, scanKeys(2)},
 }

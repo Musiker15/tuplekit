@@ -78,6 +78,10 @@ German texts avoid addressing the user directly: "Tabelle löschen", not
 | event | Event | MariaDB, a scheduled statement |
 | restart (a sequence) | neu starten | Sets the value a sequence returns next |
 | refresh (a materialized view) | aktualisieren | Runs its query again |
+| backup | Backup | A logical dump of one database |
+| restore | wiederherstellen, Wiederherstellung | |
+| restore test | Test der Wiederherstellung | Restores into a temporary database |
+| schedule (backups) | Zeitplan | |
 | maintenance | Wartung | VACUUM, ANALYZE, REINDEX, OPTIMIZE, CHECK, REPAIR |
 | setting (server) | Einstellung | A PostgreSQL parameter or MariaDB system variable |
 | configuration (server) | Konfiguration | The page with the server's settings; "Serverkonfiguration" as its title |

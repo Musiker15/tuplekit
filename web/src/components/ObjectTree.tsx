@@ -9,6 +9,7 @@ import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
 import {
   accountsHref,
+  backupsHref,
   configHref,
   extensionsHref,
   exploreHref,
@@ -300,7 +301,7 @@ export function ObjectTree() {
         ["n", t("tree.new_table"), newTableHref({ c: c.id, d, s })],
         ...(c.engine === "postgres"
           ? ([["m", t("tree.new_object"), newObjectHref({ c: c.id, d, s })]] as const)
-          : []),
+          : ([["b", t("tree.backups"), backupsHref(c.id, d)]] as const)),
       ] as const
     ).map(([prefix, label, href]) => (
       <TreeItem
@@ -472,13 +473,20 @@ export function ObjectTree() {
                                 </TreeItem>
                               );
                             }),
-                            ...(schemas && c.engine === "postgres"
-                              ? [
+                            ...(schemas
+                              ? (
+                                  [
+                                    ...(c.engine === "postgres"
+                                      ? [["x", t("tree.extensions"), extensionsHref(c.id, db.name)]]
+                                      : []),
+                                    ["b", t("tree.backups"), backupsHref(c.id, db.name)],
+                                  ] as [string, string, string][]
+                                ).map(([prefix, label, href]) => (
                                   <TreeItem
-                                    key={`x:${dk}`}
-                                    id={`x:${dk}`}
-                                    textValue={t("tree.extensions")}
-                                    href={extensionsHref(c.id, db.name)}
+                                    key={`${prefix}:${dk}`}
+                                    id={`${prefix}:${dk}`}
+                                    textValue={label}
+                                    href={href}
                                     className={itemClass}
                                   >
                                     <TreeItemContent>
@@ -487,12 +495,12 @@ export function ObjectTree() {
                                           style={indent(level)}
                                           className="flex min-w-0 items-center gap-2 pl-7 text-accent"
                                         >
-                                          {t("tree.extensions")}
+                                          {label}
                                         </span>
                                       )}
                                     </TreeItemContent>
-                                  </TreeItem>,
-                                ]
+                                  </TreeItem>
+                                ))
                               : []),
                           ]
                         : objectItems(c, db.name, "", dk)}

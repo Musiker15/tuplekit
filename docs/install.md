@@ -53,9 +53,12 @@ Back up `/etc/tuplekit/master.key` separately from `/var/lib/tuplekit`. A
 backup that holds both is as good as an unencrypted one, and without the key
 the stored database passwords are lost.
 
-For backups of the managed databases later on, install the client tools:
-`postgresql-client` (from the PGDG repository for current versions) and
-`mariadb-client`.
+For backups of the managed databases, install the client tools:
+`postgresql-client-<version>` from the PGDG repository and `mariadb-client`.
+`pg_dump` has to be at least as new as the newest PostgreSQL server you
+back up; Tuplekit uses the newest version under `/usr/lib/postgresql`.
+The backup files go to `/var/lib/tuplekit/backups`, encrypted; reading them
+needs the master key, so keep that key when you move the data directory.
 
 ## Docker
 

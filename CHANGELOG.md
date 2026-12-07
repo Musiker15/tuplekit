@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Backups: logical backups of a database with `pg_dump` or `mariadb-dump`
+  as background jobs, with progress and a stop button. Files are stored
+  encrypted with a key per file. They can be downloaded and restored after
+  a passkey or TOTP confirmation, and a restore test restores into a
+  temporary database and counts the tables. Schedules run backups daily,
+  weekly or every few hours and keep the newest ones. `rotate-key` also
+  re-encrypts the backup keys.
+
 - Table maintenance in the Structure tab: `VACUUM`, `ANALYZE`, `VACUUM
   (FULL)` and `REINDEX` (also without locking) on PostgreSQL, `ANALYZE`,
   `CHECK`, `OPTIMIZE` and `REPAIR TABLE` on MariaDB, for the Developer role,

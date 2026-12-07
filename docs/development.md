@@ -40,7 +40,18 @@ scripts/go.sh vet ./...
 ```
 
 Integration tests start real database servers with testcontainers. They need
-access to the Docker socket, which `scripts/go.sh` mounts.
+access to the Docker socket, which `scripts/go.sh` mounts. The backup tests
+also need `pg_dump` and `mariadb-dump`; the toolbox image has them, and
+without them those tests are skipped unless `TUPLEKIT_REQUIRE_DUMP_TOOLS` is
+set, as in the CI:
+
+```sh
+docker compose build toolbox
+GO_IMAGE=tuplekit-toolbox TUPLEKIT_REQUIRE_DUMP_TOOLS=1 scripts/go.sh test -tags integration ./...
+```
+
+The browser test for backups runs a backup only with `E2E_DUMP_TOOLS=1`,
+where `pg_dump` is installed next to the Tuplekit server.
 
 Frontend checks, run in `web/`:
 

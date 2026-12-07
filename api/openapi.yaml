@@ -28,6 +28,11 @@ components:
       in: path
       required: true
       schema: { type: string }
+    backup:
+      name: backup
+      in: path
+      required: true
+      schema: { type: string }
     database:
       name: database
       in: query
@@ -703,6 +708,55 @@ components:
               type: { type: string }
               text: { type: string }
         duration_ms: { type: integer, format: int64 }
+    BackupRun:
+      type: object
+      required: [id, backup_id, kind, target_database, status, created_by, started_at, finished_at, detail, log, progress_bytes]
+      properties:
+        id: { type: string }
+        backup_id: { type: string }
+        kind: { type: string, enum: [restore, test] }
+        target_database: { type: string }
+        status: { type: string, enum: [running, done, failed, cancelled] }
+        created_by: { type: string }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        detail: { type: string, description: "A test: the number of tables restored; otherwise the error" }
+        log: { type: string, description: The end of the program's output }
+        progress_bytes: { type: integer, format: int64 }
+    Backup:
+      type: object
+      required: [id, connection_id, database, engine, schedule_id, status, created_by, started_at, finished_at, size_bytes, tool, log, error, progress_bytes, runs]
+      properties:
+        id: { type: string }
+        connection_id: { type: string }
+        database: { type: string }
+        engine: { type: string, enum: [postgres, mariadb] }
+        schedule_id: { type: string, description: Empty for a backup started by hand }
+        status: { type: string, enum: [running, done, failed, cancelled] }
+        created_by: { type: string }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        size_bytes: { type: integer, format: int64, description: Size of the encrypted file }
+        tool: { type: string, description: The dump program and its version }
+        log: { type: string, description: The end of the program's output }
+        error: { type: string }
+        progress_bytes: { type: integer, format: int64, description: Bytes written so far while it runs }
+        runs: { type: array, items: { $ref: "#/components/schemas/BackupRun" } }
+    BackupSchedule:
+      type: object
+      required: [id, connection_id, database, every_hours, at_minute, weekday, keep, enabled, created_by, created_at, last_run_at]
+      properties:
+        id: { type: string }
+        connection_id: { type: string }
+        database: { type: string }
+        every_hours: { type: integer, description: "Above 0: every that many hours; 0: once a day at at_minute" }
+        at_minute: { type: integer, description: "Minutes after midnight, UTC" }
+        weekday: { type: integer, description: "-1 every day, 0 Sunday to 6 Saturday" }
+        keep: { type: integer, description: How many of its backups to keep }
+        enabled: { type: boolean }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        last_run_at: { type: string, format: date-time }
     ConfigSetting:
       type: object
       required: [name, value, unit, category, description, type, options, min, max, default, source, changed, applies, pending_restart, list, sensitive]
@@ -1815,6 +1869,148 @@ paths:
         "200":
           description: Done
           content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceResult" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/backups:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getBackups
+      summary: Backups of a database with their restores and tests (any role on the whole database)
+      parameters: [{ $ref: "#/components/parameters/database" }]
+      responses:
+        "200":
+          description: Backups
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [writable, can_test, can_schedule, production, schedule, backups]
+                properties:
+                  writable: { type: boolean, description: "Developer on the whole database: create, delete, restore, schedule" }
+                  can_test: { type: boolean, description: "Developer on the whole connection: restore tests create a database" }
+                  can_schedule: { type: boolean, description: The connection has a stored account }
+                  production: { type: boolean }
+                  schedule:
+                    oneOf: [{ $ref: "#/components/schemas/BackupSchedule" }, { type: "null" }]
+                  backups: { type: array, items: { $ref: "#/components/schemas/Backup" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: postBackup
+      summary: Start a backup of a database (Developer on the whole database)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [database]
+              properties:
+                database: { type: string }
+      responses:
+        "202":
+          description: Started
+          content:
+            application/json:
+              schema: { type: object, required: [id], properties: { id: { type: string } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/backups/{backup}:
+    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/backup" }]
+    delete:
+      operationId: deleteBackup
+      summary: Delete a backup and its file (Developer on the whole database)
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/backups/{backup}/cancel:
+    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/backup" }]
+    post:
+      operationId: postBackupCancel
+      summary: Stop a running backup, or one of its restores or tests (Developer on the whole database)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                run: { type: string, description: A restore or test of the backup; empty stops the backup }
+      responses:
+        "204": { description: Stopping }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/backups/{backup}/download:
+    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/backup" }]
+    get:
+      operationId: getBackupDownload
+      summary: Download a finished backup, decrypted (any role on the whole database, confirmed by passkey or TOTP)
+      parameters:
+        - { name: check, in: query, description: "1 answers 204 when the download may start, without sending it", schema: { type: string } }
+      responses:
+        "204": { description: The download may start (check=1) }
+        "200":
+          description: The dump (PostgreSQL custom format or MariaDB SQL)
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/backups/{backup}/restore:
+    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/backup" }]
+    post:
+      operationId: postBackupRestore
+      summary: Restore a backup into a database of the connection (Developer on it, confirmed by passkey or TOTP)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [database, confirm]
+              properties:
+                database: { type: string, description: The database to restore into }
+                confirm: { type: string, description: "The same database name, typed again" }
+      responses:
+        "202":
+          description: Started
+          content:
+            application/json:
+              schema: { type: object, required: [id], properties: { id: { type: string } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/backups/{backup}/test:
+    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/backup" }]
+    post:
+      operationId: postBackupTest
+      summary: Restore a backup into a temporary database and count its tables (Developer on the whole connection)
+      responses:
+        "202":
+          description: Started
+          content:
+            application/json:
+              schema: { type: object, required: [id], properties: { id: { type: string } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/backup-schedule:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    put:
+      operationId: putBackupSchedule
+      summary: Set the backup schedule of a database (Developer on the whole database)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [database, keep]
+              properties:
+                database: { type: string }
+                every_hours: { type: integer }
+                at_minute: { type: integer }
+                weekday: { type: integer }
+                keep: { type: integer }
+                enabled: { type: boolean }
+      responses:
+        "204": { description: Saved }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteBackupSchedule
+      summary: Remove the backup schedule of a database; its backups stay (Developer on the whole database)
+      parameters: [{ $ref: "#/components/parameters/database" }]
+      responses:
+        "204": { description: Removed }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/config:
     parameters: [{ $ref: "#/components/parameters/id" }]

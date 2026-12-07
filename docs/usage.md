@@ -208,6 +208,44 @@ schema in the object tree creates a table.
 - Dropping a table or a column, or changing the storage engine, on a
   production connection asks you to type the table name.
 
+## Backups
+
+"Backups" below a database in the object tree (on PostgreSQL after its
+schemas) lists the logical backups of that database. A backup is a dump
+made with `pg_dump` (custom format) or `mariadb-dump` on the Tuplekit
+server, so the dump programs have to be installed there; see
+[install.md](install.md).
+
+- Listing backups needs any role on the whole database. "Back up now",
+  restoring, deleting and the schedule need the Developer role there.
+- A backup runs in the background; the page shows its progress and can stop
+  it. The file is encrypted on the Tuplekit server with a key of its own,
+  which the master key protects, so the master key is needed to read
+  backups, also after `rotate-key`.
+- "Download" decrypts the dump for you after your passkey or a TOTP code.
+  A PostgreSQL dump restores with `pg_restore`, a MariaDB dump with the
+  `mariadb` client.
+- "Restore" writes a backup into a database of the same connection after
+  your passkey or a TOTP code and the database name typed again.
+  PostgreSQL drops the objects of the backup first and runs everything in
+  one transaction; MariaDB drops and recreates the tables of the backup and
+  cannot roll back.
+- "Test restore" restores the backup into a temporary database on the same
+  server, counts its tables and drops it again. It needs the Developer role
+  on the whole connection and an account that may create databases.
+- A schedule runs a backup every day, once a week or every few hours (times
+  in UTC) and keeps the newest ones; older scheduled backups are deleted.
+  Schedules need a connection with a stored database account, because
+  nobody is signed in when they run.
+- `pg_dump` has to be at least as new as the server. Tuplekit picks the
+  newest one installed and says so when it is too old.
+- On a connection where every user stores an own database account, each
+  user sees only their own backups.
+- A backup needs at least 1 GiB free on the Tuplekit server. Failed or
+  stopped scheduled backups are removed with the old ones.
+- MariaDB events in a backup become active where it is restored, also
+  briefly in the temporary database of a restore test.
+
 ## Table maintenance
 
 The Structure tab of a table has a Maintenance section for the Owner, Admin

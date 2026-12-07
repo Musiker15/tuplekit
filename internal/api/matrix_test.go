@@ -3,14 +3,17 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Musiker15/tuplekit/internal/authz"
+	"github.com/Musiker15/tuplekit/internal/data"
 )
 
 // Personas of the role matrix. "nobody" is signed in but holds no role.
@@ -99,6 +102,15 @@ var expected = map[string][]string{
 	"accounts.grants":                 designers,
 	"accounts.preview":                designers,
 	"accounts.apply":                  designers,
+	"backups.list":                    dataRoleUsers,
+	"backups.create":                  designers,
+	"backups.cancel":                  designers,
+	"backups.download":                dataRoleUsers,
+	"backups.delete":                  designers,
+	"backups.restore":                 designers,
+	"backups.test":                    designers,
+	"backups.schedule_set":            designers,
+	"backups.schedule_delete":         designers,
 	"config.get":                      dataRoleUsers,
 	"maintenance.preview":             designers,
 	"maintenance.apply":               designers,
@@ -139,6 +151,8 @@ var hiddenAs404 = map[string]bool{
 	"ddl.definition_preview": true, "ddl.definition_apply": true, "ddl.object_action_preview": true, "ddl.object_action_apply": true,
 	"explore.definition_options": true,
 	"config.get":                 true, "config.preview": true, "config.apply": true,
+	"backups.list": true, "backups.create": true, "backups.cancel": true, "backups.download": true, "backups.delete": true,
+	"backups.restore": true, "backups.test": true, "backups.schedule_set": true, "backups.schedule_delete": true,
 	"maintenance.preview": true, "maintenance.apply": true,
 	"explore.extensions": true, "ddl.extension_preview": true, "ddl.extension_apply": true, "explore.partitions": true,
 }
@@ -160,6 +174,8 @@ var sampleQuery = map[string]string{
 	"explore.schema_object":      "?database=shop&schema=public&kind=function&name=f",
 	"explore.definition_options": "?database=shop&schema=public",
 	"explore.extensions":         "?database=shop",
+	"backups.list":               "?database=shop",
+	"backups.schedule_delete":    "?database=shop",
 	"explore.partitions":         "?database=shop&schema=public&table=t",
 }
 
@@ -180,6 +196,9 @@ var sampleBody = map[string]any{
 	"ddl.definition_apply":      sampleDefinition,
 	"ddl.object_action_preview": sampleAction,
 	"ddl.object_action_apply":   sampleAction,
+	"backups.create":            map[string]any{"database": "shop"},
+	"backups.restore":           map[string]any{"database": "shop", "confirm": "shop"},
+	"backups.schedule_set":      map[string]any{"database": "shop", "at_minute": 60, "weekday": -1, "keep": 3, "enabled": true},
 	"maintenance.preview":       map[string]any{"database": "shop", "schema": "public", "table": "t", "operation": "analyze"},
 	"maintenance.apply":         map[string]any{"database": "shop", "schema": "public", "table": "t", "operation": "analyze"},
 	"config.preview":            map[string]any{"name": "work_mem", "value": "8MB"},
@@ -268,6 +287,14 @@ func TestRoleMatrix(t *testing.T) {
 				}
 				if strings.HasPrefix(rt.Path, "/connections/{id}") {
 					path = strings.Replace(rt.Path, "{id}", conn.ID, 1)
+				}
+				if strings.Contains(path, "{backup}") {
+					b := &data.Backup{ID: "b1", ConnectionID: conn.ID, Database: "shop", Engine: "postgres", Status: data.JobDone,
+						CreatedBy: "x", StartedAt: time.Now(), File: conn.ID + "/b1.tkbk", FileKey: []byte("x")}
+					if err := e.st.CreateBackup(context.Background(), b); err != nil {
+						t.Fatal(err)
+					}
+					path = strings.Replace(path, "{backup}", b.ID, 1)
 				}
 				var s sess
 				if persona != "anonymous" {
