@@ -19,7 +19,8 @@ import {
 } from "../components/ui";
 import { catalogs, type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
-import { objectEditHref, parseObjectRef, type SchemaObjectRef } from "../lib/explore";
+import { orReplace } from "../lib/definition";
+import { objectEditHref, parseObjectRef, type SchemaObjectRef, sqlHref } from "../lib/explore";
 import { useTreeRefresh } from "../lib/tree";
 import { useLoad } from "../lib/useLoad";
 
@@ -284,18 +285,36 @@ export function ObjectPage() {
   const kindLabel = known(kindId) ? t(kindId) : k;
   const where = [d, ...(s ? [s] : [])].join(" › ");
   const def = data?.definition;
+  // Objects without a form are changed in the SQL editor, starting from
+  // the server's definition.
+  const sqlChange =
+    !data?.editable &&
+    Boolean(data?.sql_editable && def?.definition) &&
+    data?.source?.unsupported !== "language_usage" &&
+    ["view", "function", "procedure", "trigger", "event"].includes(k);
   return (
     <>
       <PageHeader
         title={g && k !== "trigger" ? `${o}(${g})` : o}
         description={t("obj.in", { kind: kindLabel, where })}
         actions={
-          (data?.editable || data?.writable) && (
+          (data?.editable || sqlChange || data?.writable) && (
             <div className="flex flex-wrap gap-2">
-              {data.editable && (
+              {data?.editable && (
                 <Button onPress={() => void navigate(objectEditHref(ref))}>{t("obj.edit")}</Button>
               )}
-              {data.writable &&
+              {sqlChange && (
+                <Button
+                  onPress={() =>
+                    void navigate(sqlHref(ref), {
+                      state: { sql: orReplace(def?.definition ?? "") },
+                    })
+                  }
+                >
+                  {t("obj.edit_sql")}
+                </Button>
+              )}
+              {data?.writable &&
                 actionsOf(k, data.definition.properties).map((a) => (
                   <Button
                     key={a}
@@ -307,7 +326,7 @@ export function ObjectPage() {
                     {t(actLabels[a])}
                   </Button>
                 ))}
-              {data.writable && (
+              {data?.writable && (
                 <Button variant="danger" onPress={() => setActing("drop")}>
                   {t("obj.drop")}
                 </Button>

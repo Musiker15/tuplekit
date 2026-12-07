@@ -291,11 +291,14 @@ export function ObjectTree() {
     if (state.errors[key]) return [<Status key="e" id={key} text={state.errors[key] ?? ""} />];
     const list = state.objects[key] ?? [];
     // The last entries of every schema open the table designer for a new
-    // table and the definition editor for a new view, function or trigger.
+    // table and, on PostgreSQL, the definition editor for a new function,
+    // procedure or trigger.
     const create = (
       [
         ["n", t("tree.new_table"), newTableHref({ c: c.id, d, s })],
-        ["m", t("tree.new_object"), newObjectHref({ c: c.id, d, s })],
+        ...(c.engine === "postgres"
+          ? ([["m", t("tree.new_object"), newObjectHref({ c: c.id, d, s })]] as const)
+          : []),
       ] as const
     ).map(([prefix, label, href]) => (
       <TreeItem

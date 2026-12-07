@@ -18,14 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MariaDB storage engines: the table designer shows a table's engine and
   changes it to one the server offers. This counts as a destructive change,
   so production connections ask for the table name.
-- Definition editor: create views, functions, procedures, triggers and, on
-  MariaDB, events with a `CREATE` statement, or change them with
-  `CREATE OR REPLACE` starting from the server's definition. The statement
-  is shown before it runs, the server runs only this one statement, a change
-  can only replace the object it was opened for, and on production
-  connections the name is typed to confirm it. It needs the
-  Developer role on the whole database. Views now have a page with their
-  definition and can be deleted there.
+- Definition editor: forms create and change PostgreSQL functions,
+  procedures and triggers. Tuplekit writes the statement from the fields and
+  shows it before it runs; names, types and the body are quoted by the
+  database server. A change keeps the object's name, arguments and the
+  settings the form does not show, and on production connections the name is
+  typed to confirm it. It needs the Developer role on the whole database.
+  Views and MariaDB's objects open in the SQL editor with their definition.
+  Views now have a page with their definition and can be deleted there.
 - Functions, procedures, triggers and sequences in the object tree, on
   PostgreSQL also types and domains, on MariaDB events, each with its
   details and its definition. Developers can delete them after an SQL

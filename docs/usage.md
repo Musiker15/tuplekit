@@ -52,24 +52,28 @@ as the constructors of a range type) are left out.
 
 ### Definition editor
 
-The definition editor writes views, functions, procedures, triggers and, on
-MariaDB, events as one `CREATE` statement. It needs the Developer role on the
-whole database, because the statement can name any schema.
+The definition editor has forms for PostgreSQL functions, procedures and
+triggers. Tuplekit writes the statement from the fields. It needs the
+Developer role on the whole database, because a function body can reach any
+schema once it runs.
 
-- **New object…** at the end of a schema or database opens the editor with an
-  example of the chosen kind. Names without a schema end up in the schema the
-  page shows. A new object is written without `OR REPLACE`.
-- **Edit** on an object's page starts from the server's definition with
-  `OR REPLACE`. The statement must keep the object's name (and, for a
-  PostgreSQL trigger, its table); create other objects with **New object…**.
-  Changing a PostgreSQL function's arguments creates a second function next
-  to the first, but an existing function with those arguments is not
-  overwritten. On a production connection you type the name to confirm.
-- Ctrl+Enter or **Show SQL** shows the statement before it runs. The server
-  runs exactly this one statement; a second statement after it is refused.
-  Write the object's name plainly: Unicode escapes (`U&"..."`), MariaDB's
-  executable comments (`/*! ... */`) and backslashes before the name are
-  refused, because the server may read them differently.
+- **New object…** at the end of a PostgreSQL schema opens the form. A
+  function has a name, arguments (mode, name, type, default value), what it
+  returns, its language, volatility, parallel safety, `STRICT`, whose rights
+  it runs with, and its body. A trigger has a name, its table, when it fires
+  (`BEFORE`, `AFTER`, `INSTEAD OF`), its events, the columns for `UPDATE`,
+  row or statement, the trigger function and its arguments.
+- **Edit** on the page of a function, procedure or trigger opens the same
+  form. Name, arguments and result (for a trigger, name and table) stay as
+  they are; settings the form does not show, such as `COST` or `SET`, are
+  kept, and a disabled trigger stays disabled. On a production connection
+  you type the name to confirm.
+- Ctrl+Enter in the body or **Show SQL** shows the statement before it runs.
+- Views, MariaDB's objects and what the form cannot show (function bodies
+  with `BEGIN ATOMIC`, functions in C, triggers with a `WHEN` condition,
+  constraint triggers and triggers with transition tables) have **Change in
+  the SQL editor** instead. It opens the SQL editor with the server's
+  definition and `OR REPLACE`.
 
 ## Data table
 

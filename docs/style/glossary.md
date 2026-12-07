@@ -82,5 +82,5 @@ German texts avoid addressing the user directly: "Tabelle löschen", not
 | switch on / switch off (an event) | einschalten / ausschalten | |
 | storage engine | Storage Engine | MariaDB |
 | definition | Definition | The statement that creates an object |
-| definition editor | Definitions-Editor | Writes a view, function, procedure, trigger or event as a CREATE statement |
+| definition editor | Definitions-Editor | Forms for PostgreSQL functions, procedures and triggers |
 | powerful (right) | weitreichend | Rights over the whole server or other accounts; need the account name as confirmation |

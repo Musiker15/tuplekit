@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/Musiker15/tuplekit/internal/driver"
 )
@@ -213,108 +212,4 @@ WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'm' AND has_schema_privi
 		return def, false, err
 	}
 	return def, true, nil
-}
-
-// changedCatalog lists, per kind, the existing objects and the ones the
-// current transaction wrote: their catalog row has the transaction's id as
-// xmin, whether it was inserted or updated.
-var changedCatalog = map[string][2]string{
-	driver.KindFunction: {`SELECT oid::text FROM pg_proc`,
-		`SELECT oid::text FROM pg_proc WHERE xmin::text::bigint = txid_current() % 4294967296`},
-	driver.KindView: {`SELECT oid::text FROM pg_class WHERE relkind = 'v'`,
-		`SELECT ev_class::text FROM pg_rewrite WHERE xmin::text::bigint = txid_current() % 4294967296
-		 UNION SELECT oid::text FROM pg_class WHERE relkind = 'v' AND xmin::text::bigint = txid_current() % 4294967296`},
-	driver.KindTrigger: {`SELECT oid::text FROM pg_trigger`,
-		`SELECT oid::text FROM pg_trigger WHERE xmin::text::bigint = txid_current() % 4294967296`},
-}
-
-// ExecOne implements driver.SchemaObjectReader. Without parameters pgx
-// sends a statement through the simple protocol, which runs every statement
-// of a text; a prepared statement holds exactly one. It runs in a
-// transaction that compares the catalog before and after: the statement may
-// create objects and change the replaced one (for a trigger on a
-// partitioned table also its clones), but no other existing object. This
-// holds however the statement spells the name.
-func (Driver) ExecOne(ctx context.Context, conn *sql.Conn, kind, query string, replaces *driver.SchemaObject) error {
-	if kind == driver.KindProcedure {
-		kind = driver.KindFunction
-	}
-	cat, ok := changedCatalog[kind]
-	if !ok {
-		return fmt.Errorf("unknown kind %q", kind)
-	}
-	tx, err := conn.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	before, err := oidSet(ctx, tx, cat[0])
-	if err != nil {
-		return err
-	}
-	allowed := map[string]bool{}
-	if replaces != nil {
-		if allowed, err = replacedOids(ctx, tx, replaces); err != nil {
-			return err
-		}
-	}
-	stmt, err := tx.PrepareContext(ctx, query)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = stmt.Close() }()
-	if _, err := stmt.ExecContext(ctx); err != nil {
-		return err
-	}
-	changed, err := oidSet(ctx, tx, cat[1])
-	if err != nil {
-		return err
-	}
-	for oid := range changed {
-		if before[oid] && !allowed[oid] {
-			return driver.ErrReplacesOther
-		}
-	}
-	return tx.Commit()
-}
-
-func oidSet(ctx context.Context, tx *sql.Tx, query string, args ...any) (map[string]bool, error) {
-	rows, err := tx.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var oid string
-		if err := rows.Scan(&oid); err != nil {
-			return nil, err
-		}
-		out[oid] = true
-	}
-	return out, rows.Err()
-}
-
-// replacedOids returns the catalog rows the statement may change: the
-// replaced object and, for a trigger, the clones on partitions.
-func replacedOids(ctx context.Context, tx *sql.Tx, o *driver.SchemaObject) (map[string]bool, error) {
-	switch o.Kind {
-	case driver.KindFunction, driver.KindProcedure:
-		return oidSet(ctx, tx, `
-SELECT p.oid::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = $1 AND p.proname = $2 AND pg_get_function_identity_arguments(p.oid) = $3`, o.Schema, o.Name, o.Signature)
-	case driver.KindView:
-		return oidSet(ctx, tx, `
-SELECT c.oid::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'v'`, o.Schema, o.Name)
-	case driver.KindTrigger:
-		return oidSet(ctx, tx, `
-WITH RECURSIVE d AS (
-  SELECT t.oid FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE n.nspname = $1 AND t.tgname = $2 AND c.relname = $3 AND t.tgparentid = 0
-  UNION ALL
-  SELECT t.oid FROM pg_trigger t JOIN d ON t.tgparentid = d.oid)
-SELECT oid::text FROM d`, o.Schema, o.Name, o.Table)
-	}
-	return map[string]bool{}, nil
 }

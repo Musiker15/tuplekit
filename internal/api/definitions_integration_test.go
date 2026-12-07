@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,19 +17,20 @@ import (
 	"github.com/Musiker15/tuplekit/internal/driver"
 )
 
-func TestDefinitionEditorAgainstRealServers(t *testing.T) {
+func TestDefinitionFormsAgainstRealServers(t *testing.T) {
 	for _, image := range testImages() {
 		t.Run(image, func(t *testing.T) {
 			t.Parallel()
 			s := startServer(t, image)
 			ctx := context.Background()
 			pg := s.engine == "postgres"
-			// Nothing depends on b, so dropping it would succeed.
-			setup := []string{"CREATE TABLE a (id int)", "CREATE TABLE b (id int)",
-				"CREATE VIEW v_other AS SELECT 1 AS one", "CREATE SEQUENCE s1"}
+			setup := []string{"CREATE TABLE a (id int, total int)", "CREATE TABLE b (id int)",
+				"CREATE VIEW v1 AS SELECT id FROM a", "CREATE SEQUENCE s1"}
 			if pg {
 				setup = append(setup, "CREATE SCHEMA other",
-					"CREATE FUNCTION trg() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'")
+					"CREATE FUNCTION trg() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
+					"CREATE FUNCTION atomic_fn() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; END",
+					"CREATE TRIGGER t_when BEFORE UPDATE ON a FOR EACH ROW WHEN (NEW.id > 0) EXECUTE FUNCTION trg()")
 			}
 			for _, q := range setup {
 				if _, err := s.admin.ExecContext(ctx, q); err != nil {
@@ -47,44 +49,17 @@ func TestDefinitionEditorAgainstRealServers(t *testing.T) {
 			if pg {
 				schema = "public"
 			}
+			dev := e.session(e.scopedUser("dev", authz.Developer, conn.ID, "sample", ""), true, false)
+			viewer := e.session(e.scopedUser("vic", authz.Viewer, conn.ID, "sample", ""), true, false)
 
-			type ref struct{ name, signature string }
-			write := func(sess sess, schema, kind, sql string, replaces *ref, confirm string) resp {
-				t.Helper()
-				body := map[string]any{"database": "sample", "schema": schema, "kind": kind, "sql": sql}
-				if replaces != nil {
-					body["replaces"] = map[string]any{"name": replaces.name, "signature": replaces.signature}
-				}
-				r := e.do("POST", base+"/write/preview", body, sess)
-				if r.Code != http.StatusOK {
-					return r
-				}
-				var p struct {
-					Statements []struct {
-						SQL string `json:"sql"`
-					} `json:"statements"`
-					Fingerprint     string `json:"fingerprint"`
-					ConfirmRequired bool   `json:"confirm_required"`
-				}
-				r.json(&p)
-				if len(p.Statements) != 1 || p.ConfirmRequired != (replaces != nil) {
-					t.Fatalf("preview of %q: %+v", sql, p)
-				}
-				body["fingerprint"], body["confirm"] = p.Fingerprint, confirm
-				return e.do("POST", base+"/write/apply", body, sess)
-			}
-			mustWrite := func(sess sess, schema, kind, sql string, replaces *ref, confirm string) {
-				t.Helper()
-				if r := write(sess, schema, kind, sql, replaces, confirm); r.Code != http.StatusNoContent {
-					t.Fatalf("%s: %d %s", sql, r.Code, r.Body.String())
-				}
-			}
 			type shown struct {
-				Definition driver.ObjectDefinition `json:"definition"`
-				Writable   bool                    `json:"writable"`
-				Editable   bool                    `json:"editable"`
+				Definition  driver.ObjectDefinition `json:"definition"`
+				Writable    bool                    `json:"writable"`
+				Editable    bool                    `json:"editable"`
+				SQLEditable bool                    `json:"sql_editable"`
+				Source      map[string]any          `json:"source"`
 			}
-			show := func(sess sess, schema, kind, name, sig string) (shown, int) {
+			show := func(sess sess, kind, name, sig string) (shown, int) {
 				t.Helper()
 				q := url.Values{"database": {"sample"}, "schema": {schema}, "kind": {kind}, "name": {name}, "signature": {sig}}
 				r := e.do("GET", base+"/definition?"+q.Encode(), nil, sess)
@@ -94,211 +69,375 @@ func TestDefinitionEditorAgainstRealServers(t *testing.T) {
 				}
 				return out, r.Code
 			}
-			// The editor adds OR REPLACE to the server's text, as the interface does.
-			replace := func(def string) string {
-				if strings.Contains(strings.ToUpper(def[:min(len(def), 40)]), "OR REPLACE") {
-					return def
-				}
-				return strings.Replace(def, "CREATE ", "CREATE OR REPLACE ", 1)
+			// Views and every object on MariaDB are changed in the SQL editor.
+			if v, code := show(dev, "view", "v1", ""); code != http.StatusOK || v.Editable || !v.SQLEditable || !v.Writable || v.Source != nil {
+				t.Fatalf("view for a developer: %d %+v", code, v)
 			}
-
-			fn := "CREATE FUNCTION f1(x int) RETURNS int LANGUAGE sql AS 'SELECT x + 1';"
-			fnSig := "x integer"
-			proc := "CREATE PROCEDURE p1() BEGIN ATOMIC SELECT 1; SELECT 2; END"
-			trigger := "CREATE TRIGGER t1 BEFORE INSERT ON a FOR EACH ROW EXECUTE FUNCTION trg()"
-			if !pg {
-				fn = "CREATE FUNCTION f1(x INT) RETURNS INT DETERMINISTIC RETURN x + 1;\n"
-				fnSig = ""
-				// A compound statement: its semicolons belong to the one statement.
-				proc = "CREATE PROCEDURE p1() BEGIN SELECT 1; SELECT 2; END;"
-				trigger = "CREATE TRIGGER t1 BEFORE INSERT ON a FOR EACH ROW SET NEW.id = NEW.id"
+			if v, _ := show(viewer, "view", "v1", ""); v.Editable || v.SQLEditable || v.Writable {
+				t.Fatalf("view for a viewer: %+v", v)
 			}
-
-			// Rights: the Developer role on the whole database. A role on one
-			// schema is not enough, because the statement can name any schema.
-			dev := e.session(e.scopedUser("dev", authz.Developer, conn.ID, "sample", ""), true, false)
-			editor := e.session(e.scopedUser("eddie", authz.Editor, conn.ID, "sample", ""), true, false)
-			if r := write(editor, schema, "function", fn, nil, ""); r.Code != http.StatusForbidden {
-				t.Fatalf("editor writes: %d %s", r.Code, r.Body.String())
+			if sq, _ := show(dev, "sequence", "s1", ""); sq.Editable || !sq.Writable {
+				t.Fatalf("sequence: %+v", sq)
 			}
-			if pg {
-				schemaDev := e.session(e.scopedUser("sid", authz.Developer, conn.ID, "sample", "public"), true, false)
-				if r := write(schemaDev, schema, "function", fn, nil, ""); r.Code != http.StatusForbidden {
-					t.Fatalf("developer of one schema writes: %d %s", r.Code, r.Body.String())
-				}
-			}
-
-			// New objects; names without a schema land in the chosen one.
-			mustWrite(dev, schema, "function", fn, nil, "")
-			mustWrite(dev, schema, "procedure", proc, nil, "")
-			mustWrite(dev, schema, "trigger", trigger, nil, "")
-			mustWrite(dev, schema, "view", "CREATE VIEW v1 AS SELECT id FROM a", nil, "")
-			if pg {
-				mustWrite(dev, "other", "function", fn, nil, "")
-				if _, code := show(admin, "other", "function", "f1", fnSig); code != http.StatusOK {
-					t.Fatalf("function in schema other: %d", code)
-				}
-				if r := write(dev, schema, "event", "CREATE EVENT e1 ON SCHEDULE EVERY 1 DAY DO SELECT 1", nil, ""); r.Code != http.StatusUnprocessableEntity {
-					t.Fatalf("event on PostgreSQL: %d", r.Code)
-				}
-			} else {
-				mustWrite(dev, schema, "event", "CREATE EVENT e1 ON SCHEDULE EVERY 1 DAY DO SELECT 1", nil, "")
-			}
-			got, code := show(dev, schema, "function", "f1", fnSig)
-			if code != http.StatusOK || !got.Editable || !strings.Contains(got.Definition.Definition, "x + 1") {
-				t.Fatalf("new function: %d %+v", code, got)
-			}
-
-			// What the editor refuses before anything runs.
-			if r := write(dev, schema, "function", strings.Replace(fn, "CREATE", "CREATE OR REPLACE", 1), nil, ""); r.code() != "definition_replaces" {
-				t.Fatalf("OR REPLACE for a new object: %d %s", r.Code, r.Body.String())
-			}
-			if r := write(dev, schema, "function", "CREATE VIEW v2 AS SELECT 1", nil, ""); r.code() != "definition_kind" {
-				t.Fatalf("view as function: %d %s", r.Code, r.Body.String())
-			}
-			if r := write(dev, schema, "function", "DROP TABLE a", nil, ""); r.code() != "definition_kind" {
-				t.Fatalf("no CREATE: %d %s", r.Code, r.Body.String())
-			}
-			if r := write(dev, schema, "function", fn, &ref{"nope", ""}, "nope"); r.Code != http.StatusNotFound {
-				t.Fatalf("replacing a missing object: %d %s", r.Code, r.Body.String())
-			}
-
-			// The server runs one statement only: a second one fails and
-			// nothing of it runs.
-			two := "CREATE FUNCTION f2() RETURNS int LANGUAGE sql AS 'SELECT 1'; DROP TABLE b"
-			if !pg {
-				two = "CREATE FUNCTION f2() RETURNS INT DETERMINISTIC RETURN 1; DROP TABLE b"
-			}
-			if r := write(dev, schema, "function", two, nil, ""); r.Code == http.StatusNoContent {
-				t.Fatalf("two statements ran")
-			}
-			if _, err := s.admin.ExecContext(ctx, "SELECT id FROM b"); err != nil {
-				t.Fatalf("table b after two statements: %v", err)
-			}
-			if _, code := show(admin, schema, "function", "f2", ""); code != http.StatusNotFound {
-				t.Fatalf("f2 after two statements: %d", code)
-			}
-
-			// Changing: the name is typed on production, exactly the
-			// previewed statement runs.
-			changed := strings.Replace(replace(got.Definition.Definition), "x + 1", "x + 2", 1)
-			if r := write(dev, schema, "function", changed, &ref{"f1", fnSig}, ""); r.code() != "confirm_object" {
-				t.Fatalf("change without the name: %d %s", r.Code, r.Body.String())
-			}
-			body := map[string]any{"database": "sample", "schema": schema, "kind": "function", "sql": changed,
-				"replaces": map[string]any{"name": "f1", "signature": fnSig}}
-			var p struct {
-				Fingerprint string `json:"fingerprint"`
-			}
-			e.do("POST", base+"/write/preview", body, dev).json(&p)
-			body["sql"], body["fingerprint"], body["confirm"] = strings.Replace(changed, "x + 2", "x + 3", 1), p.Fingerprint, "f1"
-			if r := e.do("POST", base+"/write/apply", body, dev); r.code() != "preview_outdated" {
-				t.Fatalf("other statement than previewed: %d %s", r.Code, r.Body.String())
-			}
-			mustWrite(dev, schema, "function", changed, &ref{"f1", fnSig}, "f1")
-			if got, _ := show(admin, schema, "function", "f1", fnSig); !strings.Contains(got.Definition.Definition, "x + 2") {
-				t.Fatalf("changed function: %s", got.Definition.Definition)
-			}
-
-			trigSig := ""
-			if pg {
-				trigSig = "a"
-			}
-			tr, _ := show(admin, schema, "trigger", "t1", trigSig)
-			mustWrite(dev, schema, "trigger", strings.Replace(replace(tr.Definition.Definition), "INSERT", "UPDATE", 1), &ref{"t1", trigSig}, "t1")
-			if tr, _ = show(admin, schema, "trigger", "t1", trigSig); !strings.Contains(tr.Definition.Definition, "UPDATE") {
-				t.Fatalf("changed trigger: %s", tr.Definition.Definition)
-			}
-
-			v, code := show(admin, schema, "view", "v1", "")
-			if code != http.StatusOK || !strings.Contains(strings.ToLower(v.Definition.Definition), "from") {
-				t.Fatalf("view: %d %+v", code, v)
-			}
-			newView := "CREATE OR REPLACE VIEW v1 AS SELECT id, id AS id2 FROM a"
-			mustWrite(dev, schema, "view", newView, &ref{"v1", ""}, "v1")
-			if v, _ = show(admin, schema, "view", "v1", ""); !strings.Contains(v.Definition.Definition, "id2") {
-				t.Fatalf("changed view: %s", v.Definition.Definition)
-			}
-			if !pg {
-				ev, _ := show(admin, schema, "event", "e1", "")
-				mustWrite(dev, schema, "event", strings.Replace(replace(ev.Definition.Definition), "1 DAY", "2 DAY", 1), &ref{"e1", ""}, "e1")
-				if ev, _ = show(admin, schema, "event", "e1", ""); !strings.Contains(ev.Definition.Definition, "2 DAY") {
-					t.Fatalf("changed event: %s", ev.Definition.Definition)
-				}
-			}
-
-			// Changing must keep to the opened object: no other name, no
-			// other table for a PostgreSQL trigger, no other overload.
-			if r := write(dev, schema, "view", "CREATE OR REPLACE VIEW v_other AS SELECT 2 AS one", &ref{"v1", ""}, "v1"); r.code() != "definition_other_object" {
-				t.Fatalf("v1 replaced as v_other: %d %s", r.Code, r.Body.String())
-			}
-			if r := write(dev, schema, "view", "CREATE OR REPLACE VIEW nowhere.v1 AS SELECT 2 AS one", &ref{"v1", ""}, "v1"); r.code() != "definition_other_object" {
-				t.Fatalf("v1 in another schema: %d %s", r.Code, r.Body.String())
-			}
-			// Names the server may read otherwise than Tuplekit are refused.
-			hidden := `CREATE OR REPLACE VIEW U&"v_other" AS SELECT 2 AS one`
-			if !pg {
-				hidden = "CREATE OR REPLACE VIEW /*M!999999 v1 */ v_other AS SELECT 2 AS one"
-			}
-			if r := write(dev, schema, "view", hidden, &ref{"v1", ""}, "v1"); r.code() != "definition_unclear" {
-				t.Fatalf("hidden name: %d %s", r.Code, r.Body.String())
-			}
-			if pg {
-				if r := write(dev, "nowhere", "view", "CREATE VIEW v8 AS SELECT 1", nil, ""); r.Code != http.StatusNotFound {
-					t.Fatalf("missing schema: %d %s", r.Code, r.Body.String())
-				}
-			}
-			if pg {
-				if r := write(dev, schema, "trigger", "CREATE OR REPLACE TRIGGER t1 BEFORE UPDATE ON b FOR EACH ROW EXECUTE FUNCTION trg()", &ref{"t1", "a"}, "t1"); r.code() != "definition_other_object" {
-					t.Fatalf("trigger on another table: %d %s", r.Code, r.Body.String())
-				}
-				if _, err := s.admin.ExecContext(ctx, "CREATE FUNCTION f1(x bigint) RETURNS bigint LANGUAGE sql AS 'SELECT x'"); err != nil {
-					t.Fatal(err)
-				}
-				// New arguments: a second function next to the first.
-				mustWrite(dev, schema, "function", "CREATE OR REPLACE FUNCTION f1(x smallint) RETURNS int LANGUAGE sql AS 'SELECT 7'", &ref{"f1", fnSig}, "f1")
-				if _, code := show(admin, schema, "function", "f1", "x smallint"); code != http.StatusOK {
-					t.Fatalf("new overload: %d", code)
-				}
-				// Arguments of an existing overload: refused, nothing changed.
-				if r := write(dev, schema, "function", "CREATE OR REPLACE FUNCTION f1(x bigint) RETURNS bigint LANGUAGE sql AS 'SELECT x + 9'", &ref{"f1", fnSig}, "f1"); r.code() != "definition_other_object" {
-					t.Fatalf("other overload replaced: %d %s", r.Code, r.Body.String())
-				}
-				if got, _ := show(admin, schema, "function", "f1", "x bigint"); strings.Contains(got.Definition.Definition, "x + 9") {
-					t.Fatalf("other overload changed: %s", got.Definition.Definition)
-				}
-				// The preview belongs to its schema.
-				body := map[string]any{"database": "sample", "schema": schema, "kind": "view", "sql": "CREATE VIEW v9 AS SELECT 1 AS one"}
-				var p struct {
-					Fingerprint string `json:"fingerprint"`
-				}
-				e.do("POST", base+"/write/preview", body, dev).json(&p)
-				body["schema"], body["fingerprint"] = "other", p.Fingerprint
-				if r := e.do("POST", base+"/write/apply", body, dev); r.code() != "preview_outdated" {
-					t.Fatalf("preview applied to another schema: %d %s", r.Code, r.Body.String())
-				}
-			}
-			if got, _ := show(dev, schema, "sequence", "s1", ""); got.Editable || !got.Writable {
-				t.Fatalf("sequence: %+v", got)
-			}
-
 			// A view is dropped like the other objects.
-			r := e.do("POST", base+"/drop/preview", map[string]any{"database": "sample", "schema": schema, "kind": "view", "name": "v1"}, dev)
-			if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "DROP VIEW") {
+			if r := e.do("POST", base+"/drop/preview", map[string]any{"database": "sample", "schema": schema, "kind": "view", "name": "v1"}, dev); r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "DROP VIEW") {
 				t.Fatalf("drop view preview: %d %s", r.Code, r.Body.String())
 			}
 
-			// Viewers see the definition, but may not change it.
-			viewer := e.session(e.scopedUser("vic", authz.Viewer, conn.ID, "sample", ""), true, false)
-			if got, _ := show(viewer, schema, "view", "v1", ""); got.Editable || got.Writable {
-				t.Fatalf("viewer may change: %+v", got)
-			}
-			if pg {
-				schemaDev := e.session(e.scopedUser("sam", authz.Developer, conn.ID, "sample", "public"), true, false)
-				if got, _ := show(schemaDev, schema, "view", "v1", ""); got.Editable || !got.Writable {
-					t.Fatalf("developer of one schema: %+v", got)
+			type ref struct{ name, signature string }
+			body := func(sch, kind string, form map[string]any, replaces *ref) map[string]any {
+				b := map[string]any{"database": "sample", "schema": sch, "kind": kind}
+				if kind == "trigger" {
+					b["trigger"] = form
+				} else {
+					b["routine"] = form
 				}
+				if replaces != nil {
+					b["replaces"] = map[string]any{"name": replaces.name, "signature": replaces.signature}
+				}
+				return b
+			}
+			type preview struct {
+				Statements []struct {
+					SQL string `json:"sql"`
+				} `json:"statements"`
+				Fingerprint     string `json:"fingerprint"`
+				ConfirmRequired bool   `json:"confirm_required"`
+			}
+			write := func(sess sess, b map[string]any, confirm string) (resp, preview) {
+				t.Helper()
+				var p preview
+				r := e.do("POST", base+"/write/preview", b, sess)
+				if r.Code != http.StatusOK {
+					return r, p
+				}
+				r.json(&p)
+				if p.ConfirmRequired != (b["replaces"] != nil) {
+					t.Fatalf("preview of %v: %+v", b, p)
+				}
+				b["fingerprint"], b["confirm"] = p.Fingerprint, confirm
+				return e.do("POST", base+"/write/apply", b, sess), p
+			}
+			mustWrite := func(sess sess, b map[string]any, confirm string) preview {
+				t.Helper()
+				r, p := write(sess, b, confirm)
+				if r.Code != http.StatusNoContent {
+					t.Fatalf("%v: %d %s", b, r.Code, r.Body.String())
+				}
+				return p
+			}
+			scalar := func(q string, args ...any) string {
+				t.Helper()
+				var v string
+				if err := s.admin.QueryRowContext(ctx, q, args...).Scan(&v); err != nil {
+					t.Fatalf("%s: %v", q, err)
+				}
+				return v
+			}
+			fn := func() map[string]any {
+				return map[string]any{"name": "f1",
+					"arguments": []map[string]any{{"mode": "in", "name": "x", "type": "integer", "default": "1"}},
+					"returns":   map[string]any{"kind": "type", "type": "integer"}, "language": "sql",
+					"volatility": "volatile", "security": "invoker", "parallel": "unsafe", "body": "SELECT x + 1"}
+			}
+
+			if !pg {
+				// The forms are PostgreSQL's; on MariaDB the SQL editor writes.
+				if r, _ := write(dev, body(schema, "function", fn(), nil), ""); r.Code != http.StatusUnprocessableEntity {
+					t.Fatalf("form on MariaDB: %d %s", r.Code, r.Body.String())
+				}
+				if r := e.do("GET", base+"/write/options?database=sample", nil, dev); r.Code != http.StatusUnprocessableEntity {
+					t.Fatalf("options on MariaDB: %d %s", r.Code, r.Body.String())
+				}
+				return
+			}
+
+			// Rights: the Developer role on the whole database.
+			editor := e.session(e.scopedUser("eddie", authz.Editor, conn.ID, "sample", ""), true, false)
+			schemaDev := e.session(e.scopedUser("sid", authz.Developer, conn.ID, "sample", "public"), true, false)
+			for name, sess := range map[string]sess{"editor": editor, "developer of one schema": schemaDev, "viewer": viewer} {
+				if r, _ := write(sess, body(schema, "function", fn(), nil), ""); r.Code != http.StatusForbidden {
+					t.Fatalf("%s writes: %d %s", name, r.Code, r.Body.String())
+				}
+				if r := e.do("GET", base+"/write/options?database=sample&schema=public", nil, sess); r.Code != http.StatusForbidden {
+					t.Fatalf("%s reads the options: %d", name, r.Code)
+				}
+			}
+			var opts struct {
+				Languages        []string               `json:"languages"`
+				TriggerFunctions []driver.QualifiedName `json:"trigger_functions"`
+				Tables           []driver.TableColumns  `json:"tables"`
+			}
+			e.do("GET", base+"/write/options?database=sample&schema=public", nil, dev).json(&opts)
+			if !slices.Contains(opts.Languages, "plpgsql") || !slices.Contains(opts.Languages, "sql") || slices.Contains(opts.Languages, "c") ||
+				!slices.Contains(opts.TriggerFunctions, driver.QualifiedName{Schema: "public", Name: "trg"}) ||
+				slices.ContainsFunc(opts.TriggerFunctions, func(q driver.QualifiedName) bool { return q.Name == "atomic_fn" }) ||
+				len(opts.Tables) < 2 {
+				t.Fatalf("options: %+v", opts)
+			}
+			if r := e.do("GET", base+"/write/options?database=sample&schema=nowhere", nil, dev); r.Code != http.StatusNotFound {
+				t.Fatalf("options of a missing schema: %d", r.Code)
+			}
+
+			// A new function: the server writes every part.
+			mustWrite(dev, body(schema, "function", fn(), nil), "")
+			if got := scalar("SELECT f1(2)::text || ',' || f1()::text"); got != "3,2" {
+				t.Fatalf("f1: %s", got)
+			}
+			// Names, the body and values from the request stay names and
+			// strings.
+			evil := fn()
+			evil["name"] = `f"; DROP TABLE b; --`
+			evil["arguments"] = []map[string]any{}
+			evil["returns"] = map[string]any{"kind": "type", "type": "text"}
+			evil["body"] = "SELECT 'it''s'"
+			mustWrite(dev, body(schema, "function", evil, nil), "")
+			if got := scalar(`SELECT "f""; DROP TABLE b; --"()`); got != "it's" {
+				t.Fatalf("quoted function: %s", got)
+			}
+			scalar("SELECT count(*)::text FROM b")
+			for _, c := range []struct {
+				name, code string
+				change     func(map[string]any)
+			}{
+				{"unknown type", "invalid_type", func(f map[string]any) { f["returns"] = map[string]any{"kind": "type", "type": "no_such_type"} }},
+				{"unknown language", "invalid_language", func(f map[string]any) { f["language"] = "c" }},
+				{"bad volatility", "invalid_routine", func(f map[string]any) { f["volatility"] = "sometimes" }},
+			} {
+				f := fn()
+				f["name"] = "f_bad"
+				c.change(f)
+				if r, _ := write(dev, body(schema, "function", f, nil), ""); r.code() != c.code {
+					t.Fatalf("%s: %d %s", c.name, r.Code, r.Body.String())
+				}
+			}
+			if r, _ := write(dev, body("nowhere", "function", fn(), nil), ""); r.Code != http.StatusNotFound {
+				t.Fatalf("missing schema: %d %s", r.Code, r.Body.String())
+			}
+			if r, _ := write(dev, body(schema, "view", fn(), nil), ""); r.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("view in the form: %d %s", r.Code, r.Body.String())
+			}
+			// The preview belongs to its schema.
+			newFn := fn()
+			newFn["name"] = "f9"
+			b := body(schema, "function", newFn, nil)
+			var p preview
+			e.do("POST", base+"/write/preview", b, dev).json(&p)
+			b["schema"], b["fingerprint"] = "other", p.Fingerprint
+			if r := e.do("POST", base+"/write/apply", b, dev); r.code() != "preview_outdated" {
+				t.Fatalf("preview applied to another schema: %d %s", r.Code, r.Body.String())
+			}
+
+			mustWrite(dev, body(schema, "procedure", map[string]any{"name": "p1", "language": "plpgsql",
+				"security": "definer", "body": "BEGIN INSERT INTO b VALUES (7); END"}, nil), "")
+			if _, err := s.admin.ExecContext(ctx, "CALL p1()"); err != nil {
+				t.Fatalf("p1: %v", err)
+			}
+
+			// Changing a function keeps its name, arguments, result and the
+			// clauses the form does not show; the name is typed on production.
+			for _, q := range []string{`ALTER FUNCTION f1(integer) COST 5 SET search_path = "My S", public SET work_mem = '64MB'`,
+				"COMMENT ON FUNCTION f1(integer) IS 'kept'"} {
+				if _, err := s.admin.ExecContext(ctx, q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, code := show(dev, "function", "f1", "x integer")
+			if code != http.StatusOK || !got.Editable || got.Source["body"] != "SELECT x + 1" || got.Source["arguments"] != "x integer DEFAULT 1" {
+				t.Fatalf("f1 for the form: %d %+v", code, got)
+			}
+			change := fn()
+			change["name"], change["arguments"], change["returns"] = "renamed", []map[string]any{}, map[string]any{"kind": "void"}
+			change["body"], change["volatility"] = "SELECT x + 2", "stable"
+			f1 := &ref{"f1", "x integer"}
+			if r, _ := write(dev, body(schema, "function", change, f1), ""); r.code() != "confirm_object" {
+				t.Fatalf("change without the name: %d %s", r.Code, r.Body.String())
+			}
+			b = body(schema, "function", change, f1)
+			e.do("POST", base+"/write/preview", b, dev).json(&p)
+			changedBody := map[string]any{}
+			for k, v := range change {
+				changedBody[k] = v
+			}
+			changedBody["body"] = "SELECT x + 3"
+			b["routine"], b["fingerprint"], b["confirm"] = changedBody, p.Fingerprint, "f1"
+			if r := e.do("POST", base+"/write/apply", b, dev); r.code() != "preview_outdated" {
+				t.Fatalf("other body than previewed: %d %s", r.Code, r.Body.String())
+			}
+			p = mustWrite(dev, body(schema, "function", change, f1), "f1")
+			if !strings.HasPrefix(p.Statements[0].SQL, `CREATE OR REPLACE FUNCTION "public"."f1"(x integer DEFAULT 1)`) {
+				t.Fatalf("statement: %s", p.Statements[0].SQL)
+			}
+			if got := scalar(`SELECT f1(2)::text || ' ' || p.provolatile::text || ' ' || p.procost::text || ' ' || array_to_string(p.proconfig, ';') || ' ' || obj_description(p.oid, 'pg_proc')
+				FROM pg_proc p WHERE p.proname = 'f1'`); got != `4 s 5 search_path="My S", public;work_mem=64MB kept` {
+				t.Fatalf("changed f1: %s", got)
+			}
+			if _, code := show(admin, "function", "renamed", ""); code != http.StatusNotFound {
+				t.Fatalf("the form renamed f1: %d", code)
+			}
+			if r, _ := write(dev, body(schema, "function", change, &ref{"nope", ""}), "nope"); r.Code != http.StatusNotFound {
+				t.Fatalf("changing a missing function: %d %s", r.Code, r.Body.String())
+			}
+
+			// SET values and ROWS from the catalog are written back as values.
+			// A value stored with FROM CURRENT may hold any text; it must stay
+			// one value and never become a second statement.
+			c1, err := s.admin.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, q := range []string{
+				"SELECT set_config('search_path', 'public,a;drop/**/table/**/b;--', false)",
+				"CREATE FUNCTION f_set() RETURNS int LANGUAGE sql SET search_path FROM CURRENT AS 'SELECT 1'",
+				"SET search_path = public",
+				"CREATE FUNCTION f_empty() RETURNS int LANGUAGE sql SET search_path = '' AS 'SELECT 1'",
+				"CREATE FUNCTION f_rows() RETURNS SETOF int LANGUAGE sql ROWS 50 AS 'SELECT 1'",
+			} {
+				if _, err := c1.ExecContext(ctx, q); err != nil {
+					t.Fatalf("%s: %v", q, err)
+				}
+			}
+			_ = c1.Close()
+			for name, want := range map[string]string{
+				"f_set":   `2 search_path=public, "a;drop/**/table/**/b;--"`,
+				"f_empty": `2 search_path=""`,
+				"f_rows":  `2  50`,
+			} {
+				ch := fn()
+				ch["body"] = "SELECT 2"
+				mustWrite(dev, body(schema, "function", ch, &ref{name, ""}), name)
+				if got := scalar(`SELECT prosrc FROM pg_proc WHERE proname = $1`, name); got != "SELECT 2" {
+					t.Fatalf("%s body: %s", name, got)
+				}
+				var cfg, rows string
+				if err := s.admin.QueryRowContext(ctx, `SELECT COALESCE(array_to_string(proconfig, ';'), ''), CASE WHEN proretset THEN prorows::text ELSE '' END
+					FROM pg_proc WHERE proname = $1`, name).Scan(&cfg, &rows); err != nil {
+					t.Fatal(err)
+				}
+				if got := "2 " + cfg + " " + rows; strings.TrimSpace(got) != strings.TrimSpace(want) {
+					t.Fatalf("%s kept: %q, want %q", name, got, want)
+				}
+			}
+			scalar("SELECT count(*)::text FROM b")
+
+			// The server writes the kept arguments for the search path it
+			// reads them with: a type of the same name in the schema of the
+			// function must not turn the change into a new overload.
+			for _, q := range []string{"CREATE TYPE t AS ENUM ('p')", "CREATE TYPE other.t AS ENUM ('o')",
+				"CREATE FUNCTION other.ft(x public.t) RETURNS int LANGUAGE sql AS 'SELECT 1'"} {
+				if _, err := s.admin.ExecContext(ctx, q); err != nil {
+					t.Fatalf("%s: %v", q, err)
+				}
+			}
+			ft := fn()
+			ft["body"] = "SELECT 3"
+			mustWrite(dev, body("other", "function", ft, &ref{"ft", "x t"}), "ft")
+			if got := scalar(`SELECT count(*)::text || ' ' || max(p.prosrc) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+				WHERE n.nspname = 'other' AND p.proname = 'ft'`); got != "1 SELECT 3" {
+				t.Fatalf("other.ft after the change: %s", got)
+			}
+
+			// A backslash in the body stays a backslash.
+			bs := fn()
+			bs["name"], bs["arguments"], bs["returns"], bs["body"] = "f_bs", []map[string]any{}, map[string]any{"kind": "type", "type": "text"}, `SELECT 'x\y'::text`
+			mustWrite(dev, body(schema, "function", bs, nil), "")
+			if got := scalar("SELECT f_bs()"); got != `x\y` {
+				t.Fatalf("f_bs: %s", got)
+			}
+
+			// What the form cannot show stays with the SQL editor.
+			atomic, _ := show(dev, "function", "atomic_fn", "")
+			if atomic.Editable || !atomic.SQLEditable || atomic.Source["unsupported"] != driver.FormSQLBody {
+				t.Fatalf("BEGIN ATOMIC: %+v", atomic)
+			}
+			if r, _ := write(dev, body(schema, "function", change, &ref{"atomic_fn", ""}), "atomic_fn"); r.code() != "form_unsupported" {
+				t.Fatalf("BEGIN ATOMIC in the form: %d %s", r.Code, r.Body.String())
+			}
+
+			// Triggers.
+			tr := func() map[string]any {
+				return map[string]any{"name": "t1", "table": "a", "timing": "before", "events": []string{"insert", "update"},
+					"columns": []string{"total"}, "level": "row", "function": map[string]any{"schema": "public", "name": "trg"},
+					"arguments": []string{"x", "it's", `a\b`}}
+			}
+			mustWrite(dev, body(schema, "trigger", tr(), nil), "")
+			if got := scalar(`SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 't1'`); !strings.HasPrefix(got,
+				`CREATE TRIGGER t1 BEFORE INSERT OR UPDATE OF total ON public.a FOR EACH ROW EXECUTE FUNCTION trg(`) {
+				t.Fatalf("t1: %s", got)
+			}
+			if t1, _ := show(dev, "trigger", "t1", "a"); !slices.Equal(anyStrings(t1.Source["arguments"]), []string{"x", "it's", `a\b`}) {
+				t.Fatalf("t1 arguments: %+v", t1.Source["arguments"])
+			}
+			// The server's own trigger functions can be chosen too.
+			sup := driver.QualifiedName{Schema: "pg_catalog", Name: "suppress_redundant_updates_trigger"}
+			if !slices.Contains(opts.TriggerFunctions, sup) ||
+				slices.ContainsFunc(opts.TriggerFunctions, func(q driver.QualifiedName) bool {
+					return strings.HasPrefix(q.Name, "RI_FKey_") || q.Name == "unique_key_recheck"
+				}) {
+				t.Fatalf("trigger functions: %+v", opts.TriggerFunctions)
+			}
+			mustWrite(dev, body(schema, "trigger", map[string]any{"name": "t_sup", "table": "b", "timing": "before",
+				"events": []string{"update"}, "level": "row", "function": map[string]any{"schema": sup.Schema, "name": sup.Name}}, nil), "")
+			for _, c := range []struct {
+				name, code string
+				change     func(map[string]any)
+			}{
+				{"unknown table", "unknown_table", func(f map[string]any) { f["table"] = "nope" }},
+				{"unknown column", "unknown_column", func(f map[string]any) { f["columns"] = []string{"nope"} }},
+				{"no trigger function", "unknown_function", func(f map[string]any) { f["function"] = map[string]any{"schema": "public", "name": "f1"} }},
+				{"bad timing", "invalid_trigger", func(f map[string]any) { f["timing"] = "during" }},
+			} {
+				f := tr()
+				f["name"] = "t_bad"
+				c.change(f)
+				if r, _ := write(dev, body(schema, "trigger", f, nil), ""); r.code() != c.code {
+					t.Fatalf("%s: %d %s", c.name, r.Code, r.Body.String())
+				}
+			}
+			// A change keeps name, table and a disabled trigger disabled.
+			if _, err := s.admin.ExecContext(ctx, "ALTER TABLE a DISABLE TRIGGER t1"); err != nil {
+				t.Fatal(err)
+			}
+			src, _ := show(dev, "trigger", "t1", "a")
+			if !src.Editable || src.Source["table"] != "a" || src.Source["timing"] != "before" {
+				t.Fatalf("t1 for the form: %+v", src)
+			}
+			ch := tr()
+			ch["name"], ch["table"], ch["timing"], ch["events"], ch["columns"], ch["arguments"] = "t2", "b", "after", []string{"delete"}, []string{}, []string{}
+			p = mustWrite(dev, body(schema, "trigger", ch, &ref{"t1", "a"}), "t1")
+			if len(p.Statements) != 2 {
+				t.Fatalf("change of a disabled trigger: %+v", p)
+			}
+			if got := scalar(`SELECT pg_get_triggerdef(oid) || ' ' || tgenabled::text FROM pg_trigger WHERE tgname = 't1'`); got !=
+				`CREATE TRIGGER t1 AFTER DELETE ON public.a FOR EACH ROW EXECUTE FUNCTION trg() D` {
+				t.Fatalf("changed t1: %s", got)
+			}
+			// A replica trigger stays one.
+			if _, err := s.admin.ExecContext(ctx, "ALTER TABLE a ENABLE REPLICA TRIGGER t1"); err != nil {
+				t.Fatal(err)
+			}
+			mustWrite(dev, body(schema, "trigger", ch, &ref{"t1", "a"}), "t1")
+			if got := scalar(`SELECT tgenabled::text FROM pg_trigger WHERE tgname = 't1'`); got != "R" {
+				t.Fatalf("replica trigger after the change: %s", got)
+			}
+			when, _ := show(dev, "trigger", "t_when", "a")
+			if when.Editable || when.Source["unsupported"] != driver.FormWhen {
+				t.Fatalf("trigger with WHEN: %+v", when)
+			}
+			if r, _ := write(dev, body(schema, "trigger", tr(), &ref{"t_when", "a"}), "t_when"); r.code() != "form_unsupported" {
+				t.Fatalf("WHEN in the form: %d %s", r.Code, r.Body.String())
 			}
 		})
 	}
+}
+
+// anyStrings turns a JSON array into strings.
+func anyStrings(v any) []string {
+	list, _ := v.([]any)
+	out := make([]string, 0, len(list))
+	for _, x := range list {
+		s, _ := x.(string)
+		out = append(out, s)
+	}
+	return out
 }

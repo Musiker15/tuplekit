@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The definition editor: a CREATE statement for a new view, function,
-// procedure, trigger or event, or CREATE OR REPLACE for an existing one.
-// Like every change, the SQL is shown once more before it runs.
-import { useCallback, useId, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+// The definition editor: forms for a new PostgreSQL function, procedure or
+// trigger, or for changing one. The server writes the statement from the
+// fields and shows it once more before it runs. Views and MariaDB's objects
+// are changed in the SQL editor.
+import { useCallback, useId, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { ApiError, api, call, type Schemas } from "../api/client";
 import { SqlBlock } from "../components/DataView";
-import { type Engine, SqlEditor } from "../components/SqlEditor";
+import { SqlEditor } from "../components/SqlEditor";
 import {
   Alert,
   Button,
@@ -19,13 +20,21 @@ import {
 } from "../components/ui";
 import { type MessageId, useT } from "../i18n";
 import {
-  type DefinitionKind,
-  definitionKinds,
-  definitionTemplate,
+  bodyTemplate,
+  type FormKind,
+  formKinds,
+  linesToArguments,
   orReplace,
 } from "../lib/definition";
 import { errorText } from "../lib/errors";
-import { objectHref, parseObjectRef, parseSchemaRef, type SchemaObjectRef } from "../lib/explore";
+import {
+  objectHref,
+  parseObjectRef,
+  parseSchemaRef,
+  type SchemaObjectRef,
+  type SchemaRef,
+  sqlHref,
+} from "../lib/explore";
 import { useTreeRefresh } from "../lib/tree";
 import { useLoad } from "../lib/useLoad";
 
@@ -35,6 +44,16 @@ type Preview = {
   confirm_required: boolean;
 };
 type Request = Schemas["WriteDefinition"];
+type Routine = Schemas["RoutineForm"];
+type Argument = NonNullable<Routine["arguments"]>[number];
+type Trigger = Schemas["TriggerForm"];
+type Options = {
+  languages: string[];
+  trigger_functions: Schemas["QualifiedName"][];
+  tables: { name: string; columns: string[] }[];
+};
+type RoutineSource = Schemas["RoutineSource"];
+type TriggerSource = Schemas["TriggerSource"];
 
 function RunDialog({
   connId,
@@ -119,68 +138,482 @@ function RunDialog({
   );
 }
 
-/** The editor itself, once the starting text is known. */
-function Editor({
-  engine,
-  connId,
-  database,
-  schema,
-  initial,
+function Checkbox({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="flex items-center gap-2">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      {label}
+    </label>
+  );
+}
+
+function ArgumentRow({
+  id,
+  n,
+  value,
+  onChange,
+  onRemove,
+}: {
+  id: string;
+  n: number;
+  value: Argument;
+  onChange: (a: Argument) => void;
+  onRemove: () => void;
+}) {
+  const t = useT();
+  return (
+    <fieldset className="flex flex-col gap-3 rounded-md border border-line p-3">
+      <legend className="px-1 text-sm font-medium">{t("obj.argument_n", { n })}</legend>
+      <SelectField
+        id={`${id}-mode`}
+        label={t("obj.field.arg_mode")}
+        value={value.mode}
+        onChange={(mode) => onChange({ ...value, mode: mode as Argument["mode"] })}
+        options={["in", "out", "inout", "variadic"].map((m) => ({
+          value: m,
+          label: m.toUpperCase(),
+        }))}
+      />
+      <Field
+        label={t("obj.field.arg_name")}
+        name={`${id}-name`}
+        value={value.name ?? ""}
+        onChange={(name) => onChange({ ...value, name })}
+        description={t("obj.field.arg_name_hint")}
+        autoComplete="off"
+      />
+      <Field
+        label={t("obj.field.arg_type")}
+        name={`${id}-type`}
+        value={value.type}
+        onChange={(type) => onChange({ ...value, type })}
+        autoComplete="off"
+        required
+      />
+      <Field
+        label={t("obj.field.arg_default")}
+        name={`${id}-default`}
+        value={value.default ?? ""}
+        onChange={(v) => onChange({ ...value, default: v === "" ? null : v })}
+        description={t("obj.field.arg_default_hint")}
+        autoComplete="off"
+      />
+      <div>
+        <Button onPress={onRemove}>{t("obj.remove_argument", { n })}</Button>
+      </div>
+    </fieldset>
+  );
+}
+
+/** The fields of a function or procedure. */
+function RoutineFields({
+  kind,
+  value,
+  onChange,
+  languages,
+  source,
+  namespace,
+  onRun,
+}: {
+  kind: "function" | "procedure";
+  value: Routine;
+  onChange: (r: Routine) => void;
+  languages: string[];
+  /** The changed object; name, arguments and result stay. */
+  source: RoutineSource | null;
+  namespace: Record<string, string[]>;
+  onRun: () => void;
+}) {
+  const t = useT();
+  const id = useId();
+  const args = value.arguments ?? [];
+  const setArgs = (list: Argument[]) => onChange({ ...value, arguments: list });
+  const returns = value.returns ?? { kind: "" };
+  const language = languages.includes(value.language) ? languages : [value.language, ...languages];
+  return (
+    <div className="flex flex-col gap-4">
+      {source ? (
+        <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
+          <dt className="text-muted">{t("obj.prop.arguments")}</dt>
+          <dd className="font-mono break-all">{source.arguments || "–"}</dd>
+          {kind === "function" && (
+            <>
+              <dt className="text-muted">{t("obj.prop.returns")}</dt>
+              <dd className="font-mono break-all">{source.result}</dd>
+            </>
+          )}
+        </dl>
+      ) : (
+        <>
+          <Field
+            label={t("obj.field.name")}
+            name="name"
+            value={value.name ?? ""}
+            onChange={(name) => onChange({ ...value, name })}
+            autoComplete="off"
+            required
+          />
+          <fieldset className="flex flex-col gap-3">
+            <legend className="text-sm font-medium">{t("obj.field.arguments")}</legend>
+            {args.length === 0 && <p className="text-sm text-muted">{t("obj.no_arguments")}</p>}
+            {args.map((a, i) => (
+              <ArgumentRow
+                // The position is the identity of an argument.
+                // oxlint-disable-next-line react/no-array-index-key
+                key={i}
+                id={`${id}-arg-${i}`}
+                n={i + 1}
+                value={a}
+                onChange={(next) => setArgs(args.map((x, j) => (j === i ? next : x)))}
+                onRemove={() => setArgs(args.filter((_, j) => j !== i))}
+              />
+            ))}
+            <div>
+              <Button
+                onPress={() =>
+                  setArgs([...args, { mode: "in", name: "", type: "integer", default: null }])
+                }
+              >
+                {t("obj.add_argument")}
+              </Button>
+            </div>
+          </fieldset>
+          {kind === "function" && (
+            <>
+              <SelectField
+                id={`${id}-returns`}
+                label={t("obj.field.returns")}
+                value={returns.kind}
+                onChange={(k) =>
+                  onChange({ ...value, returns: { ...returns, kind: k as typeof returns.kind } })
+                }
+                options={(["type", "setof", "trigger", "void", ""] as const).map((k) => ({
+                  value: k,
+                  label: t(`obj.returns.${k || "out"}` as MessageId),
+                }))}
+              />
+              {(returns.kind === "type" || returns.kind === "setof") && (
+                <Field
+                  label={t("obj.field.return_type")}
+                  name="return-type"
+                  value={returns.type ?? ""}
+                  onChange={(type) => onChange({ ...value, returns: { ...returns, type } })}
+                  autoComplete="off"
+                  required
+                />
+              )}
+            </>
+          )}
+        </>
+      )}
+      <SelectField
+        id={`${id}-language`}
+        label={t("obj.field.language")}
+        value={value.language}
+        onChange={(l) => onChange({ ...value, language: l })}
+        options={language.map((l) => ({ value: l, label: l }))}
+      />
+      {kind === "function" && (
+        <>
+          <SelectField
+            id={`${id}-volatility`}
+            label={t("obj.field.volatility")}
+            value={value.volatility ?? "volatile"}
+            onChange={(v) => onChange({ ...value, volatility: v as Routine["volatility"] })}
+            options={(["volatile", "stable", "immutable"] as const).map((v) => ({
+              value: v,
+              label: t(`obj.volatility.${v}`),
+            }))}
+          />
+          <SelectField
+            id={`${id}-parallel`}
+            label={t("obj.field.parallel")}
+            value={value.parallel ?? "unsafe"}
+            onChange={(v) => onChange({ ...value, parallel: v as Routine["parallel"] })}
+            options={(["unsafe", "restricted", "safe"] as const).map((v) => ({
+              value: v,
+              label: t(`obj.parallel.${v}`),
+            }))}
+          />
+          <Checkbox
+            label={t("obj.field.strict")}
+            checked={value.strict ?? false}
+            onChange={(strict) => onChange({ ...value, strict })}
+          />
+        </>
+      )}
+      <SelectField
+        id={`${id}-security`}
+        label={t("obj.field.security")}
+        value={value.security}
+        onChange={(v) => onChange({ ...value, security: v as Routine["security"] })}
+        options={(["invoker", "definer"] as const).map((v) => ({
+          value: v,
+          label: t(`obj.security.${v}`),
+        }))}
+      />
+      <SqlEditor
+        id={`${id}-body`}
+        label={t("obj.field.body")}
+        description={t("obj.body_hint")}
+        initial={value.body}
+        engine="postgres"
+        schema={namespace}
+        onChange={(body) => onChange({ ...value, body })}
+        onRun={onRun}
+      />
+    </div>
+  );
+}
+
+/** A trigger function as a select value; names may contain dots. */
+const fnKey = (f: Schemas["QualifiedName"]) => JSON.stringify([f.schema, f.name]);
+const fnLabel = (f: Schemas["QualifiedName"]) => `${f.schema}.${f.name}`;
+
+/** Adds or removes an item of a list. */
+function toggle<T>(list: T[], item: T, on: boolean): T[] {
+  return on ? [...list.filter((x) => x !== item), item] : list.filter((x) => x !== item);
+}
+
+/** The fields of a trigger. */
+function TriggerFields({
+  value,
+  onChange,
+  options,
+  source,
+}: {
+  value: Trigger;
+  onChange: (tr: Trigger) => void;
+  options: Options;
+  /** The changed trigger; name and table stay. */
+  source: TriggerSource | null;
+}) {
+  const t = useT();
+  const id = useId();
+  const table = source?.table ?? value.table ?? "";
+  const columns = options.tables.find((x) => x.name === table)?.columns ?? source?.columns ?? [];
+  const events = value.events;
+  const functions = options.trigger_functions.some((f) => fnKey(f) === fnKey(value.function))
+    ? options.trigger_functions
+    : [value.function, ...options.trigger_functions].filter((f) => f.name !== "");
+  return (
+    <div className="flex flex-col gap-4">
+      {source ? null : (
+        <>
+          <Field
+            label={t("obj.field.name")}
+            name="name"
+            value={value.name ?? ""}
+            onChange={(name) => onChange({ ...value, name })}
+            autoComplete="off"
+            required
+          />
+          {options.tables.length === 0 ? (
+            <Alert>{t("obj.no_tables")}</Alert>
+          ) : (
+            <SelectField
+              id={`${id}-table`}
+              label={t("obj.field.table")}
+              value={table}
+              onChange={(tb) => onChange({ ...value, table: tb, columns: [] })}
+              options={options.tables.map((x) => ({ value: x.name, label: x.name }))}
+            />
+          )}
+        </>
+      )}
+      <SelectField
+        id={`${id}-timing`}
+        label={t("obj.field.timing")}
+        value={value.timing}
+        onChange={(v) => onChange({ ...value, timing: v as Trigger["timing"] })}
+        options={(["before", "after", "instead_of"] as const).map((v) => ({
+          value: v,
+          label: t(`obj.timing.${v}`),
+        }))}
+      />
+      <fieldset className="flex flex-col gap-2">
+        <legend className="text-sm font-medium">{t("obj.field.events")}</legend>
+        {(["insert", "update", "delete", "truncate"] as const).map((e) => (
+          <Checkbox
+            key={e}
+            label={e.toUpperCase()}
+            checked={events.includes(e)}
+            onChange={(on) =>
+              onChange({
+                ...value,
+                events: toggle(events, e, on),
+                columns: e === "update" && !on ? [] : value.columns,
+              })
+            }
+          />
+        ))}
+      </fieldset>
+      {events.includes("update") && columns.length > 0 && (
+        <fieldset className="flex flex-col gap-2" aria-describedby={`${id}-columns-hint`}>
+          <legend className="text-sm font-medium">{t("obj.field.columns")}</legend>
+          <p id={`${id}-columns-hint`} className="text-sm text-muted">
+            {t("obj.field.columns_hint")}
+          </p>
+          {columns.map((c) => (
+            <Checkbox
+              key={c}
+              label={c}
+              checked={(value.columns ?? []).includes(c)}
+              onChange={(on) => onChange({ ...value, columns: toggle(value.columns ?? [], c, on) })}
+            />
+          ))}
+        </fieldset>
+      )}
+      <SelectField
+        id={`${id}-level`}
+        label={t("obj.field.level")}
+        value={value.level}
+        onChange={(v) => onChange({ ...value, level: v as Trigger["level"] })}
+        options={(["row", "statement"] as const).map((v) => ({
+          value: v,
+          label: t(`obj.level.${v}`),
+        }))}
+      />
+      {functions.length === 0 ? (
+        <Alert>{t("obj.no_trigger_functions")}</Alert>
+      ) : (
+        <SelectField
+          id={`${id}-function`}
+          label={t("obj.field.function")}
+          description={t("obj.field.function_hint")}
+          value={fnKey(value.function)}
+          onChange={(k) => {
+            const f = functions.find((x) => fnKey(x) === k);
+            if (f) onChange({ ...value, function: f });
+          }}
+          options={functions.map((f) => ({ value: fnKey(f), label: fnLabel(f) }))}
+        />
+      )}
+      <Field
+        label={t("obj.field.trigger_args")}
+        name="trigger-arguments"
+        value={(value.arguments ?? []).join("\n")}
+        onChange={(text) => onChange({ ...value, arguments: linesToArguments(text) })}
+        description={t("obj.field.trigger_args_hint")}
+        multiline
+      />
+    </div>
+  );
+}
+
+function newRoutine(kind: "function" | "procedure", languages: string[]): Routine {
+  const language = languages.includes("plpgsql") ? "plpgsql" : (languages[0] ?? "sql");
+  return {
+    name: "",
+    arguments: [],
+    returns: kind === "function" ? { kind: "type", type: "integer" } : { kind: "" },
+    language,
+    volatility: kind === "function" ? "volatile" : "",
+    strict: false,
+    security: "invoker",
+    parallel: kind === "function" ? "unsafe" : "",
+    body: bodyTemplate(kind, language),
+  };
+}
+
+function newTrigger(options: Options): Trigger {
+  return {
+    name: "",
+    table: options.tables[0]?.name ?? "",
+    timing: "before",
+    events: ["insert"],
+    columns: [],
+    level: "row",
+    function: options.trigger_functions[0] ?? { schema: "", name: "" },
+    arguments: [],
+  };
+}
+
+/** The form for one object and the button that shows its SQL. */
+function DefinitionForm({
+  where,
   kind,
   replaces,
+  routineSource,
+  triggerSource,
+  options,
   onDone,
 }: {
-  engine: Engine;
-  connId: string;
-  database: string;
-  schema: string;
-  initial: string;
-  kind: DefinitionKind;
+  where: SchemaRef;
+  kind: FormKind;
   replaces: SchemaObjectRef | null;
+  routineSource: RoutineSource | null;
+  triggerSource: TriggerSource | null;
+  options: Options;
   onDone: () => void;
 }) {
   const t = useT();
-  const uid = useId();
-  const text = useRef(initial);
-  const [request, setRequest] = useState<Request | null>(null);
-  const fetchCompletion = useCallback(
-    () =>
-      call(
-        api.GET("/connections/{id}/completion", {
-          params: { path: { id: connId }, query: { database, schema: schema || undefined } },
-        }),
-      ),
-    [connId, database, schema],
+  const [routine, setRoutine] = useState<Routine>(() =>
+    routineSource
+      ? {
+          language: routineSource.language,
+          volatility: (routineSource.volatility || "") as Routine["volatility"],
+          strict: routineSource.strict,
+          security: routineSource.security as Routine["security"],
+          parallel: (routineSource.parallel || "") as Routine["parallel"],
+          body: routineSource.body,
+        }
+      : newRoutine(kind === "procedure" ? "procedure" : "function", options.languages),
   );
-  const completion = useLoad(fetchCompletion);
+  const [trigger, setTrigger] = useState<Trigger>(() =>
+    triggerSource
+      ? {
+          timing: triggerSource.timing,
+          events: triggerSource.events,
+          columns: triggerSource.columns,
+          level: triggerSource.level,
+          function: triggerSource.function,
+          arguments: triggerSource.arguments,
+        }
+      : newTrigger(options),
+  );
+  const [request, setRequest] = useState<Request | null>(null);
   const namespace = useMemo(() => {
     const ns: Record<string, string[]> = {};
-    for (const tc of completion.data?.tables ?? []) ns[tc.name] = tc.columns;
+    for (const tc of options.tables) ns[tc.name] = tc.columns;
     return ns;
-  }, [completion.data]);
+  }, [options.tables]);
   const show = () =>
     setRequest({
-      database,
-      schema: schema || undefined,
+      database: where.d,
+      schema: where.s,
       kind,
-      sql: text.current,
       replaces: replaces ? { name: replaces.o, signature: replaces.g || undefined } : undefined,
+      ...(kind === "trigger" ? { trigger } : { routine }),
     });
   return (
-    <>
-      <SqlEditor
-        id={`${uid}-editor`}
-        label={t("obj.statement")}
-        description={t("obj.keyboard_hint")}
-        initial={initial}
-        engine={engine}
-        schema={namespace}
-        onChange={(v) => {
-          text.current = v;
-        }}
-        onRun={show}
-      />
-      <p className="text-sm text-muted">{t("obj.keyboard_hint")}</p>
+    <div className="flex flex-col gap-4">
+      {kind === "trigger" ? (
+        <TriggerFields
+          value={trigger}
+          onChange={setTrigger}
+          options={options}
+          source={triggerSource}
+        />
+      ) : (
+        <RoutineFields
+          kind={kind}
+          value={routine}
+          onChange={setRoutine}
+          languages={options.languages}
+          source={routineSource}
+          namespace={namespace}
+          onRun={show}
+        />
+      )}
       <div>
         <Button variant="primary" onPress={show}>
           {t("design.show_sql")}
@@ -188,7 +621,7 @@ function Editor({
       </div>
       {request && (
         <RunDialog
-          connId={connId}
+          connId={where.c}
           request={request}
           name={replaces?.o ?? ""}
           onClose={() => setRequest(null)}
@@ -198,13 +631,13 @@ function Editor({
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 
 export function ObjectEditorPage({ mode }: { mode: "new" | "edit" }) {
   const { search } = useLocation();
-  // Another object or schema starts with a fresh editor, kind and status.
+  // Another object or schema starts with a fresh form, kind and status.
   return <ObjectEditor key={search} mode={mode} search={search} />;
 }
 
@@ -229,105 +662,139 @@ function ObjectEditor({ mode, search }: { mode: "new" | "edit"; search: string }
   const fetchStart = useCallback(async () => {
     if (!c) return null;
     const conn = await call(api.GET("/connections/{id}", { params: { path: { id: c } } }));
-    if (mode === "new") return { conn, definition: null };
-    const def = await call(
-      api.GET("/connections/{id}/schema-objects/definition", {
-        params: {
-          path: { id: c },
-          query: {
-            database: d,
-            schema: s || undefined,
-            kind: k as Schemas["SchemaObject"]["kind"],
-            name: o,
-            signature: g || undefined,
-          },
-        },
+    if (conn.engine !== "postgres") return { conn, definition: null, options: null };
+    const definition =
+      mode === "edit"
+        ? await call(
+            api.GET("/connections/{id}/schema-objects/definition", {
+              params: {
+                path: { id: c },
+                query: {
+                  database: d,
+                  schema: s || undefined,
+                  kind: k as Schemas["SchemaObject"]["kind"],
+                  name: o,
+                  signature: g || undefined,
+                },
+              },
+            }),
+          )
+        : null;
+    if (definition && !definition.editable) return { conn, definition, options: null };
+    const options = await call(
+      api.GET("/connections/{id}/schema-objects/write/options", {
+        params: { path: { id: c }, query: { database: d, schema: s } },
       }),
     );
-    return { conn, definition: def };
+    return { conn, definition, options };
   }, [mode, c, d, s, k, o, g]);
-  const { data, error } = useLoad(fetchStart);
-  const [kind, setKind] = useState<DefinitionKind>("function");
-  // Choosing another kind starts over with an example of that kind.
-  const [version, setVersion] = useState(0);
+  const { data, error, reload } = useLoad(fetchStart);
+  const [kind, setKind] = useState<FormKind>("function");
   const [saved, setSaved] = useState(false);
+  // A saved object starts the form over.
+  const [round, setRound] = useState(0);
 
   if (!schemaRef)
     return <PageHeader title={t("notfound.title")} description={t("notfound.intro")} />;
-  const engine: Engine = data?.conn.engine === "mariadb" ? "mariadb" : "postgres";
   const where = [data?.conn.name ?? "…", d, ...(s ? [s] : [])].join(" › ");
+  const toSql = (sql: string) =>
+    void navigate(sqlHref({ c, d, s }), { state: { sql: orReplace(sql) } });
+
+  if (data && data.conn.engine !== "postgres") {
+    return (
+      <>
+        <PageHeader
+          title={mode === "new" ? t("obj.new_title") : t("obj.edit_title", { name: o })}
+        />
+        <Alert>{t("obj.mariadb_hint")}</Alert>
+        <p>
+          <Link to={sqlHref({ c, d, s })} className="text-accent underline">
+            {t("explore.open_sql")}
+          </Link>
+        </p>
+      </>
+    );
+  }
 
   if (mode === "edit" && objectRef) {
     const def = data?.definition;
+    const unsupported = def?.source?.unsupported;
     return (
       <>
-        <PageHeader title={t("obj.edit_title", { name: o })} description={t("obj.edit_intro")} />
+        <PageHeader
+          title={t("obj.edit_title", { name: o })}
+          description={t(k === "trigger" ? "obj.edit_trigger_intro" : "obj.edit_intro")}
+        />
         {error !== null && <Alert>{errorText(t, error)}</Alert>}
-        {def && !def.editable && <Alert>{t("obj.edit_not_allowed")}</Alert>}
-        {def?.editable && !def.definition.definition && (
-          <Alert>{t("obj.definition_missing")}</Alert>
+        {def && !def.editable && (
+          <Alert>
+            {unsupported
+              ? t(`obj.form_unsupported.${unsupported}` as MessageId)
+              : t("obj.edit_not_allowed")}
+          </Alert>
         )}
-        {def?.editable && def.definition.definition && (
-          <Section title={t("obj.definition")}>
-            <div className="flex flex-col gap-3">
-              <Editor
-                engine={engine}
-                connId={c}
-                database={d}
-                schema={s}
-                initial={orReplace(def.definition.definition)}
-                kind={k as DefinitionKind}
-                replaces={objectRef}
-                onDone={() => {
-                  refreshTree();
-                  void navigate(objectHref(objectRef), { replace: true });
-                }}
-              />
+        {def &&
+          !def.editable &&
+          def.sql_editable &&
+          def.definition.definition &&
+          // The account cannot use the language in the SQL editor either.
+          unsupported !== "language_usage" && (
+            <div>
+              <Button onPress={() => toSql(def.definition.definition)}>{t("obj.edit_sql")}</Button>
             </div>
+          )}
+        {def?.editable && def.source && data?.options && (
+          <Section title={t("obj.definition")}>
+            <DefinitionForm
+              where={{ c, d, s }}
+              kind={k as FormKind}
+              replaces={objectRef}
+              routineSource={k === "trigger" ? null : (def.source as RoutineSource)}
+              triggerSource={k === "trigger" ? (def.source as TriggerSource) : null}
+              options={data.options}
+              onDone={() => {
+                refreshTree();
+                void navigate(objectHref(objectRef), { replace: true });
+              }}
+            />
           </Section>
         )}
       </>
     );
   }
 
-  const kinds = definitionKinds(engine);
   return (
     <>
-      <PageHeader
-        title={t("obj.new_title")}
-        description={t(engine === "mariadb" ? "obj.new_intro_mariadb" : "obj.new_intro_postgres", {
-          where,
-        })}
-      />
+      <PageHeader title={t("obj.new_title")} description={t("obj.new_intro", { where })} />
       {error !== null && <Alert>{errorText(t, error)}</Alert>}
       <Status>{saved ? t("obj.saved") : null}</Status>
-      {data && (
+      {data?.options && (
         <Section title={t("obj.definition")}>
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-4">
             <SelectField
               id="object-kind"
               label={t("obj.kind_label")}
-              value={kinds.includes(kind) ? kind : "function"}
+              value={kind}
               onChange={(v) => {
-                setKind(v as DefinitionKind);
-                setVersion((n) => n + 1);
+                setKind(v as FormKind);
                 setSaved(false);
               }}
-              options={kinds.map((x) => ({ value: x, label: t(`obj.kind.${x}` as MessageId) }))}
-              description={t("obj.kind_hint")}
+              options={formKinds.map((x) => ({ value: x, label: t(`obj.kind.${x}` as MessageId) }))}
             />
-            <Editor
-              key={`${engine}-${version}`}
-              engine={engine}
-              connId={c}
-              database={d}
-              schema={s}
-              initial={definitionTemplate(engine, kinds.includes(kind) ? kind : "function")}
-              kind={kinds.includes(kind) ? kind : "function"}
+            <DefinitionForm
+              key={`${kind}-${round}`}
+              where={{ c, d, s }}
+              kind={kind}
               replaces={null}
+              routineSource={null}
+              triggerSource={null}
+              options={data.options}
               onDone={() => {
                 setSaved(true);
+                setRound((n) => n + 1);
                 refreshTree();
+                // A new trigger function belongs in the list of the trigger form.
+                void reload();
               }}
             />
           </div>
