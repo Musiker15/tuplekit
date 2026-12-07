@@ -67,11 +67,17 @@ and MariaDB runs code inside `/*! ... */` comments.
   names one of the settings is read in every mode. The import follows a
   plain `SET` of the setting to a string, so a `mariadb-dump` file reads as
   before. No text shows every change, though: a function may call
-  `set_config`, a prepared statement may set `sql_mode`. So before each
-  statement whose rights differ between modes, or that holds bytes beyond
-  ASCII, the import reads the setting from its session again and checks the
-  statement in that mode. A session whose client character set is not UTF-8
-  is refused, because such a set reads those bytes differently.
+  `set_config`, a prepared statement may set `sql_mode`. On PostgreSQL any
+  function may do that, so before each statement whose rights differ
+  between modes, or that holds bytes beyond ASCII, the import reads the
+  setting from its session again and checks the statement in that mode. On
+  MariaDB only a structure change can (routines restore `sql_mode` and the
+  character set), so the import reads the setting again after each one and
+  checks every statement in it. A session whose client character set is
+  not UTF-8 is refused: GBK reads bytes beyond ASCII differently, and
+  MariaDB's `swe7` even reads `{` and `}` as letters.
+- On PostgreSQL an SQL file runs in one transaction, so it may not begin or
+  end one (`BEGIN`, `COMMIT`, `ROLLBACK`); `COMMIT` would save half of it.
 - `EXPLAIN` and `ANALYZE` are judged by the statement they explain, after
   their options. String functions named `REPLACE()` or `INSERT()` and a
   `FOR UPDATE` clause do not turn a query into a change.

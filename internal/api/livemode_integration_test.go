@@ -73,6 +73,11 @@ func TestScriptChecksTheLiveSession(t *testing.T) {
 				if r.code() != "charset_unsupported" || count() != 3 {
 					t.Fatalf("client encoding: %d %s, %d rows", r.Code, r.Body.String(), count())
 				}
+				// The file runs in one transaction and may not end it.
+				if r := script("UPDATE items SET note = 'c' WHERE id = 1;\nCOMMIT;\nUPDATE items SET note = 'd' WHERE id = 1;"); r.code() != "script_unsupported" ||
+					!strings.Contains(r.Body.String(), "line 2") {
+					t.Fatalf("commit in a file: %d %s", r.Code, r.Body.String())
+				}
 				// One statement per call: a second one in the same text is
 				// refused by the server, also where the classifier saw one.
 				d, _ := driver.Get(driver.Postgres)
@@ -80,7 +85,7 @@ func TestScriptChecksTheLiveSession(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer c.Close()
+				defer func() { _ = c.Close() }()
 				if _, err := d.ExecOne(ctx, c, "UPDATE items SET note = 'x'; DROP TABLE items"); err == nil || count() != 3 {
 					t.Fatalf("two statements in one call: %v, %d rows", err, count())
 				}
@@ -93,6 +98,15 @@ func TestScriptChecksTheLiveSession(t *testing.T) {
 				`DELETE FROM items ORDER BY '\', ' WHERE 1=0 -- ';`)
 			if r.code() != "script_partly_applied" || !strings.Contains(r.Body.String(), "without WHERE") || count() != 3 {
 				t.Fatalf("mode changed by a prepared statement: %d %s, %d rows", r.Code, r.Body.String(), count())
+			}
+			// swe7 reads { and } as letters, so WHERE{x} is an alias there.
+			r = script("SET NAMES swe7;\nUPDATE items WHERE{x} SET note = 'z';")
+			var changed int
+			if err := s.admin.QueryRowContext(ctx, "SELECT count(*) FROM items WHERE note = 'z'").Scan(&changed); err != nil {
+				t.Fatal(err)
+			}
+			if r.Code == http.StatusOK || !strings.Contains(r.Body.String(), "UTF-8") || changed != 0 {
+				t.Fatalf("swe7: %d %s, %d rows changed", r.Code, r.Body.String(), changed)
 			}
 			r = script("SET NAMES gbk;\n" + `DELETE FROM items ORDER BY '€\', ' WHERE 1=0 -- ';`)
 			if r.Code == http.StatusOK || !strings.Contains(r.Body.String(), "UTF-8") || count() != 3 {

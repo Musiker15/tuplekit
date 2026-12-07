@@ -540,21 +540,32 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 	if tx != nil {
 		live = tx
 	}
+	// An earlier statement may have changed how the session reads text in
+	// ways no text shows. On MariaDB only a structure change can do that
+	// (SET, PREPARE, EXECUTE; routines restore sql_mode and the character
+	// set), so the live mode is read again after one and every statement is
+	// checked in it. On PostgreSQL any function may call set_config, so the
+	// live mode is read before each statement whose rights depend on it.
+	stale := true
+	var now sqlexec.Mode
 	err = read(mode, func(stmt string, line int) error {
-		// An earlier statement may have changed how the session reads
-		// strings in ways no text shows (a function calling set_config).
-		// Where that matters, check this statement in the live mode.
-		if sqlexec.LexSensitive(stmt, syn) {
-			now, err := lexMode(qctx, live, t.drv)
-			if err != nil {
-				return err
+		mariadb := syn == sqlexec.MariaDB
+		if mariadb && stale || !mariadb && sqlexec.LexSensitive(stmt, syn) {
+			var lerr error
+			if now, lerr = lexMode(qctx, live, t.drv); lerr != nil {
+				return lerr
 			}
+			stale = false
+		}
+		info := sqlexec.ClassifyIn(stmt, syn, now)
+		if mariadb || sqlexec.LexSensitive(stmt, syn) {
 			var ignored strings.Builder
 			var n int
-			if err := checkScriptStatement(rc, t, level, confirm, stmt, line, sqlexec.ClassifyIn(stmt, syn, now), &ignored, &n); err != nil {
+			if err := checkScriptStatement(rc, t, level, confirm, stmt, line, info, &ignored, &n); err != nil {
 				return err
 			}
 		}
+		stale = info.Kind == sqlexec.Structure
 		if _, err := t.drv.ExecOne(qctx, conn, stmt); err != nil {
 			return fmt.Errorf("line %d: %w", line, err)
 		}
@@ -605,6 +616,8 @@ func checkScriptStatement(rc *Req, t *target, level authz.Level, confirm bool, s
 			Message: at + fmt.Sprintf("your role does not allow %s statements on this database", info.Kind)}
 	case info.Unbounded && !confirm:
 		return &Error{Status: http.StatusUnprocessableEntity, Code: "confirm_unbounded", Message: at + info.Keyword + " without WHERE changes every row; confirm to run the file"}
+	case !t.drv.DDLCommits() && endsTransaction(stmt):
+		return &Error{Status: http.StatusUnprocessableEntity, Code: "script_unsupported", Message: at + "the file runs in one transaction, so it may not begin or end one"}
 	}
 	if err := serverStatementAllowed(rc, t, info, at); err != nil {
 		return err
@@ -614,4 +627,22 @@ func checkScriptStatement(rc *Req, t *target, level authz.Level, confirm bool, s
 	}
 	*total++
 	return nil
+}
+
+// endsTransaction tells whether a PostgreSQL statement begins or ends a
+// transaction. A file runs in one transaction; COMMIT inside it would save
+// half the file, ROLLBACK would drop what ran before.
+func endsTransaction(stmt string) bool {
+	toks := sqlexec.Tokens(stmt, sqlexec.Postgres)
+	if len(toks) == 0 {
+		return false
+	}
+	switch toks[0].Text {
+	case "BEGIN", "START", "COMMIT", "END", "ABORT":
+		return true
+	case "ROLLBACK", "PREPARE":
+		// ROLLBACK TO SAVEPOINT stays inside; PREPARE TRANSACTION does not.
+		return len(toks) == 1 || toks[1].Text != "TO" && (toks[0].Text == "ROLLBACK" || toks[1].Text == "TRANSACTION")
+	}
+	return false
 }

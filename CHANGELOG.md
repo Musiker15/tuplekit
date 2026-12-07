@@ -109,6 +109,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or a missing `WHERE` inside what looked like a string. The import reads
   the setting again before each statement where it matters, and sessions
   that do not use UTF-8 are refused.
+- An SQL file for PostgreSQL may no longer begin or end a transaction. It
+  runs in one, and a `COMMIT` in it saved half the file even when a later
+  statement failed.
 - On PostgreSQL, changes in the SQL editor and the file import ran over
   the simple protocol, which runs every statement in one text. They now go
   over the extended protocol, which refuses a second one.

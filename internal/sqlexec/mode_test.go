@@ -128,6 +128,8 @@ func TestModesAfterOnlyTrustsPlainSets(t *testing.T) {
 		"SET sql_mode='NO_BACKSLASH_ESCAPES', /*!999999 sql_mode='' */ @a=1",
 		"SET sql_mode='NO_BACKSLASH_ESCAPES', @a='x', sql_mode=''",
 		"SET sql_mode=DEFAULT",
+		// A server older than 99.99 skips this comment.
+		"/*!999999 SET sql_mode='NO_BACKSLASH_ESCAPES' */",
 	} {
 		if got := ModesAfter(stmt, MariaDB, []Mode{{}}); !reflect.DeepEqual(got, all) {
 			t.Errorf("%q: %+v", stmt, got)

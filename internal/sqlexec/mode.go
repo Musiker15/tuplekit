@@ -4,6 +4,7 @@ package sqlexec
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -87,8 +88,9 @@ var (
 	mariaModeAssign = `(?:@\w+\s*:?=\s*@@(?:SESSION\.)?SQL_MODE|(?:SESSION\s+|LOCAL\s+|@@(?:SESSION\.|LOCAL\.)?)?SQL_MODE\s*:?=\s*'[A-Za-z_,]*')`
 	mariaModeSet    = regexp.MustCompile(`(?is)^\s*(?:/\*!\d{5,6}\s*)?SET\s+` + mariaModeAssign +
 		`(?:\s*,\s*` + mariaModeAssign + `)*\s*(?:\*/)?\s*;?\s*$`)
-	mariaModeValue = regexp.MustCompile(`'([A-Za-z_,]*)'`)
-	pgModeSet      = regexp.MustCompile(`(?is)^\s*SET\s+(?:SESSION\s+)?standard_conforming_strings\s*(?:=|TO)\s*'?(on|off|true|false|yes|no|1|0)'?\s*;?\s*$`)
+	mariaModeVersion = regexp.MustCompile(`^\s*/\*!(\d{5,6})`)
+	mariaModeValue   = regexp.MustCompile(`'([A-Za-z_,]*)'`)
+	pgModeSet        = regexp.MustCompile(`(?is)^\s*SET\s+(?:SESSION\s+)?standard_conforming_strings\s*(?:=|TO)\s*'?(on|off|true|false|yes|no|1|0)'?\s*;?\s*$`)
 )
 
 // ModesAfter returns the modes a session may be in after stmt ran in a
@@ -120,6 +122,13 @@ func ModesAfter(stmt string, syn Syntax, modes []Mode) []Mode {
 	}
 	if !mariaModeSet.MatchString(stmt) {
 		return allModes(syn)
+	}
+	// A versioned comment runs only from its version on; every supported
+	// server (10.6 and newer) runs versions up to 10.6.
+	if v := mariaModeVersion.FindStringSubmatch(stmt); v != nil {
+		if n, err := strconv.Atoi(v[1]); err != nil || n > 100600 {
+			return allModes(syn)
+		}
 	}
 	values := mariaModeValue.FindAllStringSubmatch(stmt, -1)
 	if len(values) == 0 {
