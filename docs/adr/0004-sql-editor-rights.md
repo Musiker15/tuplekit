@@ -46,6 +46,20 @@ and MariaDB runs code inside `/*! ... */` comments.
   once without these comments and keeps the stronger result, so
   `/*!999999 SELECT */ DROP TABLE t` is a structure change. Added on
   2026-12-07; before, the comment always counted as code.
+- Where MariaDB skips a versioned comment, it lets one more comment nest
+  inside it, and the code after that runs. A comment inside an executable
+  comment therefore makes the statement a structure change for the whole
+  server. The lexer follows MariaDB in two more places: `--` starts a
+  comment only before a space or a control character (`1--1` is a
+  subtraction), and a word that starts with digits, such as `1where`, is
+  one identifier, while `1e5where` is a number and `WHERE`. For both
+  engines, every character from U+0080 on, the no-break space U+00A0
+  included, belongs to an unquoted identifier, and only ASCII whitespace
+  separates words. Backticks quote names only on MariaDB. Added on
+  2026-12-07 after a review found these gaps.
+- `EXPLAIN` and `ANALYZE` are judged by the statement they explain, after
+  their options. String functions named `REPLACE()` or `INSERT()` and a
+  `FOR UPDATE` clause do not turn a query into a change.
 - Reads run in a read-only transaction, so the server rejects writes hidden in
   functions. `EXPLAIN ANALYZE` and `WITH` count as writes when they contain one.
 - One statement per request. The classifier counts statements, and the drivers

@@ -22,6 +22,12 @@ var statementOrders = map[string]string{
 	driver.OrderCalls: "s.calls DESC",
 }
 
+// statementsSelect is the query up to its ORDER BY, which comes from
+// statementOrders.
+const statementsSelect = `SELECT s.query, coalesce(d.datname, ''), s.calls, s.total_exec_time, s.mean_exec_time, s.rows
+		FROM pg_stat_statements s LEFT JOIN pg_database d ON d.oid = s.dbid
+		ORDER BY `
+
 // TopStatements implements driver.StatementReader. The view lists the
 // statements of every database; it needs the extension in the database db
 // is connected to and pg_stat_statements in shared_preload_libraries.
@@ -38,9 +44,7 @@ func (Driver) TopStatements(ctx context.Context, db *sql.DB, order string, limit
 	if !installed {
 		return nil, driver.ErrNoStatementStats{Reason: driver.StatsExtensionMissing}
 	}
-	query := `SELECT s.query, coalesce(d.datname, ''), s.calls, s.total_exec_time, s.mean_exec_time, s.rows
-		FROM pg_stat_statements s LEFT JOIN pg_database d ON d.oid = s.dbid
-		ORDER BY ` + by + ` LIMIT $1` //nolint:gosec // by comes from a fixed map
+	query := statementsSelect + by + ` LIMIT $1` //nolint:gosec // by comes from a fixed map
 	rows, err := db.QueryContext(ctx, query, limit)
 	if err != nil {
 		// 55000: the library is not in shared_preload_libraries.

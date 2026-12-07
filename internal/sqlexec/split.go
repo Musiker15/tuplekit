@@ -72,7 +72,7 @@ func Split(r io.Reader, syn Syntax, maxStatement int, fn func(stmt string, line 
 		if cur.Len() >= maxStatement {
 			return fmt.Errorf("%w: the statement on line %d is longer than %d bytes", ErrScript, start, maxStatement)
 		}
-		if start == 0 && !unicode.IsSpace(c) && c != ';' {
+		if start == 0 && !isSpace(c) && c != ';' {
 			start = line
 		}
 		if c == '\n' {
@@ -92,6 +92,13 @@ func Split(r io.Reader, syn Syntax, maxStatement int, fn func(stmt string, line 
 					cur.WriteRune(n)
 				}
 			case c == quote:
+				// A doubled quote stands for itself and keeps the string
+				// open, with its escape rules, as in skipQuoted.
+				if p, err := br.Peek(1); err == nil && rune(p[0]) == quote {
+					_, _ = br.Discard(1)
+					cur.WriteRune(quote)
+					continue
+				}
 				state = normal
 				leave()
 			}
@@ -147,7 +154,9 @@ func Split(r io.Reader, syn Syntax, maxStatement int, fn func(stmt string, line 
 				backslash = true // E'...' escape string
 			}
 		case c == '-':
-			if p, err := br.Peek(1); err == nil && p[0] == '-' {
+			// MariaDB needs a space or a control character after "--", as in Tokens.
+			if p, _ := br.Peek(2); len(p) >= 1 && p[0] == '-' &&
+				(syn == Postgres || len(p) == 1 || p[1] <= ' ' || p[1] == 0x7f) {
 				state = lineComment
 			}
 		case c == '#' && syn == MariaDB:
@@ -193,7 +202,7 @@ func Split(r io.Reader, syn Syntax, maxStatement int, fn func(stmt string, line 
 					tag, state, tagEnd = t.String(), dollar, cur.Len()
 					break
 				}
-				if !isWordStart(r) && (t.Len() <= 1 || !unicode.IsDigit(r)) {
+				if !isWordStart(r) && (t.Len() <= 1 || !isDigit(r)) {
 					break
 				}
 				_, _ = br.Discard(1)

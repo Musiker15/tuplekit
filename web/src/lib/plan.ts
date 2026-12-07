@@ -46,29 +46,35 @@ const pgShown = new Set([
   "Async Capable",
 ]);
 
-function fromPostgres(p: Obj): PlanNode {
-  const children = Array.isArray(p.Plans) ? p.Plans.filter(isObj).map(fromPostgres) : [];
+/** A step with its time including the steps below it. */
+type Built = { node: PlanNode; inclusive: number | null };
+
+/** The time of the steps below a step, each with what lies below it. */
+const below = (children: Built[]) => children.reduce((s, c) => s + (c.inclusive ?? 0), 0);
+
+function fromPostgres(p: Obj): Built {
+  const built = Array.isArray(p.Plans) ? p.Plans.filter(isObj).map(fromPostgres) : [];
   const loops = num(p["Actual Loops"]) ?? 1;
   const total = num(p["Actual Total Time"]);
   // The time of a node includes its children; per loop, so multiply.
   const inclusive = total === null ? null : total * loops;
-  const childTime = children.reduce((s, c) => s + (c.time ?? 0), 0);
   const details: [string, string][] = Object.entries(p)
     .filter(([k]) => !pgShown.has(k))
     .map(([k, v]) => [k, text(v)]);
   if (num(p["Actual Loops"]) !== null) details.unshift(["Loops", String(loops)]);
-  return {
+  const node: PlanNode = {
     operation: text(p["Node Type"] ?? "?"),
     object: [p["Relation Name"], p["Index Name"]].filter((v) => typeof v === "string").join(" / "),
     cost: num(p["Total Cost"]),
     // Both row counts are totals over all loops, so they compare.
     rows: p["Plan Rows"] === undefined ? null : (num(p["Plan Rows"]) ?? 0) * loops,
     // Store the node's own share, so the tree can show where time goes.
-    time: inclusive === null ? null : Math.max(0, inclusive - childTime),
+    time: inclusive === null ? null : Math.max(0, inclusive - below(built)),
     actualRows: p["Actual Rows"] === undefined ? null : (num(p["Actual Rows"]) ?? 0) * loops,
     details,
-    children,
+    children: built.map((b) => b.node),
   };
+  return { node, inclusive };
 }
 
 /** A JSON value whose objects keep every entry, also repeated keys. */
@@ -84,6 +90,7 @@ const isEntries = (v: Value | undefined): v is Entries =>
  * to the last one.
  */
 export function parseEntries(source: string): Value {
+  const literal = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
   let i = 0;
   const ws = () => {
     while (i < source.length && /\s/.test(source[i]!)) i++;
@@ -137,10 +144,18 @@ export function parseEntries(source: string): Value {
         return items;
       }
     }
-    // Strings, numbers and literals are single JSON tokens.
-    const m = /^(?:"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(
-      source.slice(i),
-    );
+    // A string runs to the next unescaped quote; JSON.parse checks it.
+    if (c === '"') {
+      let j = i + 1;
+      while (j < source.length && source[j] !== '"') j += source[j] === "\\" ? 2 : 1;
+      if (j >= source.length) fail();
+      const raw = source.slice(i, j + 1);
+      i = j + 1;
+      return JSON.parse(raw) as Value;
+    }
+    // Numbers and literals are single JSON tokens.
+    literal.lastIndex = i;
+    const m = literal.exec(source);
     if (!m) return fail();
     i += m[0].length;
     return JSON.parse(m[0]) as Value;
@@ -179,20 +194,20 @@ const mariaShown = new Set([
 ]);
 
 /** MariaDB plans nest objects under keys; each step object becomes a node. */
-function fromMariaDB(key: string, v: Entries): PlanNode {
-  const children: PlanNode[] = [];
+function fromMariaDB(key: string, v: Entries): Built {
+  const built: Built[] = [];
   const details: [string, string][] = [];
   for (const [k, child] of v.entries) {
     if (isEntries(child) && !notSteps(k)) {
-      children.push(fromMariaDB(k, child));
+      built.push(fromMariaDB(k, child));
     } else if (Array.isArray(child) && child.some(isEntries)) {
       for (const item of child) {
         if (!isEntries(item)) continue;
         // nested_loop holds objects like {table: {...}}.
         if (item.entries.length === 1 && isEntries(item.entries[0]![1])) {
-          children.push(fromMariaDB(item.entries[0]![0], item.entries[0]![1] as Entries));
+          built.push(fromMariaDB(item.entries[0]![0], item.entries[0]![1] as Entries));
         } else {
-          children.push(fromMariaDB(k, item));
+          built.push(fromMariaDB(k, item));
         }
       }
     } else if (!mariaShown.has(k)) {
@@ -205,19 +220,25 @@ function fromMariaDB(key: string, v: Entries): PlanNode {
     vnum(isEntries(costInfo) ? get(costInfo, "query_cost") : undefined) ??
     vnum(get(v, "read_cost"));
   // A table reports its own time in two parts; blocks report the time
-  // including the steps below them.
+  // including the steps below them; other steps report none.
   let time: number | null = null;
+  let inclusive: number | null = null;
   const tableTime = vnum(get(v, "r_table_time_ms"));
   const otherTime = vnum(get(v, "r_other_time_ms"));
   const total = vnum(get(v, "r_total_time_ms"));
+  const measured = built.some((b) => b.inclusive !== null);
   if (tableTime !== null || otherTime !== null) {
     time = (tableTime ?? 0) + (otherTime ?? 0);
+    inclusive = time + below(built);
   } else if (total !== null) {
-    time = Math.max(0, total - children.reduce((sum, c) => sum + (c.time ?? 0), 0));
+    time = Math.max(0, total - below(built));
+    inclusive = total;
+  } else if (measured) {
+    inclusive = below(built);
   }
   const name = get(v, "table_name");
   const index = get(v, "key");
-  return {
+  const node: PlanNode = {
     operation: key,
     object: [name, index].filter((x) => typeof x === "string").join(" / "),
     cost,
@@ -225,8 +246,9 @@ function fromMariaDB(key: string, v: Entries): PlanNode {
     time,
     actualRows: vnum(get(v, "r_rows")),
     details,
-    children,
+    children: built.map((b) => b.node),
   };
+  return { node, inclusive };
 }
 
 /**
@@ -234,6 +256,15 @@ function fromMariaDB(key: string, v: Entries): PlanNode {
  * plan Tuplekit knows.
  */
 export function parsePlan(json: string, engine: "postgres" | "mariadb"): PlanNode | null {
+  try {
+    return readPlan(json, engine);
+  } catch {
+    // A plan nested deeper than the stack allows is shown as text.
+    return null;
+  }
+}
+
+function readPlan(json: string, engine: "postgres" | "mariadb"): PlanNode | null {
   let data: Json;
   try {
     data = JSON.parse(json) as Json;
@@ -243,7 +274,7 @@ export function parsePlan(json: string, engine: "postgres" | "mariadb"): PlanNod
   if (engine === "postgres") {
     const first = Array.isArray(data) ? data[0] : data;
     if (!isObj(first) || !isObj(first.Plan)) return null;
-    const root = fromPostgres(first.Plan);
+    const root = fromPostgres(first.Plan).node;
     for (const k of ["Planning Time", "Execution Time"]) {
       const v = num(first[k]);
       if (v !== null) root.details.push([k, `${v} ms`]);
@@ -261,7 +292,7 @@ export function parsePlan(json: string, engine: "postgres" | "mariadb"): PlanNod
   // query_optimization, become details of it.
   const block = get(entries, "query_block");
   if (!isEntries(block)) return null;
-  const root = fromMariaDB("query_block", block);
+  const root = fromMariaDB("query_block", block).node;
   for (const [k, v] of entries.entries) {
     if (k !== "query_block") root.details.push([k, vtext(v)]);
   }

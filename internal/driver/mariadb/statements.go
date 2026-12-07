@@ -21,6 +21,14 @@ var statementOrders = map[string]string{
 	driver.OrderCalls: "COUNT_STAR DESC",
 }
 
+// statementsSelect is the query up to its ORDER BY, which comes from
+// statementOrders.
+const statementsSelect = `SELECT DIGEST_TEXT, COALESCE(SCHEMA_NAME, ''), COUNT_STAR,
+			SUM_TIMER_WAIT / 1000000000, AVG_TIMER_WAIT / 1000000000, SUM_ROWS_SENT + SUM_ROWS_AFFECTED
+		FROM performance_schema.events_statements_summary_by_digest
+		WHERE DIGEST_TEXT IS NOT NULL
+		ORDER BY `
+
 // TopStatements implements driver.StatementReader from performance_schema,
 // whose timers count picoseconds.
 func (Driver) TopStatements(ctx context.Context, db *sql.DB, order string, limit int) ([]driver.StatementStat, error) {
@@ -35,11 +43,7 @@ func (Driver) TopStatements(ctx context.Context, db *sql.DB, order string, limit
 	if on == 0 {
 		return nil, driver.ErrNoStatementStats{Reason: driver.StatsSchemaOff}
 	}
-	query := `SELECT DIGEST_TEXT, COALESCE(SCHEMA_NAME, ''), COUNT_STAR,
-			SUM_TIMER_WAIT / 1000000000, AVG_TIMER_WAIT / 1000000000, SUM_ROWS_SENT + SUM_ROWS_AFFECTED
-		FROM performance_schema.events_statements_summary_by_digest
-		WHERE DIGEST_TEXT IS NOT NULL
-		ORDER BY ` + by + ` LIMIT ?` //nolint:gosec // by comes from a fixed map
+	query := statementsSelect + by + ` LIMIT ?` //nolint:gosec // by comes from a fixed map
 	rows, err := db.QueryContext(ctx, query, limit)
 	if err != nil {
 		// 1142: the account may not read performance_schema.

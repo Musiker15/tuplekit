@@ -61,9 +61,20 @@ func TestClassifyPostgres(t *testing.T) {
 		{"DO $$BEGIN NULL; END$$", Structure, false, 1},
 		{"EXPLAIN (FORMAT JSON, ANALYZE, BUFFERS) DELETE FROM t", Write, true, 1},
 		{"EXPLAIN (FORMAT JSON) DELETE FROM t", Read, false, 1},
-		{"EXPLAIN ANALYZE EXECUTE p", Read, false, 1},
+		// A prepared statement may be anything, like EXECUTE itself.
+		{"EXPLAIN ANALYZE EXECUTE p", Structure, false, 1},
+		{"EXPLAIN ANALYZE SELECT * FROM t FOR UPDATE", Read, false, 1},
+		{"EXPLAIN (ANALYZE) WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d", Write, true, 1},
+		{"EXPLAIN (ANALYZE) (SELECT 1)", Read, false, 1},
+		{"WITH x AS (SELECT 1) DELETE FROM t", Write, true, 1},
+		{"WITH x AS (SELECT 1) SELECT REPLACE(a, 'b', 'c') FROM t", Read, false, 1},
+		{"INSERT INTO t VALUES (1) ON CONFLICT (id) DO UPDATE SET a = 1", Write, false, 1},
+		{"MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET a = 1", Write, false, 1},
+		// PostgreSQL starts a comment at every "--".
+		{"DELETE FROM t --WHERE a = 1", Write, true, 1},
 		{"EXPLAIN ANALYZE CREATE TABLE x AS SELECT 1", Structure, false, 1},
-		{"WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d", Write, false, 1},
+		{"WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d", Write, true, 1},
+		{"WITH d AS (DELETE FROM t WHERE id = 1 RETURNING *) SELECT * FROM d", Write, false, 1},
 		{`DELETE FROM "WHERE"`, Write, true, 1},
 		{"DELETE FROM t WHERE note = $q$ ; DROP TABLE x $q$", Write, false, 1},
 		{"DELETE FROM t WHERE a = $1", Write, false, 1},
@@ -109,7 +120,66 @@ func TestClassifyMariaDB(t *testing.T) {
 		{"LOAD DATA INFILE '/etc/passwd' INTO TABLE t", Structure, false, 1},
 		// "/*/*/" is a complete comment in MariaDB: the inner "/*" does not nest.
 		{"/*/*/ DELETE FROM t", Write, true, 1},
+		// The server skips one nested comment inside a skipped versioned
+		// comment, so the code behind it runs.
+		{"/*!999999 /* x */ SELECT 1 */ DROP TABLE t", Structure, false, 1},
+		{"/*M!999999 /* x */ SELECT 1 */ DROP TABLE t", Structure, false, 1},
+		{"/*!999999 /* x */ SELECT 1 */ SET GLOBAL max_connections = 10", Structure, false, 1},
+		{"/*!12345 SELECT /* x */ 1 */", Structure, false, 1},
+		{"UPDATE t SET a = 10 /*!999999 /* x */ WHERE id = 1 */", Structure, true, 1},
+		// Fewer than five digits are code, not a version.
+		{"/*!1 SELECT 1 */", Structure, false, 1},
+		// "--" starts a comment only before a space or a control character.
+		{"SELECT * FROM t WHERE a = 1--1 INTO OUTFILE '/tmp/x'", Structure, false, 1},
+		{"DELETE FROM t WHERE a = 1--1", Write, false, 1},
+		{"DELETE FROM t --\nWHERE a = 1", Write, false, 1},
+		{"DELETE FROM t -- WHERE a = 1", Write, true, 1},
+		// Characters from U+0080 on belong to identifiers, also U+00A0.
+		{"UPDATE t  where SET a = 1", Write, true, 1},
+		{"DELETE FROM t　WHERE a = 1", Write, true, 1},
+		// 1where is an identifier, 1e5where and 1.5where a number and WHERE.
+		{"UPDATE t 1where SET a = 20", Write, true, 1},
+		{"UPDATE t 0x1fwhere SET a = 20", Write, true, 1},
+		{"DELETE FROM t WHERE a = 1e5where", Write, false, 1},
+		{"DELETE FROM t WHERE a = .5", Write, false, 1},
+		{"UPDATE t SET a = 1.5WHERE id = 1", Write, false, 1},
+		{"UPDATE t SET a = 1e+5WHERE id = 1", Write, false, 1},
+		// EXPLAIN decides on the statement it explains.
+		{"EXPLAIN SELECT REPLACE(a, 'x', 'y') FROM t", Read, false, 1},
+		{"EXPLAIN SELECT INSERT(a, 1, 1, 'x') FROM t", Read, false, 1},
+		{"EXPLAIN SELECT * FROM t FOR UPDATE", Read, false, 1},
+		{"EXPLAIN EXTENDED REPLACE INTO t VALUES (1)", Write, false, 1},
+		{"EXPLAIN FOR CONNECTION 5", Read, false, 1},
+		{"DESCRIBE t", Read, false, 1},
+		{"DESCRIBE UPDATE t SET a = 1", Write, false, 1},
+		{"ANALYZE FORMAT=JSON SELECT * FROM t FOR UPDATE", Read, false, 1},
+		{"ANALYZE INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE a = 2", Write, false, 1},
+		{"ANALYZE (SELECT 1)", Read, false, 1},
 	})
+}
+
+func TestNestedExecutableCommentNeedsServerRights(t *testing.T) {
+	for _, sql := range []string{
+		"/*!999999 /* x */ SELECT 1 */ DROP TABLE t",
+		"SELECT /*!12345 1 /*!12345 2 */ */",
+		// Without a version only the reading as code sees the inner comment.
+		"/*! SELECT /* x */ 1 */",
+		"SELECT /*! 1 /*! 2 */ */",
+	} {
+		if info := Classify(sql, MariaDB); info.Kind != Structure || !info.Server {
+			t.Errorf("%q: %+v", sql, info)
+		}
+	}
+	// Without nesting, a skipped versioned comment stays a plain read.
+	if info := Classify("SELECT 1 /*!999999 , 2 */", MariaDB); info.Kind != Read || info.Server {
+		t.Errorf("plain versioned comment: %+v", info)
+	}
+}
+
+func TestReturnsFollowsTheStrongerReading(t *testing.T) {
+	if info := Classify("/*!999999 SELECT 1 */ DELETE FROM t WHERE id = 1", MariaDB); info.Kind != Write || info.Returns {
+		t.Errorf("%+v", info)
+	}
 }
 
 func FuzzClassify(f *testing.F) {

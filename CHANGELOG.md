@@ -96,6 +96,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change no longer makes it count as a read in the SQL editor. The
   classifier reads such statements with and without these comments and
   keeps the stronger result.
+- A comment nested in a MariaDB executable comment, a `--` without a space
+  after it, words such as `1where` and a no-break space before `WHERE` no
+  longer hide a change from the SQL editor either. A statement with a
+  nested comment needs the Developer role on the whole connection.
+- SQL files are split the way the classifier reads them: a doubled quote
+  in a string with backslash escapes keeps the string open, and MariaDB's
+  `--` needs a space after it.
 - `DO` blocks on PostgreSQL need the Developer role on the whole
   connection. They counted as data changes, so an Editor could run DDL
   inside one.

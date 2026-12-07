@@ -5,10 +5,7 @@
 // running queries so they can be cancelled.
 package sqlexec
 
-import (
-	"strings"
-	"unicode"
-)
+import "strings"
 
 // Kind is what a statement does, as far as the first keyword tells.
 type Kind int
@@ -60,30 +57,44 @@ type Token struct {
 	Depth int // parenthesis depth
 }
 
-func isWordStart(c rune) bool { return unicode.IsLetter(c) || c == '_' }
-func isWordPart(c rune) bool {
-	return unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' || c == '$'
+// Both servers read every character from U+0080 on as part of an unquoted
+// identifier, also spaces such as U+00A0, and only ASCII whitespace as
+// whitespace.
+func isWordStart(c rune) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c >= 0x80
 }
+func isWordPart(c rune) bool { return isWordStart(c) || isDigit(c) || c == '$' }
+func isSpace(c rune) bool    { return c == 0x20 || c >= 0x09 && c <= 0x0d }
 
 // Tokens splits SQL into words and symbols and skips string literals,
 // quoted identifiers, dollar-quoted strings and comments. MariaDB's
 // executable comments are read as code, because the server runs them.
-func Tokens(sql string, syn Syntax) []Token { return tokens(sql, syn, false) }
+func Tokens(sql string, syn Syntax) []Token {
+	toks, _ := tokens(sql, syn, false)
+	return toks
+}
+
+func isDigit(c rune) bool { return c >= '0' && c <= '9' }
 
 // tokens reads versioned executable comments (/*!99999 ... */) as code, or
 // with skipVersioned as comments: the server runs them only from that
-// version on, so the classifier must consider both readings.
-func tokens(sql string, syn Syntax, skipVersioned bool) []Token {
-	var out []Token
+// version on, so the classifier must consider both readings. nested reports
+// a comment inside an executable comment, which the server reads by rules
+// of its own.
+func tokens(sql string, syn Syntax, skipVersioned bool) (out []Token, nested bool) {
 	r := []rune(sql)
 	depth := 0
 	inExec := 0 // open MariaDB executable comments
 	for i := 0; i < len(r); {
 		c := r[i]
 		switch {
-		case unicode.IsSpace(c):
+		case isSpace(c):
 			i++
-		case c == '-' && i+1 < len(r) && r[i+1] == '-', c == '#' && syn == MariaDB:
+		// MariaDB starts a "--" comment only before a space or a control
+		// character: 1--1 is 1 - -1.
+		case c == '-' && i+1 < len(r) && r[i+1] == '-' &&
+			(syn == Postgres || i+2 >= len(r) || r[i+2] <= ' ' || r[i+2] == 0x7f),
+			c == '#' && syn == MariaDB:
 			for i < len(r) && r[i] != '\n' {
 				i++
 			}
@@ -91,26 +102,41 @@ func tokens(sql string, syn Syntax, skipVersioned bool) []Token {
 			inExec--
 			i += 2
 		case c == '/' && i+1 < len(r) && r[i+1] == '*':
+			if syn == MariaDB && inExec > 0 {
+				nested = true
+			}
 			if syn == MariaDB && i+2 < len(r) && (r[i+2] == '!' || (r[i+2] == 'M' && i+3 < len(r) && r[i+3] == '!')) {
-				// /*!50110 KEY_BLOCK_SIZE=1024 */ and /*M!100100 ... */ run as code.
+				// /*!50110 KEY_BLOCK_SIZE=1024 */ and /*M!100100 ... */ run as
+				// code. The server reads five or six digits as a version;
+				// fewer digits belong to the code.
 				j := i + 3
 				if r[j-1] == 'M' {
 					j++
 				}
-				versioned := j < len(r) && unicode.IsDigit(r[j])
-				if versioned && skipVersioned {
-					i = skipBlockComment(r, i, false)
-					continue
+				digits := 0
+				for j+digits < len(r) && isDigit(r[j+digits]) {
+					digits++
 				}
-				for j < len(r) && unicode.IsDigit(r[j]) {
-					j++
+				if digits >= 5 {
+					if skipVersioned {
+						end, inner := skipVersionedComment(r, j)
+						nested = nested || inner
+						i = end
+						continue
+					}
+					j += min(digits, 6)
 				}
 				i = j
 				inExec++
 				continue
 			}
 			i = skipBlockComment(r, i, syn == Postgres)
-		case c == '\'' || c == '"' || c == '`':
+		case syn == MariaDB && (isDigit(c) ||
+			c == '.' && i+1 < len(r) && isDigit(r[i+1]) && (i == 0 || !isWordPart(r[i-1]) && r[i-1] != '`')):
+			j := mariaNumber(r, i)
+			out = append(out, Token{Text: strings.ToUpper(string(r[i:j])), Depth: depth})
+			i = j
+		case c == '\'' || c == '"' || c == '`' && syn == MariaDB:
 			backslash := c != '`' && syn == MariaDB
 			if syn == Postgres && c == '\'' && i > 0 && (r[i-1] == 'E' || r[i-1] == 'e') && (i < 2 || !isWordPart(r[i-2])) {
 				backslash = true // E'...' escape string
@@ -124,15 +150,15 @@ func tokens(sql string, syn Syntax, skipVersioned bool) []Token {
 			// Dollar quoting: $tag$ ... $tag$. $1 is a parameter: only its
 			// digits belong to it, so "$0A$$" is $0 followed by the name A$$.
 			j := i + 1
-			if j < len(r) && unicode.IsDigit(r[j]) {
-				for j < len(r) && unicode.IsDigit(r[j]) {
+			if j < len(r) && isDigit(r[j]) {
+				for j < len(r) && isDigit(r[j]) {
 					j++
 				}
 				out = append(out, Token{Text: "$", Depth: depth})
 				i = j
 				continue
 			}
-			for j < len(r) && (isWordStart(r[j]) || unicode.IsDigit(r[j])) {
+			for j < len(r) && (isWordStart(r[j]) || isDigit(r[j])) {
 				j++
 			}
 			if j < len(r) && r[j] == '$' {
@@ -169,7 +195,68 @@ func tokens(sql string, syn Syntax, skipVersioned bool) []Token {
 			i++
 		}
 	}
-	return out
+	return out, nested
+}
+
+// mariaNumber returns the index after the number or identifier that starts
+// with a digit or a decimal point at i, read the way MariaDB reads it:
+// 1where and 0x1fg are identifiers, while 1e5where and 1.5where are a
+// number followed by WHERE.
+func mariaNumber(r []rune, i int) int {
+	j := i
+	digits := func() {
+		for j < len(r) && isDigit(r[j]) {
+			j++
+		}
+	}
+	digits()
+	decimal := false
+	if j < len(r) && r[j] == '.' {
+		decimal = true
+		j++
+		digits()
+	}
+	if j < len(r) && (r[j] == 'e' || r[j] == 'E') {
+		k := j + 1
+		if k < len(r) && (r[k] == '+' || r[k] == '-') {
+			k++
+		}
+		if k < len(r) && isDigit(r[k]) {
+			j = k
+			digits()
+			return j
+		}
+	}
+	if !decimal && j < len(r) && isWordPart(r[j]) {
+		for j < len(r) && isWordPart(r[j]) {
+			j++
+		}
+	}
+	return j
+}
+
+// skipVersionedComment returns the index after a versioned comment the
+// server skips, from i after its version. Like the server, it lets one
+// comment nest inside; nested tells whether one did.
+func skipVersionedComment(r []rune, i int) (end int, nested bool) {
+	level := 0
+	for i < len(r) {
+		if level == 0 && i+1 < len(r) && r[i] == '/' && r[i+1] == '*' {
+			level, nested = 1, true
+			i += 2
+			continue
+		}
+		if i+1 < len(r) && r[i] == '*' && r[i+1] == '/' {
+			i += 2
+			if level == 0 {
+				return i, nested
+			}
+			level--
+			continue
+		}
+		i++
+	}
+	return len(r), nested
 }
 
 // skipBlockComment returns the index after the comment starting at i.
@@ -248,21 +335,31 @@ var serverObjects = map[string]bool{
 // Classify tells what sql does. Anything it does not recognize counts as a
 // structure change, so it needs the strongest right.
 func Classify(sql string, syn Syntax) Info {
-	info := classifyTokens(tokens(sql, syn, false), syn)
+	toks, nested := tokens(sql, syn, false)
+	info := classifyTokens(toks, syn)
 	// A versioned executable comment runs only on servers from its version
 	// on. Read it both ways and keep what needs more rights, so
 	// "/*!999999 SELECT */ DROP TABLE t" does not pass as a read.
 	if syn == MariaDB && (strings.Contains(sql, "/*!") || strings.Contains(sql, "/*M!")) {
-		other := classifyTokens(tokens(sql, syn, true), syn)
+		skipped, inner := tokens(sql, syn, true)
+		nested = nested || inner
+		other := classifyTokens(skipped, syn)
 		// Nothing left without the comments means nothing runs there.
 		if !other.Empty && other.Kind > info.Kind {
-			info.Kind, info.Keyword = other.Kind, other.Keyword
+			info.Kind, info.Keyword, info.Returns = other.Kind, other.Keyword, other.Returns
 		}
 		info.Unbounded = info.Unbounded || other.Unbounded
 		info.Server = info.Server || other.Server
-		info.Discard = info.Discard || other.Discard
+		info.Discard = (info.Discard || other.Discard) && info.Kind == Write
 		info.Statements = max(info.Statements, other.Statements)
 		info.Empty = info.Empty && other.Empty
+	}
+	// A comment inside an executable comment can hide code from both
+	// readings: the server lets one level nest where the comment is
+	// skipped. Such SQL needs the strongest right.
+	if nested {
+		info.Kind, info.Server, info.Discard, info.Empty = Structure, true, false, false
+		info.Statements = max(info.Statements, 1)
 	}
 	return info
 }
@@ -325,70 +422,44 @@ func classifyTokens(toks []Token, syn Syntax) Info {
 		}
 		return false
 	}
+	// EXPLAIN ANALYZE and MariaDB's ANALYZE <statement> run the statement
+	// they explain.
+	runs := (info.Keyword == "EXPLAIN" && (has("ANALYZE") || has("ANALYSE"))) ||
+		(info.Keyword == "ANALYZE" && syn == MariaDB && mariaAnalyzeStatement(first[k+1:]))
 	switch {
+	case runs:
+		stmt := explained(first[k+1:])
+		info.Kind = explainedKind(stmt, syn)
+		info.Returns = true
+		// An UPDATE or DELETE without WHERE asks first here too.
+		info.Unbounded = unbounded(stmt)
 	case readWords[info.Keyword]:
 		info.Kind = Read
 		info.Returns = true
 		// WITH ... can end in INSERT, UPDATE or DELETE (PostgreSQL).
-		if info.Keyword == "WITH" {
-			for _, t := range first {
-				if writeWords[t.Text] {
-					info.Kind = Write
-					break
-				}
-			}
+		if info.Keyword == "WITH" && changesRows(first) {
+			info.Kind = Write
+			info.Unbounded = unbounded(first)
 		}
-		// EXPLAIN ANALYZE runs the statement.
-		if info.Keyword == "EXPLAIN" && (has("ANALYZE") || has("ANALYSE")) {
-			info.Kind = classifyAfterExplain(first[k+1:])
-		}
-		// SELECT ... INTO creates a table (PostgreSQL) or writes a file on
-		// the server (MariaDB: INTO OUTFILE, INTO DUMPFILE).
+		// SELECT ... INTO creates a table (PostgreSQL).
 		if into := topLevel(first, "INTO"); into >= 0 && syn == Postgres {
 			info.Kind = Structure
 		}
-		// OUTFILE and DUMPFILE are reserved words, so they mean a file at
-		// any depth, also in "(SELECT ... INTO OUTFILE ...)".
-		if syn == MariaDB && (has("OUTFILE") || has("DUMPFILE")) {
-			info.Kind = Structure
+		// MariaDB refuses EXPLAIN of a change in a read-only transaction,
+		// and may run parts of it while planning; it runs in a transaction
+		// that is rolled back.
+		if syn == MariaDB && (info.Keyword == "EXPLAIN" || info.Keyword == "DESCRIBE" || info.Keyword == "DESC") &&
+			explainedKind(explained(first[k+1:]), syn) == Write {
+			info.Kind, info.Discard = Write, true
 		}
-	case info.Keyword == "ANALYZE" && syn == MariaDB && mariaAnalyzeStatement(first[k+1:]):
-		// MariaDB's ANALYZE <statement> runs the statement and reports its
-		// plan, like EXPLAIN ANALYZE; ANALYZE TABLE(S) stays a structure
-		// change.
-		info.Kind = classifyAfterExplain(first[k+1:])
-		info.Returns = true
 	case info.Keyword == "DO" && syn == MariaDB:
 		// MariaDB's DO evaluates expressions and returns nothing.
 		info.Kind = Write
 	case writeWords[info.Keyword]:
 		info.Kind = Write
 		info.Returns = info.Keyword == "CALL" || has("RETURNING")
-	}
-	if info.Keyword == "UPDATE" || info.Keyword == "DELETE" {
-		info.Unbounded = topLevel(first, "WHERE") < 0
-	}
-	// EXPLAIN ANALYZE and MariaDB's ANALYZE run the statement they explain,
-	// so an UPDATE or DELETE without WHERE asks first there too.
-	runs := (info.Keyword == "EXPLAIN" && (has("ANALYZE") || has("ANALYSE"))) ||
-		(info.Keyword == "ANALYZE" && syn == MariaDB && info.Kind != Structure)
-	if runs {
-		for j := k + 1; j < len(first); j++ {
-			if first[j].Depth == 0 && (first[j].Text == "UPDATE" || first[j].Text == "DELETE") {
-				info.Unbounded = topLevel(first[j:], "WHERE") < 0
-				break
-			}
-		}
-	}
-	// MariaDB refuses EXPLAIN of a change in a read-only transaction, and
-	// may run parts of it while planning; it runs in a transaction that is
-	// rolled back.
-	if syn == MariaDB && (info.Keyword == "EXPLAIN" || info.Keyword == "DESCRIBE" || info.Keyword == "DESC") && !runs {
-		for _, t := range first[k+1:] {
-			if t.Depth == 0 && writeWords[t.Text] {
-				info.Kind, info.Discard = Write, true
-				break
-			}
+		if info.Keyword == "UPDATE" || info.Keyword == "DELETE" {
+			info.Unbounded = unbounded(first[k:])
 		}
 	}
 	// OUTFILE and DUMPFILE are reserved words: a file on the server, at any
@@ -535,18 +606,125 @@ func topLevel(toks []Token, word string) int {
 	return -1
 }
 
-func classifyAfterExplain(rest []Token) Kind {
-	for _, t := range rest {
-		if writeWords[t.Text] {
+// writeAt tells whether toks[j] starts a change of rows. REPLACE( and
+// INSERT( are string functions on MariaDB; FOR UPDATE locks rows; ON
+// DUPLICATE KEY UPDATE, ON CONFLICT DO UPDATE and MERGE's THEN UPDATE are
+// parts of the change around them.
+func writeAt(toks []Token, j int) bool {
+	if !writeWords[toks[j].Text] {
+		return false
+	}
+	if j+1 < len(toks) && toks[j+1].Text == "(" {
+		return false
+	}
+	if j > 0 {
+		switch toks[j-1].Text {
+		case "FOR", "KEY", "DO", "THEN":
+			return false
+		}
+	}
+	return true
+}
+
+// changesRows tells whether a change of rows appears anywhere in toks.
+func changesRows(toks []Token) bool {
+	for j := range toks {
+		if writeAt(toks, j) {
+			return true
+		}
+	}
+	return false
+}
+
+// unbounded tells whether an UPDATE or DELETE in toks, at any depth, has
+// no WHERE of its own.
+func unbounded(toks []Token) bool {
+	for j, t := range toks {
+		if (t.Text != "UPDATE" && t.Text != "DELETE") || !writeAt(toks, j) {
+			continue
+		}
+		where := false
+		for _, u := range toks[j+1:] {
+			if u.Depth < t.Depth {
+				break
+			}
+			if u.Depth == t.Depth && u.Text == "WHERE" {
+				where = true
+				break
+			}
+		}
+		if !where {
+			return true
+		}
+	}
+	return false
+}
+
+// statementStart tells whether a word can begin the statement that
+// EXPLAIN explains in parentheses, as in EXPLAIN (SELECT 1).
+func statementStart(word string) bool {
+	switch word {
+	case "SELECT", "WITH", "VALUES", "TABLE", "(":
+		return true
+	}
+	return false
+}
+
+// explained returns the statement after EXPLAIN or ANALYZE and their
+// options: ANALYZE, VERBOSE, EXTENDED, PARTITIONS, FORMAT=JSON and
+// PostgreSQL's option list in parentheses.
+func explained(rest []Token) []Token {
+	i := 0
+options:
+	for i < len(rest) {
+		switch rest[i].Text {
+		case "ANALYZE", "ANALYSE", "VERBOSE", "EXTENDED", "PARTITIONS":
+			i++
+		case "FORMAT":
+			i++
+			if i < len(rest) && rest[i].Text == "=" {
+				i++
+			}
+			i++ // the format's name
+		case "(":
+			if i+1 < len(rest) && statementStart(rest[i+1].Text) {
+				break options
+			}
+			d := rest[i].Depth
+			for i++; i < len(rest) && (rest[i].Text != ")" || rest[i].Depth != d); i++ {
+			}
+			i++
+		default:
+			break options
+		}
+	}
+	return rest[min(i, len(rest)):]
+}
+
+// explainedKind tells what the statement explained by EXPLAIN ANALYZE or
+// MariaDB's ANALYZE does when it runs. Anything else than a query or a
+// change of rows counts as a structure change.
+func explainedKind(stmt []Token, syn Syntax) Kind {
+	k := 0
+	for k < len(stmt) && stmt[k].Text == "(" {
+		k++
+	}
+	if k == len(stmt) {
+		return Structure
+	}
+	switch word := stmt[k].Text; {
+	case word == "SELECT" || word == "WITH" || word == "VALUES" || word == "TABLE":
+		if syn == Postgres && topLevel(stmt, "INTO") >= 0 {
+			return Structure // SELECT ... INTO creates a table
+		}
+		if changesRows(stmt) {
 			return Write
 		}
+		return Read
+	case writeAt(stmt, k):
+		return Write
 	}
-	for _, t := range rest {
-		if t.Text == "CREATE" || t.Text == "ALTER" || t.Text == "DROP" {
-			return Structure
-		}
-	}
-	return Read
+	return Structure
 }
 
 func indexRunes(s, sub []rune) int {

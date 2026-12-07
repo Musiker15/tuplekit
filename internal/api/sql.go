@@ -366,10 +366,13 @@ func (a *API) runStatement(ctx context.Context, conn *sql.Conn, t *target, info 
 			if !ok {
 				continue
 			}
-			// A plan in JSON is read as a whole; the result limit of 16 MiB
-			// still holds for it.
+			// A plan in JSON is read as a whole, up to the result limit.
 			whole := (info.Keyword == "EXPLAIN" || info.Keyword == "ANALYZE") && len(vals) == 1
-			if !whole && utf8.RuneCountInString(s) > sqlgen.MaxCellChars {
+			switch {
+			case whole && len(s) > maxSQLResultBytes:
+				s = strings.ToValidUTF8(s[:maxSQLResultBytes], "")
+				res.Truncated = append(res.Truncated, [2]int{len(res.Rows), i})
+			case !whole && utf8.RuneCountInString(s) > sqlgen.MaxCellChars:
 				s = string([]rune(s)[:sqlgen.MaxCellChars])
 				res.Truncated = append(res.Truncated, [2]int{len(res.Rows), i})
 			}

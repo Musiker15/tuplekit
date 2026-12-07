@@ -382,10 +382,9 @@ function SqlTab({
       if (explain) {
         // The plan is the JSON text in the first cell.
         const cell = r.rows[0]?.[0] ?? "";
-        setPlan({ node: parsePlan(cell, engine), analyzed: explain === "analyze" });
-        setResult(
-          r.rows.length > 0 && parsePlan(cell, engine) ? { ...r, columns: [], rows: [] } : r,
-        );
+        const node = parsePlan(cell, engine);
+        setPlan({ node, analyzed: explain === "analyze" });
+        setResult(r.rows.length > 0 && node ? { ...r, columns: [], rows: [] } : r);
       } else {
         setPlan(null);
         setResult(r);

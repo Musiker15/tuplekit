@@ -39,6 +39,14 @@ const pgPlan = JSON.stringify([
   },
 ]);
 
+/** A measured PostgreSQL step. */
+const step = (type: string, time: number, plans: object[] = []) => ({
+  "Node Type": type,
+  "Actual Total Time": time,
+  "Actual Loops": 1,
+  Plans: plans,
+});
+
 describe("query plans", () => {
   it("reads a PostgreSQL plan with measured times", () => {
     const root = parsePlan(pgPlan, "postgres")!;
@@ -115,9 +123,50 @@ describe("query plans", () => {
     expect(root.details.map(([k]) => k)).toContain("query_optimization");
   });
 
+  it("subtracts whole subtrees from a step's own time", () => {
+    // Root(10) -> A(8) -> B(5): each step keeps only its own share.
+    const pg = parsePlan(
+      JSON.stringify([{ Plan: step("Root", 10, [step("A", 8, [step("B", 5)])]) }]),
+      "postgres",
+    )!;
+    expect(flatten(pg).map((x) => x.node.time)).toEqual([2, 3, 5]);
+
+    // query_block(10) -> filesort(9) -> temporary_table(no time) -> table(6 + 1).
+    const maria = parsePlan(
+      JSON.stringify({
+        query_block: {
+          r_total_time_ms: 10,
+          filesort: {
+            r_total_time_ms: 9,
+            temporary_table: {
+              nested_loop: [{ table: { table_name: "t", r_table_time_ms: 6, r_other_time_ms: 1 } }],
+            },
+          },
+        },
+      }),
+      "mariadb",
+    )!;
+    expect(flatten(maria).map((x) => x.node.time)).toEqual([1, 2, null, 7]);
+  });
+
+  it("reads strings with escapes and refuses broken ones", () => {
+    const root = parsePlan(
+      String.raw`{"query_block": {"table": {"table_name": "a\"b\\cä", "rows": 1}}}`,
+      "mariadb",
+    )!;
+    expect(root.children[0]!.object).toBe('a"b\\cä');
+    expect(
+      parsePlan(String.raw`{"query_block": {"table": {"table_name": "a\"}}}`, "mariadb"),
+    ).toBeNull();
+    expect(parsePlan('{"query_block": {"rows": 01}}', "mariadb")).toBeNull();
+  });
+
   it("refuses text that is no plan", () => {
     expect(parsePlan("not json", "postgres")).toBeNull();
     expect(parsePlan("[1]", "postgres")).toBeNull();
+    // Nesting deeper than the stack allows falls back to the text.
+    const deep = '{"query_block": ' + '{"a": '.repeat(20000) + "1" + "}".repeat(20000) + "}";
+    expect(parsePlan(deep, "mariadb")).toBeNull();
   });
 
   it("builds the EXPLAIN statement", () => {
