@@ -2383,7 +2383,7 @@ export interface components {
       database: string;
       /** @description Above 0: every that many hours; 0: once a day at at_minute */
       every_hours: number;
-      /** @description Minutes after midnight */
+      /** @description Minutes after midnight, UTC */
       at_minute: number;
       /** @description -1 every day, 0 Sunday to 6 Saturday */
       weekday: number;
@@ -4372,7 +4372,7 @@ export interface operations {
         "application/json": {
           /** @description The database to restore into */
           database: string;
-          /** @description The same database name */
+          /** @description The same database name, typed again */
           confirm: string;
         };
       };
