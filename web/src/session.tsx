@@ -37,6 +37,27 @@ export function canReadConfig(session: Session, connectionId: string) {
 }
 
 /**
+ * The SQL editor can name any schema of a PostgreSQL database and any
+ * database of a MariaDB server, so it needs a data role on the whole
+ * database (PostgreSQL) or the whole connection (MariaDB), as the server
+ * checks it (ADR 0004).
+ */
+export function canUseSqlEditor(
+  session: Session,
+  connectionId: string,
+  engine: string,
+  database: string,
+) {
+  return (session.user?.roles ?? []).some(
+    (r) =>
+      ["owner", "admin", "developer", "editor", "viewer"].includes(r.role) &&
+      (!r.connection_id || r.connection_id === connectionId) &&
+      !r.schema &&
+      (!r.database || (engine === "postgres" && r.database === database)),
+  );
+}
+
+/**
  * Database users belong to the whole server, so managing them needs a role
  * with structure rights on the whole connection. The server checks this too.
  */

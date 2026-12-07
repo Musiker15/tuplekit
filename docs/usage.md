@@ -451,7 +451,9 @@ whole server.
 
 Open the SQL editor from the main navigation, or from an object page with
 "Open in SQL editor". Pick a connection, a database and, on PostgreSQL, the
-schema that unqualified names refer to.
+schema that unqualified names refer to. The link only shows when your role
+covers the whole database (on MariaDB the whole connection), because only
+then may you use the editor there.
 
 ### What your role allows
 
