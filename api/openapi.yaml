@@ -395,11 +395,20 @@ components:
         unique: { type: boolean }
         constraint: { type: boolean, description: The index belongs to a primary key or unique constraint }
         definition: { type: string }
+    StorageEngine:
+      type: object
+      required: [name, default, transactions, comment]
+      properties:
+        name: { type: string }
+        default: { type: boolean, description: New tables get this engine without ENGINE }
+        transactions: { type: boolean }
+        comment: { type: string }
     Structure:
       type: object
       required: [comment, columns, primary_key, uniques, foreign_keys, checks, indexes]
       properties:
         comment: { type: string }
+        engine: { type: string, description: The storage engine of a MariaDB table }
         columns: { type: array, items: { $ref: "#/components/schemas/Column" } }
         primary_key: { oneOf: [{ $ref: "#/components/schemas/Constraint" }, { type: "null" }] }
         uniques: { type: array, items: { $ref: "#/components/schemas/Constraint" } }
@@ -440,7 +449,7 @@ components:
         kind:
           type: string
           enum: [add_column, drop_column, alter_column, set_primary_key, drop_primary_key, add_foreign_key, add_unique,
-            add_check, drop_constraint, create_index, drop_index, rename_table, set_comment, drop_table]
+            add_check, drop_constraint, create_index, drop_index, rename_table, set_comment, set_engine, drop_table]
         name: { type: string, description: "Existing column, constraint or index, or the name of a new constraint or index" }
         column: { $ref: "#/components/schemas/ColumnSpec" }
         columns: { type: array, items: { type: string } }
@@ -458,6 +467,7 @@ components:
               value: { type: string }
         new_name: { type: string }
         comment: { type: string }
+        engine: { type: string, description: "set_engine (MariaDB): a storage engine the server offers" }
     CreateTable:
       type: object
       required: [name, columns]
@@ -466,6 +476,7 @@ components:
         columns: { type: array, items: { $ref: "#/components/schemas/ColumnSpec" } }
         primary_key: { type: array, items: { type: string } }
         comment: { type: string }
+        engine: { type: string, description: "MariaDB: a storage engine the server offers; empty for its default" }
     DesignerChange:
       type: object
       required: [database, change]
@@ -630,7 +641,7 @@ components:
       type: object
       required: [kind, schema, name, signature, detail, comment]
       properties:
-        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event, view] }
+        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event, view, materialized_view] }
         schema: { type: string }
         name: { type: string }
         signature: { type: string, description: "Argument types of a PostgreSQL function or procedure" }
@@ -657,9 +668,24 @@ components:
       properties:
         database: { type: string }
         schema: { type: string }
-        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event, view] }
+        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event, view, materialized_view] }
         name: { type: string }
         signature: { type: string, description: "PostgreSQL: the argument types of a function or procedure, or the table of a trigger" }
+        confirm: { type: string, description: "The object name, required on a production connection" }
+        fingerprint: { type: string, description: From the preview; required to apply }
+    ObjectAction:
+      type: object
+      required: [database, kind, name, action]
+      properties:
+        database: { type: string }
+        schema: { type: string }
+        kind: { type: string, enum: [sequence, event, materialized_view] }
+        name: { type: string }
+        action:
+          type: string
+          enum: [restart, enable, disable, refresh, refresh_concurrently]
+          description: "restart a sequence, enable or disable a MariaDB event, refresh a PostgreSQL materialized view"
+        value: { type: string, description: "restart: the value the sequence returns next" }
         confirm: { type: string, description: "The object name, required on a production connection" }
         fingerprint: { type: string, description: From the preview; required to apply }
     WriteDefinition:
@@ -1378,11 +1404,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [structure, writable, transactional]
+                required: [structure, writable, transactional, engines]
                 properties:
                   structure: { $ref: "#/components/schemas/Structure" }
                   writable: { type: boolean, description: The user may change the structure }
                   transactional: { type: boolean, description: "Structure changes run in one transaction (PostgreSQL)" }
+                  engines:
+                    type: array
+                    description: "The storage engines the server offers (MariaDB); empty on PostgreSQL"
+                    items: { $ref: "#/components/schemas/StorageEngine" }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/ddl/preview:
     parameters: [{ $ref: "#/components/parameters/id" }]
@@ -1601,7 +1631,7 @@ paths:
       parameters:
         - { name: database, in: query, required: true, schema: { type: string } }
         - { name: schema, in: query, schema: { type: string } }
-        - { name: kind, in: query, required: true, schema: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event, view] } }
+        - { name: kind, in: query, required: true, schema: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event, view, materialized_view] } }
         - { name: name, in: query, required: true, schema: { type: string } }
         - name: signature
           in: query
@@ -1652,6 +1682,38 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/DropObject" } } }
       responses:
         "204": { description: Dropped }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/schema-objects/action/preview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postObjectActionPreview
+      summary: Show the statement of an action on an object (Developer)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ObjectAction" } } }
+      responses:
+        "200":
+          description: Statement
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statements, fingerprint, confirm_required]
+                properties:
+                  statements: { type: array, items: { $ref: "#/components/schemas/Statement" } }
+                  fingerprint: { type: string }
+                  confirm_required: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/schema-objects/action/apply:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postObjectActionApply
+      summary: Run the action as previewed (Developer)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ObjectAction" } } }
+      responses:
+        "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/schema-objects/write/preview:
     parameters: [{ $ref: "#/components/parameters/id" }]

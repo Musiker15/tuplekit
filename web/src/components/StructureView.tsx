@@ -228,6 +228,7 @@ type DialogState =
   | { kind: "drop_constraint"; name: string }
   | { kind: "drop_index"; name: string }
   | { kind: "comment" }
+  | { kind: "engine" }
   | { kind: "rename" }
   | { kind: "drop_table" };
 
@@ -437,11 +438,21 @@ export function StructureView({ target, engine }: { target: ObjectRef; engine: E
 
       <Section title={t("design.table")}>
         <p className="mb-3 break-all">{s.comment || t("design.no_comment")}</p>
+        {s.engine && (
+          <p className="mb-3">
+            {t("design.engine")}: <span className="font-mono">{s.engine}</span>
+          </p>
+        )}
         {w && (
           <div className="flex flex-wrap gap-2">
             <Button onPress={() => setDialog({ kind: "comment" })}>
               {t("design.edit_comment")}
             </Button>
+            {s.engine && data.engines.length > 0 && (
+              <Button onPress={() => setDialog({ kind: "engine" })}>
+                {t("design.change_engine")}
+              </Button>
+            )}
             <Button onPress={() => setDialog({ kind: "rename" })}>
               {t("design.rename_table")}
             </Button>
@@ -549,6 +560,14 @@ export function StructureView({ target, engine }: { target: ObjectRef; engine: E
           toChange={(comment) => one({ kind: "set_comment", comment })}
         />
       )}
+      {dialog?.kind === "engine" && (
+        <EngineDialog
+          {...props}
+          engines={data.engines}
+          initial={s.engine ?? ""}
+          title={t("design.change_engine")}
+        />
+      )}
       {dialog?.kind === "rename" && (
         <TextDialog
           {...props}
@@ -653,6 +672,45 @@ function ConfirmDialog({
   return (
     <DesignDialog isOpen title={title} makeChange={() => change} {...props}>
       <p>{text}</p>
+    </DesignDialog>
+  );
+}
+
+/** Chooses another storage engine for a MariaDB table. */
+function EngineDialog({
+  title,
+  engines,
+  initial,
+  ...props
+}: DialogProps & {
+  title: string;
+  engines: Schemas["StorageEngine"][];
+  initial: string;
+}) {
+  const t = useT();
+  const [value, setValue] = useState(initial);
+  return (
+    <DesignDialog
+      isOpen
+      title={title}
+      makeChange={() => one({ kind: "set_engine", engine: value })}
+      {...props}
+    >
+      <SelectField
+        id="engine"
+        label={t("design.engine")}
+        value={value}
+        onChange={setValue}
+        description={t("design.engine_hint")}
+        options={[
+          // An engine the server no longer offers stays visible as the current one.
+          ...(engines.some((e) => e.name === initial) ? [] : [{ value: initial, label: initial }]),
+          ...engines.map((e) => ({
+            value: e.name,
+            label: e.transactions ? t("design.engine_transactions", { name: e.name }) : e.name,
+          })),
+        ]}
+      />
     </DesignDialog>
   );
 }

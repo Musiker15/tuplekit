@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Actions on objects, each with an SQL preview and for the Developer role:
+  restart a sequence at a chosen value, switch a MariaDB event on or off (it keeps its definer),
+  and refresh a PostgreSQL materialized view, also without locking it when
+  it has a unique index. PostgreSQL materialized views get a page with
+  their definition and can be deleted there. On production connections the
+  name is typed to confirm.
+- MariaDB storage engines: the table designer shows a table's engine and
+  changes it to one the server offers. This counts as a destructive change,
+  so production connections ask for the table name.
 - Definition editor: create views, functions, procedures, triggers and, on
   MariaDB, events with a `CREATE` statement, or change them with
   `CREATE OR REPLACE` starting from the server's definition. The statement

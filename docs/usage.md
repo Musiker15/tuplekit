@@ -33,7 +33,22 @@ as the constructors of a range type) are left out.
   server refuses instead. On a production connection you type the name to
   confirm.
 - A view's page in the tree has a Definition link that opens the same kind of
-  page for the view.
+  page for the view. On PostgreSQL, materialized views have one too.
+- Some objects have actions of their own, also for the Developer role and
+  with the SQL shown first:
+  - Restart a sequence: you enter the value it returns next. If a table
+    already holds that value, a new row can collide with the old one.
+  - Switch a MariaDB event on or off. It keeps its schedule and its
+    definer, so it still runs with the definer's rights. If another account
+    is the definer, the connection's account needs the `SET USER` privilege;
+    otherwise the server refuses.
+  - Refresh a PostgreSQL materialized view: its query runs again and
+    replaces the rows, and nobody can read the view until that is done.
+    "Refresh without locking" (`CONCURRENTLY`) keeps the view readable and
+    is offered once the view holds data and has a unique index on plain
+    columns.
+  On a production connection you type the name to confirm, as when
+  deleting.
 
 ### Definition editor
 
@@ -139,8 +154,12 @@ schema in the object tree creates a table.
   fails, the ones before it stay. Make a backup before larger changes.
 - On MariaDB, changing a column restates it completely. The designer keeps
   its collation, `AUTO_INCREMENT` and `ON UPDATE` clause.
-- Dropping a table or a column on a production connection asks you to type
-  the table name.
+- On MariaDB, the Table section shows the storage engine and lets you choose
+  another one the server offers. Every row is copied into the new engine,
+  and some engines keep rows only in memory (`MEMORY`) or drop them
+  (`BLACKHOLE`), so this counts as a destructive change.
+- Dropping a table or a column, or changing the storage engine, on a
+  production connection asks you to type the table name.
 
 ## Server overview
 

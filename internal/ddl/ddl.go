@@ -88,6 +88,7 @@ const (
 	DropIndex      = "drop_index"
 	RenameTable    = "rename_table"
 	SetComment     = "set_comment"
+	SetEngine      = "set_engine" // MariaDB
 	DropTable      = "drop_table"
 )
 
@@ -104,6 +105,8 @@ type Action struct {
 	Conditions []CheckCondition `json:"conditions,omitempty"`
 	NewName    string           `json:"new_name,omitempty"`
 	Comment    string           `json:"comment,omitempty"`
+	// Engine is the new storage engine (MariaDB), as the server names it.
+	Engine string `json:"engine,omitempty"`
 }
 
 // CheckCondition is one condition of a new CHECK constraint: a column, an
@@ -126,6 +129,8 @@ type CreateTable struct {
 	Columns    []ColumnSpec `json:"columns"`
 	PrimaryKey []string     `json:"primary_key"`
 	Comment    string       `json:"comment"`
+	// Engine is the storage engine (MariaDB); empty for the server's default.
+	Engine string `json:"engine,omitempty"`
 }
 
 // Change is either a new table or actions on an existing one.
@@ -592,6 +597,12 @@ func (b *builder) create(ct *CreateTable) (Result, error) {
 	if len(ct.Comment) > maxCommentLen {
 		return Result{}, bad("invalid_comment", "comment", "a comment has at most %d characters", maxCommentLen)
 	}
+	if ct.Engine != "" {
+		if b.engine != driver.MariaDB {
+			return Result{}, bad("invalid_engine", "engine", "only MariaDB tables have a storage engine")
+		}
+		stmt += " ENGINE = " + b.pend(driver.QuoteIdent, ct.Engine)
+	}
 	if ct.Comment != "" && b.engine == driver.MariaDB {
 		lit, err := b.literal(ct.Comment, "comment")
 		if err != nil {
@@ -772,6 +783,20 @@ func (b *builder) action(a Action, res *Result) (destructive bool, err error) {
 			b.add("COMMENT ON TABLE " + b.table + " IS " + value)
 		}
 		return false, nil
+	case SetEngine:
+		if b.engine != driver.MariaDB {
+			return false, bad("invalid_engine", "engine", "only MariaDB tables have a storage engine")
+		}
+		if a.Engine == "" {
+			return false, bad("invalid_engine", "engine", "choose a storage engine")
+		}
+		if strings.EqualFold(a.Engine, b.current.Engine) {
+			return false, nil
+		}
+		// The rows are copied into the new engine, and some engines keep
+		// them only in memory or not at all (BLACKHOLE).
+		b.add("ALTER TABLE " + b.table + " ENGINE = " + b.pend(driver.QuoteIdent, a.Engine))
+		return true, nil
 	case DropTable:
 		b.add("DROP TABLE " + b.table)
 		res.Table = ""

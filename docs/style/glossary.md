@@ -76,6 +76,11 @@ German texts avoid addressing the user directly: "Tabelle löschen", not
 | type (data type object) | Typ | PostgreSQL `CREATE TYPE` |
 | domain | Domain | PostgreSQL |
 | event | Event | MariaDB, a scheduled statement |
+| restart (a sequence) | neu starten | Sets the value a sequence returns next |
+| refresh (a materialized view) | aktualisieren | Runs its query again |
+| refresh without locking | ohne Sperre aktualisieren | `REFRESH ... CONCURRENTLY` |
+| switch on / switch off (an event) | einschalten / ausschalten | |
+| storage engine | Storage Engine | MariaDB |
 | definition | Definition | The statement that creates an object |
 | definition editor | Definitions-Editor | Writes a view, function, procedure, trigger or event as a CREATE statement |
 | powerful (right) | weitreichend | Rights over the whole server or other accounts; need the account name as confirmation |

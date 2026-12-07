@@ -256,9 +256,20 @@ type Index struct {
 	Definition string `json:"definition"`
 }
 
+// StorageEngine is a MariaDB storage engine the server offers.
+type StorageEngine struct {
+	Name string `json:"name"`
+	// Default is true for the engine new tables get without ENGINE.
+	Default      bool   `json:"default"`
+	Transactions bool   `json:"transactions"`
+	Comment      string `json:"comment"`
+}
+
 // Structure describes a table with its keys, indexes and constraints.
 type Structure struct {
-	Comment     string       `json:"comment"`
+	Comment string `json:"comment"`
+	// Engine is the storage engine of a MariaDB table.
+	Engine      string       `json:"engine,omitempty"`
 	Columns     []Column     `json:"columns"`
 	PrimaryKey  *Constraint  `json:"primary_key"`
 	Uniques     []Constraint `json:"uniques"`
@@ -360,6 +371,9 @@ type Inspector interface {
 	QuoteValues(ctx context.Context, conn *sql.Conn, items []QuoteItem) ([]string, error)
 	// Structure reads keys, indexes, constraints and the comment of a table.
 	Structure(ctx context.Context, db *sql.DB, name TableName) (Structure, error)
+	// StorageEngines lists the storage engines a MariaDB server offers for
+	// new tables; PostgreSQL has none to choose.
+	StorageEngines(ctx context.Context, db *sql.DB) ([]StorageEngine, error)
 	// ReadOnlyTx starts a transaction in which the server rejects writes.
 	ReadOnlyTx(ctx context.Context, db *sql.DB) (*sql.Tx, error)
 	// StatementTimeout limits statements in tx to d.

@@ -88,6 +88,8 @@ var expected = map[string][]string{
 	"ddl.object_drop_apply":           designers,
 	"ddl.definition_preview":          designers,
 	"ddl.definition_apply":            designers,
+	"ddl.object_action_preview":       designers,
+	"ddl.object_action_apply":         designers,
 	"accounts.list":                   designers,
 	"accounts.grants":                 designers,
 	"accounts.preview":                designers,
@@ -124,7 +126,7 @@ var hiddenAs404 = map[string]bool{
 	"accounts.list": true, "accounts.grants": true, "accounts.preview": true, "accounts.apply": true,
 	"server.sessions": true, "server.stop": true, "server.sizes": true,
 	"explore.schema_objects": true, "explore.schema_object": true, "ddl.object_drop_preview": true, "ddl.object_drop_apply": true,
-	"ddl.definition_preview": true, "ddl.definition_apply": true,
+	"ddl.definition_preview": true, "ddl.definition_apply": true, "ddl.object_action_preview": true, "ddl.object_action_apply": true,
 }
 
 // sampleQuery and sampleBody make requests that pass validation, so the
@@ -145,25 +147,29 @@ var sampleQuery = map[string]string{
 }
 
 var sampleBody = map[string]any{
-	"data.query":              map[string]any{"database": "shop", "schema": "public", "table": "t"},
-	"data.preview":            map[string]any{"database": "shop", "schema": "public", "table": "t", "changes": []any{map[string]any{"kind": "delete", "key": map[string]string{"id": "1"}}}},
-	"data.apply":              map[string]any{"database": "shop", "schema": "public", "table": "t", "changes": []any{map[string]any{"kind": "delete", "key": map[string]string{"id": "1"}}}},
-	"sql.run":                 map[string]any{"database": "shop", "schema": "public", "sql": "SELECT 1"},
-	"sql.cancel":              map[string]any{"query_id": "q1"},
-	"ddl.preview":             sampleCreate,
-	"ddl.apply":               sampleCreate,
-	"accounts.preview":        sampleAccount,
-	"accounts.apply":          sampleAccount,
-	"server.stop":             map[string]any{"session_id": "123"},
-	"ddl.object_drop_preview": sampleDrop,
-	"ddl.object_drop_apply":   sampleDrop,
-	"ddl.definition_preview":  sampleDefinition,
-	"ddl.definition_apply":    sampleDefinition,
-	"sql.saved_create":        map[string]any{"name": "q", "sql": "SELECT 1"},
-	"sql.saved_update":        map[string]any{"name": "q", "sql": "SELECT 1"},
+	"data.query":                map[string]any{"database": "shop", "schema": "public", "table": "t"},
+	"data.preview":              map[string]any{"database": "shop", "schema": "public", "table": "t", "changes": []any{map[string]any{"kind": "delete", "key": map[string]string{"id": "1"}}}},
+	"data.apply":                map[string]any{"database": "shop", "schema": "public", "table": "t", "changes": []any{map[string]any{"kind": "delete", "key": map[string]string{"id": "1"}}}},
+	"sql.run":                   map[string]any{"database": "shop", "schema": "public", "sql": "SELECT 1"},
+	"sql.cancel":                map[string]any{"query_id": "q1"},
+	"ddl.preview":               sampleCreate,
+	"ddl.apply":                 sampleCreate,
+	"accounts.preview":          sampleAccount,
+	"accounts.apply":            sampleAccount,
+	"server.stop":               map[string]any{"session_id": "123"},
+	"ddl.object_drop_preview":   sampleDrop,
+	"ddl.object_drop_apply":     sampleDrop,
+	"ddl.definition_preview":    sampleDefinition,
+	"ddl.definition_apply":      sampleDefinition,
+	"ddl.object_action_preview": sampleAction,
+	"ddl.object_action_apply":   sampleAction,
+	"sql.saved_create":          map[string]any{"name": "q", "sql": "SELECT 1"},
+	"sql.saved_update":          map[string]any{"name": "q", "sql": "SELECT 1"},
 }
 
 var sampleDrop = map[string]any{"database": "shop", "schema": "public", "kind": "sequence", "name": "s"}
+
+var sampleAction = map[string]any{"database": "shop", "schema": "public", "kind": "sequence", "name": "s", "action": "restart", "value": "1"}
 
 var sampleDefinition = map[string]any{"database": "shop", "schema": "public", "kind": "function",
 	"sql": "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'"}

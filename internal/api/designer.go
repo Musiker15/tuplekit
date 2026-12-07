@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Musiker15/tuplekit/internal/authz"
@@ -98,10 +99,15 @@ func (a *API) getStructure(w http.ResponseWriter, r *http.Request, rc *Req) erro
 	if err != nil {
 		return err
 	}
+	engines, err := t.drv.StorageEngines(ctx, db)
+	if err != nil {
+		return dbError(rc, err)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"structure":     s,
 		"writable":      rc.Principal.DataLevel(t.conn.ID, t.database, t.schema) >= authz.Structure,
 		"transactional": !t.drv.DDLCommits(),
+		"engines":       engines,
 	})
 	return nil
 }
@@ -165,6 +171,9 @@ func (a *API) planDDL(ctx context.Context, r *http.Request, rc *Req, in *ddlRequ
 			return nil, err
 		}
 	}
+	if err := resolveEngines(ctx, rc, t, db, &in.Change); err != nil {
+		return nil, err
+	}
 	if p.res, err = ddl.Build(t.drv, name, current, in.Change); err != nil {
 		return nil, ddlError(err)
 	}
@@ -188,6 +197,41 @@ func (a *API) planDDL(ctx context.Context, r *http.Request, rc *Req, in *ddlRequ
 	rc.Statement = joinStatements(p.res.Statements)
 	p.confirm = p.res.Destructive && t.conn.Environment == data.EnvProduction
 	return p, nil
+}
+
+// resolveEngines replaces the storage engines of a change with the
+// server's names, after checking that the server offers them.
+func resolveEngines(ctx context.Context, rc *Req, t *target, db *sql.DB, ch *ddl.Change) error {
+	var wanted []*string
+	if ch.Create != nil && ch.Create.Engine != "" {
+		wanted = append(wanted, &ch.Create.Engine)
+	}
+	for i := range ch.Actions {
+		if ch.Actions[i].Kind == ddl.SetEngine && ch.Actions[i].Engine != "" {
+			wanted = append(wanted, &ch.Actions[i].Engine)
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	engines, err := t.drv.StorageEngines(ctx, db)
+	if err != nil {
+		return dbError(rc, err)
+	}
+	for _, w := range wanted {
+		found := false
+		for _, e := range engines {
+			if strings.EqualFold(e.Name, *w) {
+				*w, found = e.Name, true
+				break
+			}
+		}
+		if !found {
+			return &Error{Status: http.StatusUnprocessableEntity, Code: "invalid_engine", Field: "engine",
+				Message: fmt.Sprintf("the server offers no storage engine %q", *w)}
+		}
+	}
+	return nil
 }
 
 // resolveReferences replaces the referenced table and columns of new
