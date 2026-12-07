@@ -3,6 +3,7 @@
 // CHECK, OPTIMIZE and REPAIR on MariaDB, each with an SQL preview, a stop
 // button and the server's messages.
 import { useCallback, useState } from "react";
+import { useIntl } from "react-intl";
 import { ApiError, api, call, type Schemas } from "../api/client";
 import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
@@ -112,9 +113,21 @@ function MaintenanceDialog({
       setRunning("");
     }
   };
+  const [stopError, setStopError] = useState("");
+  // The server registers the run only after it checked the preview again,
+  // so a stop right after "Run" is retried a few times.
   const stop = async () => {
     if (!running) return;
-    await call(api.POST("/sql/cancel", { body: { query_id: running } })).catch(() => undefined);
+    setStopError("");
+    for (let i = 0; i < 5; i++) {
+      try {
+        await call(api.POST("/sql/cancel", { body: { query_id: running } }));
+        return;
+      } catch {
+        await new Promise((r) => window.setTimeout(r, 400));
+      }
+    }
+    setStopError(t("maint.stop_failed"));
   };
   return (
     <DialogFrame
@@ -123,7 +136,13 @@ function MaintenanceDialog({
       title={t("maint.title", { op: t(labels[operation]), name: target.o })}
     >
       <div className="flex flex-col gap-4">
-        <p>{t(explanations[operation])}</p>
+        <p>
+          {t(
+            engine === "mariadb" && operation === "analyze"
+              ? "maint.explain.analyze_mariadb"
+              : explanations[operation],
+          )}
+        </p>
         {loadError !== null && <Alert>{errorText(t, loadError)}</Alert>}
         {preview && (
           <>
@@ -142,6 +161,7 @@ function MaintenanceDialog({
         )}
         <Status>{running ? t("maint.running") : ""}</Status>
         {error && <Alert>{error}</Alert>}
+        {stopError && <Alert tone="warning">{stopError}</Alert>}
         <div className="flex flex-wrap gap-2">
           {running ? (
             <Button variant="danger" onPress={() => void stop()}>
@@ -165,18 +185,23 @@ function MaintenanceDialog({
 export function Maintenance({
   target,
   engine,
+  kind,
 }: {
   target: ObjectRef;
   engine: "postgres" | "mariadb";
+  /** A foreign table only offers ANALYZE. */
+  kind: string;
 }) {
   const t = useT();
+  const intl = useIntl();
+  const offered = operations[engine].filter((o) => kind !== "foreign_table" || o === "analyze");
   const [op, setOp] = useState<Operation | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [done, setDone] = useState("");
   return (
     <Section title={t("maint.section")} description={t("maint.intro")}>
       <div className="flex flex-wrap gap-2">
-        {operations[engine].map((o) => (
+        {offered.map((o) => (
           <Button
             key={o}
             onPress={() => {
@@ -190,6 +215,11 @@ export function Maintenance({
         ))}
       </div>
       <Status>{done}</Status>
+      {outcome?.failed && (
+        <div className="mt-4">
+          <Alert>{t("maint.failed")}</Alert>
+        </div>
+      )}
       {outcome && outcome.messages.length > 0 && (
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-sm">
@@ -224,7 +254,13 @@ export function Maintenance({
           onDone={(o) => {
             setOp(null);
             setOutcome(o);
-            setDone(t("maint.done", { seconds: (o.duration_ms / 1000).toFixed(1) }));
+            setDone(
+              o.failed
+                ? ""
+                : t("maint.done", {
+                    seconds: intl.formatNumber(o.duration_ms / 1000, { maximumFractionDigits: 1 }),
+                  }),
+            );
           }}
         />
       )}

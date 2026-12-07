@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Musiker15/tuplekit/internal/authz"
 	"github.com/Musiker15/tuplekit/internal/data"
@@ -133,13 +134,66 @@ func TestMaintenanceAgainstRealServers(t *testing.T) {
 					t.Fatalf("check: %+v", res.Messages)
 				}
 			}
-			// A schema role does not reach other schemas' tables.
+			show := func(sess sess, sch, tbl, op string) resp {
+				t.Helper()
+				return e.do("POST", base+"/preview", map[string]any{"database": "sample", "schema": sch, "table": tbl, "operation": op}, sess)
+			}
 			if pg {
-				if _, err := s.admin.ExecContext(ctx, "CREATE SCHEMA hidden; CREATE TABLE hidden.h (id int)"); err != nil {
+				for _, q := range []string{
+					"CREATE SCHEMA hidden", "CREATE TABLE hidden.h (id int)",
+					"CREATE VIEW v AS SELECT 1 AS n", "CREATE MATERIALIZED VIEW mv AS SELECT 1 AS n",
+					"CREATE TABLE pt (id int, at date) PARTITION BY RANGE (at)",
+					"CREATE TABLE pt_a PARTITION OF pt FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')",
+					"CREATE TABLE hidden.pt_b PARTITION OF pt FOR VALUES FROM ('2027-01-01') TO ('2028-01-01')",
+					"CREATE ROLE lim LOGIN PASSWORD 'lim-pw'", "GRANT SELECT ON other TO lim",
+				} {
+					if _, err := s.admin.ExecContext(ctx, q); err != nil {
+						t.Fatalf("%s: %v", q, err)
+					}
+				}
+				// A schema role does not reach other schemas' tables, nor
+				// their partitions through a partitioned table.
+				expect(show(dev, "hidden", "h", "analyze"), http.StatusNotFound, "not_found")
+				expect(show(dev, "public", "pt", "vacuum_full"), http.StatusForbidden, "maintenance_out_of_scope")
+				dbDev := e.session(e.scopedUser("dora", authz.Developer, conn.ID, "sample", ""), true, false)
+				if r := show(dbDev, "public", "pt", "vacuum_full"); r.Code != http.StatusOK {
+					t.Fatalf("partitioned table for a database role: %d %s", r.Code, r.Body.String())
+				}
+				// A view has nothing to maintain; a materialized view does.
+				expect(show(dev, "public", "v", "vacuum"), http.StatusUnprocessableEntity, "maintenance_not_supported")
+				if r := show(dev, "public", "mv", "vacuum"); r.Code != http.StatusOK {
+					t.Fatalf("materialized view: %d %s", r.Code, r.Body.String())
+				}
+				// An account without MAINTAIN would only get a skipped run.
+				var limited connectionView
+				e.do("POST", "/connections", map[string]any{"name": "limited", "engine": s.engine, "host": s.host, "port": s.port,
+					"database": "sample", "tls_mode": "disable", "username": "lim", "password": "lim-pw"}, admin).json(&limited)
+				lr := e.do("POST", "/connections/"+limited.ID+"/maintenance/preview",
+					map[string]any{"database": "sample", "schema": "public", "table": "other", "operation": "vacuum"}, admin)
+				expect(lr, http.StatusForbidden, "maintenance_not_permitted")
+				// A lock held elsewhere makes VACUUM (FULL) give up instead of
+				// queueing every other session behind it.
+				old := maintenanceLockTimeout
+				maintenanceLockTimeout = time.Second
+				defer func() { maintenanceLockTimeout = old }()
+				tx, err := s.admin.BeginTx(ctx, nil)
+				if err != nil {
 					t.Fatal(err)
 				}
-				r := e.do("POST", base+"/preview", map[string]any{"database": "sample", "schema": "hidden", "table": "h", "operation": "analyze"}, dev)
-				expect(r, http.StatusNotFound, "not_found")
+				if _, err := tx.ExecContext(ctx, "LOCK TABLE other IN ACCESS SHARE MODE"); err != nil {
+					t.Fatal(err)
+				}
+				body := map[string]any{"database": "sample", "schema": "public", "table": "other", "operation": "vacuum_full"}
+				var p preview
+				e.do("POST", base+"/preview", body, dev).json(&p)
+				body["fingerprint"], body["confirm"] = p.Fingerprint, "other"
+				expect(e.do("POST", base+"/apply", body, dev), http.StatusConflict, "table_busy")
+				_ = tx.Rollback()
+			} else {
+				if _, err := s.admin.ExecContext(ctx, "CREATE VIEW v AS SELECT 1 AS n"); err != nil {
+					t.Fatal(err)
+				}
+				expect(show(dev, "", "v", "analyze"), http.StatusUnprocessableEntity, "maintenance_not_supported")
 			}
 		})
 	}

@@ -1131,11 +1131,11 @@
   "maint.explain.vacuum_analyze": "VACUUM (ANALYZE) gibt Platz frei und erneuert die Statistiken, mit denen der Planer Abfragepläne wählt.",
   "maint.explain.analyze": "ANALYZE erneuert die Statistiken, mit denen der Planer Abfragepläne wählt. Es liest eine Stichprobe der Zeilen und hält weder Lesen noch Schreiben auf.",
   "maint.explain.vacuum_full": "VACUUM (FULL) schreibt die Tabelle neu und gibt freien Platz an das Betriebssystem zurück. Bis es fertig ist, kann niemand die Tabelle lesen oder ändern, und es braucht Platz für eine volle Kopie.",
-  "maint.explain.reindex": "REINDEX baut die Indizes der Tabelle neu auf, etwa nach vielen Änderungen. Schreibzugriffe warten, bis es fertig ist.",
-  "maint.explain.reindex_online": "REINDEX CONCURRENTLY baut die Indizes neu auf, während die Tabelle schreibbar bleibt. Das dauert länger und geht nicht bei Systemtabellen.",
+  "maint.explain.reindex": "REINDEX baut die Indizes der Tabelle neu auf, etwa nach vielen Änderungen. Lese- und Schreibzugriffe auf die Tabelle können warten, bis es fertig ist.",
+  "maint.explain.reindex_online": "REINDEX CONCURRENTLY baut die Indizes neu auf, während die Tabelle nutzbar bleibt. Das dauert länger und geht nicht bei Systemtabellen. Wird es gestoppt, bleiben ungültige Kopien von Indizes zurück (Endung _ccnew), die gelöscht werden müssen.",
   "maint.explain.check": "CHECK TABLE sucht Fehler in der Tabelle und ihren Indizes und meldet sie.",
   "maint.explain.optimize": "OPTIMIZE TABLE baut die Tabelle neu auf, um Platz zurückzugewinnen und die Indizes zu ordnen. InnoDB legt dafür eine Kopie an, das braucht Platz und kann dauern.",
-  "maint.explain.repair": "REPAIR TABLE versucht, eine beschädigte Tabelle zu reparieren. Das geht bei MyISAM, Aria, Archive und CSV; InnoDB meldet, dass es das nicht unterstützt.",
+  "maint.explain.repair": "REPAIR TABLE versucht, eine beschädigte Tabelle zu reparieren. Das geht bei MyISAM, Aria, Archive und CSV; InnoDB meldet, dass es das nicht unterstützt. Ein Abbruch kann die Tabelle als beschädigt markiert zurücklassen.",
   "maint.title": "{op}: {name}",
   "maint.heavy": "Dieser Vorgang sperrt die Tabelle oder schreibt sie neu. Andere Sitzungen müssen eventuell warten, bis er fertig ist.",
   "maint.run": "Ausführen",
@@ -1144,5 +1144,12 @@
   "maint.done": "Fertig in {seconds} s.",
   "maint.messages": "Meldungen des Servers",
   "maint.msg_type": "Art",
-  "maint.msg_text": "Meldung"
+  "maint.msg_text": "Meldung",
+  "maint.explain.analyze_mariadb": "ANALYZE TABLE erneuert die Statistiken, mit denen der Optimierer Abfragepläne wählt. MariaDB liest dafür unter Umständen die ganze Tabelle, und MyISAM- und Aria-Tabellen lassen sich währenddessen nicht ändern.",
+  "maint.failed": "Der Server hat einen Fehler gemeldet. Die Einzelheiten stehen in seinen Meldungen unten.",
+  "maint.stop_failed": "Der Vorgang ließ sich noch nicht stoppen. Bitte gleich noch einmal versuchen.",
+  "error.maintenance_not_supported": "Dieser Vorgang passt nicht zu dieser Art von Objekt, etwa einer View.",
+  "error.maintenance_not_permitted": "Das Datenbankkonto der Verbindung darf diese Tabelle nicht warten.",
+  "error.maintenance_out_of_scope": "Partitionen dieser Tabelle liegen in Schemas außerhalb der eigenen Rolle.",
+  "error.table_busy": "Eine andere Sitzung hält eine Sperre auf der Tabelle. Nichts wurde geändert, später noch einmal versuchen."
 }

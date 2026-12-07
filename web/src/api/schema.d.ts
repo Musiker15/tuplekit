@@ -2174,6 +2174,8 @@ export interface components {
       query_id?: string;
     };
     MaintenanceResult: {
+      /** @description MariaDB reported an error in its messages */
+      failed: boolean;
       /** @description The rows MariaDB returns; empty on PostgreSQL */
       messages: {
         table: string;

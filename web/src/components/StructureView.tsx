@@ -472,7 +472,9 @@ export function StructureView({
           </div>
         )}
       </Section>
-      {w && kind === "table" && <Maintenance target={target} engine={engine} />}
+      {w && kind && ["table", "materialized_view", "foreign_table"].includes(kind) && (
+        <Maintenance target={target} engine={engine} kind={kind} />
+      )}
 
       {dialog?.kind === "add_column" && (
         <ColumnDialog

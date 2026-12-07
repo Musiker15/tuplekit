@@ -1131,11 +1131,11 @@
   "maint.explain.vacuum_analyze": "VACUUM (ANALYZE) frees space for reuse and refreshes the statistics the planner uses to choose query plans.",
   "maint.explain.analyze": "ANALYZE refreshes the statistics the planner uses to choose query plans. It reads a sample of the rows and does not block reads or writes.",
   "maint.explain.vacuum_full": "VACUUM (FULL) writes the table anew and gives free space back to the operating system. Nobody can read or write the table until it is done, and it needs disk space for a full copy.",
-  "maint.explain.reindex": "REINDEX rebuilds the table's indexes, for example after heavy changes. Writes to the table wait until it is done.",
-  "maint.explain.reindex_online": "REINDEX CONCURRENTLY rebuilds the indexes while the table stays writable. It takes longer and cannot run on system tables.",
+  "maint.explain.reindex": "REINDEX rebuilds the table's indexes, for example after heavy changes. Reads and writes of the table may wait until it is done.",
+  "maint.explain.reindex_online": "REINDEX CONCURRENTLY rebuilds the indexes while the table stays usable. It takes longer and cannot run on system tables. If it is stopped, it leaves invalid copies of indexes (ending in _ccnew), which have to be dropped.",
   "maint.explain.check": "CHECK TABLE looks for errors in the table and its indexes and reports them.",
   "maint.explain.optimize": "OPTIMIZE TABLE rebuilds the table to reclaim space and sort its indexes. InnoDB rebuilds it as a copy, which needs disk space and can take long.",
-  "maint.explain.repair": "REPAIR TABLE tries to fix a damaged table. It works for MyISAM, Aria, Archive and CSV tables; InnoDB reports that it does not support it.",
+  "maint.explain.repair": "REPAIR TABLE tries to fix a damaged table. It works for MyISAM, Aria, Archive and CSV tables; InnoDB reports that it does not support it. Stopping it can leave the table marked as damaged.",
   "maint.title": "{op}: {name}",
   "maint.heavy": "This operation locks or rewrites the table. Other sessions may have to wait until it is done.",
   "maint.run": "Run",
@@ -1144,5 +1144,12 @@
   "maint.done": "Done in {seconds} s.",
   "maint.messages": "Messages from the server",
   "maint.msg_type": "Type",
-  "maint.msg_text": "Message"
+  "maint.msg_text": "Message",
+  "maint.explain.analyze_mariadb": "ANALYZE TABLE refreshes the statistics the optimizer uses to choose query plans. MariaDB may read the whole table for it, and MyISAM and Aria tables cannot be written meanwhile.",
+  "maint.failed": "The server reported an error. Details are in its messages below.",
+  "maint.stop_failed": "The operation could not be stopped yet. Try again in a moment.",
+  "error.maintenance_not_supported": "This operation does not apply to this kind of object, for example a view.",
+  "error.maintenance_not_permitted": "The database account of the connection may not maintain this table.",
+  "error.maintenance_out_of_scope": "Partitions of this table lie in schemas your role does not cover.",
+  "error.table_busy": "Another session holds a lock on the table. Nothing was changed; try again later."
 }

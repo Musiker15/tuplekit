@@ -7,19 +7,35 @@ import (
 	"database/sql"
 	"net/http"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/Musiker15/tuplekit/internal/authz"
 	"github.com/Musiker15/tuplekit/internal/data"
 	"github.com/Musiker15/tuplekit/internal/ddl"
+	"github.com/Musiker15/tuplekit/internal/driver"
 	"github.com/Musiker15/tuplekit/internal/sqlexec"
 	"github.com/Musiker15/tuplekit/internal/sqlgen"
 )
 
 // maintenanceTimeout limits one maintenance run; VACUUM FULL or OPTIMIZE
-// of a large table can take long.
-const maintenanceTimeout = time.Hour
+// of a large table can take long. It stays below the hour the shipped
+// proxy configurations allow, so the server's own answer arrives first.
+const maintenanceTimeout = 55 * time.Minute
+
+// maintenanceLockTimeout is how long maintenance waits for a lock. A
+// statement waiting for an exclusive lock makes every later reader and
+// writer of the table wait behind it.
+var maintenanceLockTimeout = 10 * time.Second
+
+// maintenanceKinds lists the operations each kind of relation allows.
+var maintenanceKinds = map[string]func(op string) bool{
+	driver.RelTable:            func(string) bool { return true },
+	driver.RelPartitioned:      func(string) bool { return true },
+	driver.RelMaterializedView: func(string) bool { return true },
+	driver.RelForeignTable:     func(op string) bool { return op == ddl.Analyze },
+}
 
 type maintenanceRequest struct {
 	Database  string `json:"database"`
@@ -42,14 +58,24 @@ func (a *API) planMaintenance(ctx context.Context, r *http.Request, rc *Req, in 
 	if err != nil {
 		return nil, err
 	}
+	rc.Target += " table:" + in.Table + " operation:" + in.Operation
 	if !slices.Contains(ddl.MaintenanceOps(t.drv.Engine()), in.Operation) {
 		return nil, invalid("operation", "unknown operation for this engine")
 	}
-	name, _, err := resolveStructure(ctx, rc, t, db, in.Table)
-	if err != nil {
-		return nil, err
+	if in.Table == "" || len(in.Table) > 128 {
+		return nil, invalid("table", "table is required")
 	}
-	rc.Target += " operation:" + in.Operation
+	m, ok := t.drv.(driver.Maintainer)
+	if !ok {
+		return nil, errNotFound
+	}
+	name, found, err := t.drv.ResolveTable(ctx, db, t.database, t.schema, in.Table)
+	if err != nil {
+		return nil, dbError(rc, err)
+	}
+	if !found {
+		return nil, errNotFound
+	}
 	p := &ddlPlan{t: t, db: db, table: name.Name}
 	if p.conn, err = db.Conn(ctx); err != nil {
 		return nil, dbError(rc, err)
@@ -59,6 +85,28 @@ func (a *API) planMaintenance(ctx context.Context, r *http.Request, rc *Req, in 
 			p.close()
 		}
 	}()
+	info, err := m.MaintenanceInfo(ctx, p.conn, name)
+	if err != nil {
+		return nil, dbError(rc, err)
+	}
+	// Views and the like have nothing to maintain; PostgreSQL would only
+	// skip them with a warning that nobody sees.
+	if allows := maintenanceKinds[info.Kind]; allows == nil || !allows(in.Operation) {
+		return nil, &Error{Status: http.StatusUnprocessableEntity, Code: "maintenance_not_supported", Field: "operation",
+			Message: "this operation does not apply to a " + info.Kind}
+	}
+	if !info.Allowed {
+		return nil, &Error{Status: http.StatusForbidden, Code: "maintenance_not_permitted",
+			Message: "the database account may not maintain this table"}
+	}
+	// VACUUM, ANALYZE and REINDEX of a partitioned table reach every
+	// partition, which may lie in schemas the user has no role on.
+	for _, s := range info.Schemas {
+		if rc.Principal.DataLevel(t.conn.ID, t.database, s) < authz.Structure {
+			return nil, &Error{Status: http.StatusForbidden, Code: "maintenance_out_of_scope",
+				Message: "partitions of this table lie in schemas your role does not cover"}
+		}
+	}
 	if p.res, err = ddl.Maintain(t.drv, name, in.Operation); err != nil {
 		return nil, ddlError(err)
 	}
@@ -127,6 +175,10 @@ func (a *API) postMaintenanceApply(w http.ResponseWriter, r *http.Request, rc *R
 	if err := p.t.drv.SessionTimeout(ctx, p.conn, maintenanceTimeout); err != nil {
 		return dbError(rc, err)
 	}
+	m := p.t.drv.(driver.Maintainer) // checked by planMaintenance
+	if err := m.LockTimeout(ctx, p.conn, maintenanceLockTimeout); err != nil {
+		return dbError(rc, err)
+	}
 	qctx, qcancel := context.WithCancel(ctx)
 	defer qcancel()
 	var cancelled atomic.Bool
@@ -152,9 +204,24 @@ func (a *API) postMaintenanceApply(w http.ResponseWriter, r *http.Request, rc *R
 			rc.Result = "cancelled"
 			return errorf(http.StatusConflict, "query_cancelled", "the statement was stopped")
 		}
+		if m.IsLockTimeout(err) {
+			rc.Result = "error"
+			return errorf(http.StatusConflict, "table_busy", "another session holds a lock on the table; try again later")
+		}
 		return dbError(rc, err)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"messages": messages, "duration_ms": elapsed.Milliseconds()})
+	// MariaDB answers problems as rows, for example CHECK TABLE finding
+	// a damaged table.
+	failed := false
+	for _, msg := range messages {
+		if strings.EqualFold(msg.Type, "error") {
+			failed = true
+		}
+	}
+	if failed {
+		rc.Result = "error"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"messages": messages, "duration_ms": elapsed.Milliseconds(), "failed": failed})
 	return nil
 }
 

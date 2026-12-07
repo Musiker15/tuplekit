@@ -689,8 +689,9 @@ components:
         query_id: { type: string, description: "An id the browser picks, to stop the run with /sql/cancel" }
     MaintenanceResult:
       type: object
-      required: [messages, duration_ms]
+      required: [messages, duration_ms, failed]
       properties:
+        failed: { type: boolean, description: "MariaDB reported an error in its messages" }
         messages:
           type: array
           description: The rows MariaDB returns; empty on PostgreSQL

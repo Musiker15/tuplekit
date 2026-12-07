@@ -224,8 +224,22 @@ and can be stopped while it runs.
 - "Vacuum full", "Reindex", "Optimize" and "Repair" lock the table or write
   it anew; the dialog says so, and on a production connection you type the
   table name first.
-- An operation runs for at most an hour. The statement is built by the
-  server from the table it found; nothing you type goes into it.
+- An operation waits at most ten seconds for a lock. If another session
+  holds the table, it stops with "table busy" instead of making every other
+  session wait behind it.
+- Materialized views can be maintained too; foreign tables only analyzed.
+  Views have nothing to maintain and are refused.
+- On PostgreSQL the database account needs the `MAINTAIN` right on the
+  table (or to own it); without it the server would skip the table, so
+  Tuplekit refuses first. Maintenance of a partitioned table reaches all its
+  partitions, so it needs your role on every schema they lie in.
+- Stopping "Reindex without locking" leaves invalid index copies ending in
+  `_ccnew`, which have to be dropped; stopping "Repair" can leave a table
+  marked as damaged.
+- An operation runs for at most 55 minutes. The statement is built by the
+  server from the table it found; nothing you type goes into it. MariaDB's
+  messages are listed after the run; if one of them is an error, the page
+  says so.
 
 ## Server overview
 
