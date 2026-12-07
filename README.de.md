@@ -22,12 +22,14 @@ Browser. Jede Aktion landet in einem Audit-Log, an das sich nur anhängen lässt
 
 Version 0.2 deckt die tägliche Arbeit mit Daten und den Betrieb von
 PostgreSQL- und MariaDB-Servern ab: Objektbaum, Datentabelle, SQL-Editor,
-Tabellen-Designer, Import und Export, Datenbankbenutzer und Rechte,
-Serverübersicht, Konfiguration, Wartung, Backups mit Restore-Test und
-Abfrageanalyse, dazu Anmeldung, Rollen und Audit-Log. Komfortfunktionen wie
-Befehlspalette, Schema-Vergleich und Replikationsstatus folgen in späteren
-Meilensteinen. Eine externe Sicherheitsprüfung hat Tuplekit noch nicht hinter
-sich; sie ist vor Version 1.0 geplant. Der vollständige Plan steht in [docs/PLAN.md](docs/PLAN.md).
+Tabellen-Designer, Import und Export, Funktionen, Trigger und weitere Objekte,
+Datenbankbenutzer und Rechte, Serverübersicht, Konfiguration, Wartung, Backups
+mit Restore-Test und Abfrageanalyse, bei PostgreSQL außerdem Extensions,
+Partitionen, Zeilensicherheit und Standardrechte, dazu Anmeldung, Rollen und
+Audit-Log. Komfortfunktionen wie Befehlspalette, Schema-Vergleich und
+Replikationsstatus folgen in späteren Meilensteinen. Eine externe
+Sicherheitsprüfung hat Tuplekit noch nicht hinter sich; sie ist vor Version 1.0
+geplant. Der vollständige Plan steht in [docs/PLAN.md](docs/PLAN.md).
 
 ## Schnellstart für Entwickler
 

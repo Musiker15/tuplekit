@@ -22,9 +22,11 @@ append-only audit log.
 
 Version 0.2 covers day-to-day data work and running PostgreSQL and MariaDB
 servers: the object tree, the data table, the SQL editor, the table designer,
-import and export, database users and privileges, the server overview,
-configuration, maintenance, backups with restore tests and query analysis,
-with sign-in, roles and the audit log. Comfort features such as a command
+import and export, functions, triggers and other objects, database users
+and privileges, the server overview, configuration, maintenance, backups with
+restore tests and query analysis, on PostgreSQL also extensions, partitions,
+row-level security and default privileges, with sign-in, roles and the audit
+log. Comfort features such as a command
 palette, schema comparison and replication status come in later milestones.
 Tuplekit has not had an external security review yet; that is planned before
 version 1.0. The full plan is in

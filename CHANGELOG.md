@@ -15,9 +15,10 @@ privileges, the server overview, configuration, maintenance, backups with
 restore tests, query analysis and, on PostgreSQL, extensions and row-level
 security.
 
-It also fixes several ways in which the SQL editor and the SQL file import
-of 0.1.0 let a statement run with fewer rights than it needed, or without
-the confirmation for a change of every row; see Security. Only the latest
+It also fixes several ways in which the SQL editor, the SQL file import and
+the table designer of 0.1.0 let a change run with fewer rights than it
+needed, or without the confirmation for a change of every row; see
+Security. Only the latest
 release receives security fixes, so please update from 0.1.0.
 
 ### Added
@@ -105,6 +106,11 @@ release receives security fixes, so please update from 0.1.0.
   logs queries. Hashes are masked in the preview and the audit log.
   Managing accounts needs a role on the whole connection.
 
+### Fixed
+
+- The table page no longer links to the SQL editor for users whose role
+  covers only one schema; the editor refused them anyway.
+
 ### Security
 
 - In the SQL editor, statements for the whole server or its host
@@ -122,7 +128,7 @@ release receives security fixes, so please update from 0.1.0.
   nested comment needs the Developer role on the whole connection.
 - Names that look like keywords no longer pass for a `WHERE`: a word
   after `.`, a label after `AS` on PostgreSQL, and `$where` or `@x.where`
-  on MariaDB. `UPDATE (t) SET ...` asks first again.
+  on MariaDB.
 - The SQL editor and the file import read strings the way their session
   does. A server or account with `NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES`,
   `MSSQL` or `standard_conforming_strings = off` could hide `INTO OUTFILE`
@@ -139,8 +145,6 @@ release receives security fixes, so please update from 0.1.0.
   in a string with backslash escapes keeps the string open, MariaDB's `--`
   needs a space after it, dollar tags may contain any letter, and a `SET`
   of the string mode changes how the rest of the file is read.
-- The table page no longer links to the SQL editor for users whose role
-  covers only one schema; the editor would refuse them anyway.
 - `DO` blocks on PostgreSQL need the Developer role on the whole
   connection. They counted as data changes, so an Editor could run DDL
   inside one.
