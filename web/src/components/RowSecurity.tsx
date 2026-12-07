@@ -10,6 +10,7 @@ import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
 import { sqlHref, type ObjectRef } from "../lib/explore";
 import { useLoad } from "../lib/useLoad";
+import { canUseSqlEditor, useSession } from "../session";
 import { SqlBlock } from "./DataView";
 import { useGuard } from "./Reauth";
 import { Alert, Button, DialogFrame, Field, Section, Status } from "./ui";
@@ -163,6 +164,10 @@ function roleText(t: ReturnType<typeof useT>, roles: string[]): string {
 export function RowSecurity({ target }: { target: ObjectRef }) {
   const t = useT();
   const navigate = useNavigate();
+  const { session } = useSession();
+  // New policies are written in the SQL editor, which needs a role on the
+  // whole database.
+  const editor = canUseSqlEditor(session, target.c, "postgres", target.d);
   const [dialog, setDialog] = useState<{ action: Action; policy?: string } | null>(null);
   const [done, setDone] = useState("");
   const fetchState = useCallback(
@@ -209,15 +214,17 @@ export function RowSecurity({ target }: { target: ObjectRef }) {
               ) : (
                 <Button onPress={() => setDialog({ action: "force" })}>{t("rls.force")}</Button>
               )}
-              <Button
-                onPress={() =>
-                  void navigate(sqlHref({ c: target.c, d: target.d, s: target.s }), {
-                    state: { sql: template() },
-                  })
-                }
-              >
-                {t("rls.new")}
-              </Button>
+              {editor && (
+                <Button
+                  onPress={() =>
+                    void navigate(sqlHref({ c: target.c, d: target.d, s: target.s }), {
+                      state: { sql: template() },
+                    })
+                  }
+                >
+                  {t("rls.new")}
+                </Button>
+              )}
             </div>
           )}
           {data.policies.length === 0 ? (

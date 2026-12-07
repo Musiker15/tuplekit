@@ -11,9 +11,11 @@ import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
 import { objectHref, parseExplore, sqlHref } from "../lib/explore";
 import { useLoad } from "../lib/useLoad";
+import { canUseSqlEditor, useSession } from "../session";
 
 export function ExplorePage() {
   const t = useT();
+  const { session } = useSession();
   const { search } = useLocation();
   const ref = parseExplore(search);
   const fetchObject = useCallback(async () => {
@@ -65,8 +67,9 @@ export function ExplorePage() {
                 {t("explore.view_definition")}
               </Link>
             )}
-            {/* On MariaDB the SQL editor needs a role on the whole connection. */}
-            {data && (data.conn.engine !== "mariadb" || data.conn.level !== "none") && (
+            {/* The SQL editor needs a role on the whole database, on MariaDB
+                on the whole connection; without it the link is not shown. */}
+            {data && ref && canUseSqlEditor(session, ref.c, data.conn.engine, ref.d) && (
               <Link to={sqlHref(ref)} className="text-accent underline">
                 {t("explore.open_sql")}
               </Link>

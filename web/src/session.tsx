@@ -26,13 +26,37 @@ export function can(
   return session.permissions.includes(permission);
 }
 
+/** The roles that give access to data; auditor only reads the audit log. */
+const dataRoles = ["owner", "admin", "developer", "editor", "viewer"];
+
 /** Server settings: any data role on the whole connection may read them. */
 export function canReadConfig(session: Session, connectionId: string) {
   return (session.user?.roles ?? []).some(
     (r) =>
-      ["owner", "admin", "developer", "editor", "viewer"].includes(r.role) &&
+      dataRoles.includes(r.role) &&
       (!r.connection_id || r.connection_id === connectionId) &&
       !r.database,
+  );
+}
+
+/**
+ * The SQL editor can name any schema of a PostgreSQL database and any
+ * database of a MariaDB server, so it needs a data role on the whole
+ * database (PostgreSQL) or the whole connection (MariaDB), as the server
+ * checks it (ADR 0004).
+ */
+export function canUseSqlEditor(
+  session: Session,
+  connectionId: string,
+  engine: string,
+  database: string,
+) {
+  return (session.user?.roles ?? []).some(
+    (r) =>
+      dataRoles.includes(r.role) &&
+      (!r.connection_id || r.connection_id === connectionId) &&
+      !r.schema &&
+      (!r.database || (engine === "postgres" && r.database === database)),
   );
 }
 

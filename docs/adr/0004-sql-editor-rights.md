@@ -15,7 +15,9 @@ and MariaDB runs code inside `/*! ... */` comments.
 
 - The editor needs a role on the whole database. A role on one schema is not
   enough, because a statement can reach every schema of the database. The
-  object tree and the data table still work with a schema role.
+  object tree and the data table still work with a schema role. Users
+  without the role on the whole database do not see the links into the
+  editor on object pages.
 - On MariaDB the editor needs a role on the whole connection. Its databases
   are namespaces of one server, and a statement can name any of them
   (`SELECT * FROM other.t`). Finding those names in free SQL is not
