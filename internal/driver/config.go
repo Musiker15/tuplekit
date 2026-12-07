@@ -5,6 +5,7 @@ package driver
 import (
 	"context"
 	"errors"
+	"regexp"
 )
 
 // When a changed setting takes effect.
@@ -51,6 +52,16 @@ type ConfigValue struct {
 	Text string
 	Raw  bool
 }
+
+// sensitiveName matches setting names that suggest credentials, such as
+// wsrep_sst_auth, app.jwt_secret or a key management token.
+// Settings about passwords (password_encryption, old_passwords) do not
+// match: only a name that ends in password does.
+var sensitiveName = regexp.MustCompile(`(?i)(secret|token|passphrase|conninfo|credential|sst_auth|filekey|(^|[._])passw(or)?d$)`)
+
+// SensitiveName tells whether a setting's name suggests it holds
+// credentials. Drivers add settings they know of.
+func SensitiveName(name string) bool { return sensitiveName.MatchString(name) }
 
 // ErrInvalidValue is a value a setting does not accept.
 var ErrInvalidValue = errors.New("invalid value")

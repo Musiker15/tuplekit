@@ -66,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- In the SQL editor, statements for the whole server (`ALTER SYSTEM`,
+  `SET GLOBAL`, roles, users, databases, tablespaces, granting roles) now
+  need the Developer role on the whole connection. A Developer of one
+  PostgreSQL database could run them before.
 - On MariaDB the SQL editor now needs a role on the whole connection. A role
   on one database was enough before, although a statement can name every
   database on the server. Roles on one database still cover the object

@@ -64,11 +64,16 @@ function ConfigDialog({
   engine: string;
   persists: boolean;
   onClose: () => void;
-  onDone: () => void;
+  onDone: (warning?: string) => void;
 }) {
   const t = useT();
   const guard = useGuard();
-  const first = setting.sensitive ? "" : setting.value;
+  const boolOptions = engine === "mariadb" ? ["ON", "OFF"] : ["on", "off"];
+  const choices = setting.type === "bool" ? boolOptions : setting.options;
+  // A select needs the exact spelling of an option.
+  const first = setting.sensitive
+    ? ""
+    : (choices.find((o) => o.toLowerCase() === setting.value.toLowerCase()) ?? setting.value);
   const [value, setValue] = useState(first);
   const [asked, setAsked] = useState<Ask | null>(null);
   const [confirm, setConfirm] = useState("");
@@ -93,10 +98,14 @@ function ConfigDialog({
       ? `${text} ${e.message}`
       : text;
   };
+  const ask = (a: Ask | null) => {
+    setAsked(a);
+    setConfirm("");
+    setError("");
+  };
   const edit = (v: string) => {
     setValue(v);
-    setAsked(null);
-    setError("");
+    ask(null);
   };
   const apply = async () => {
     if (!preview || asked === null) return;
@@ -119,17 +128,20 @@ function ConfigDialog({
       );
       onDone();
     } catch (e) {
+      // The value is saved; only the reload failed.
+      if (e instanceof ApiError && e.code === "config_not_reloaded") {
+        onDone(errorText(t, e));
+        return;
+      }
       setError(describe(e));
     } finally {
       setBusy(false);
     }
   };
-  const boolOptions = engine === "mariadb" ? ["ON", "OFF"] : ["on", "off"];
-  const choices = setting.type === "bool" ? boolOptions : setting.options;
-  const range =
-    setting.min !== "" || setting.max !== ""
-      ? t("cfg.range", { min: setting.min, max: setting.max })
-      : "";
+  const range = [
+    setting.min !== "" ? t("cfg.min", { min: setting.min }) : "",
+    setting.max !== "" ? t("cfg.max", { max: setting.max }) : "",
+  ].join(" ");
   const unit = setting.unit ? t("cfg.unit", { unit: setting.unit }) : "";
   return (
     <DialogFrame
@@ -145,8 +157,16 @@ function ConfigDialog({
             {setting.value}
             {setting.unit && ` ${setting.unit}`}
           </dd>
-          <dt className="text-muted">{t("cfg.default")}</dt>
+          <dt className="text-muted">
+            {t(engine === "mariadb" ? "cfg.default_mariadb" : "cfg.default")}
+          </dt>
           <dd className="font-mono break-all">{setting.default}</dd>
+          {setting.source && (
+            <>
+              <dt className="text-muted">{t("cfg.source")}</dt>
+              <dd className="font-mono break-all">{setting.source}</dd>
+            </>
+          )}
           <dt className="text-muted">{t("cfg.applies_label")}</dt>
           <dd>{t(appliesHints[setting.applies])}</dd>
         </dl>
@@ -155,7 +175,7 @@ function ConfigDialog({
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            setAsked({ value, reset: false });
+            ask({ value, reset: false });
           }}
         >
           {choices.length > 0 ? (
@@ -194,14 +214,7 @@ function ConfigDialog({
           <div className="flex flex-wrap gap-2">
             <Button type="submit">{t("design.show_sql")}</Button>
             {setting.changed && (
-              <Button
-                onPress={() => {
-                  setError("");
-                  setAsked({ value: "", reset: true });
-                }}
-              >
-                {t("cfg.reset")}
-              </Button>
+              <Button onPress={() => ask({ value: "", reset: true })}>{t("cfg.reset")}</Button>
             )}
           </div>
         </form>
@@ -245,6 +258,7 @@ export function ConfigPage() {
   const [changedOnly, setChangedOnly] = useState(false);
   const [editing, setEditing] = useState<Setting | null>(null);
   const [done, setDone] = useState("");
+  const [warning, setWarning] = useState("");
   const fetchAll = useCallback(async () => {
     if (!c) return null;
     const [conn, config] = await Promise.all([
@@ -276,6 +290,11 @@ export function ConfigPage() {
         {data?.config.persists === false ? t("cfg.intro_mariadb") : t("cfg.intro")}
       </p>
       <Status>{done}</Status>
+      {warning && (
+        <div className="mb-4">
+          <Alert tone="warning">{warning}</Alert>
+        </div>
+      )}
       {error !== null && <Alert>{errorText(t, error)}</Alert>}
       {data && !writable && <p className="mb-4 max-w-prose">{t("cfg.read_only")}</p>}
       {pending.length > 0 && (
@@ -379,6 +398,7 @@ export function ConfigPage() {
                             <Button
                               onPress={() => {
                                 setDone("");
+                                setWarning("");
                                 setEditing(s);
                               }}
                               aria-label={t("cfg.change_label", { name: s.name })}
@@ -403,10 +423,12 @@ export function ConfigPage() {
           engine={data.conn.engine}
           persists={data.config.persists}
           onClose={() => setEditing(null)}
-          onDone={() => {
+          onDone={(note) => {
             setEditing(null);
-            setDone(t("cfg.done"));
-            void reload();
+            setWarning(note ?? "");
+            setDone(note ? "" : t("cfg.done"));
+            // pg_reload_conf() only signals the server; give it a moment.
+            window.setTimeout(() => void reload(), 300);
           }}
         />
       )}

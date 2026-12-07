@@ -43,6 +43,9 @@ func (Driver) Settings(ctx context.Context, q driver.Querier) ([]driver.ConfigSe
 			return nil, err
 		}
 		s.Type = configType(typ)
+		if s.Sensitive = driver.SensitiveName(s.Name); s.Sensitive && s.Value != "" {
+			s.Value = "********"
+		}
 		s.Options = []string{}
 		if s.Type == "enum" && options != "" {
 			s.Options = strings.Split(options, ",")

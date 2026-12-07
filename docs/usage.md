@@ -248,7 +248,8 @@ a restart, or not while the server runs. A search, the categories
 
 - Reading needs any role on the whole connection, because the settings
   belong to the whole server. Settings that can hold a password, such as
-  `primary_conninfo`, are shown as `********`.
+  `primary_conninfo` or `wsrep_sst_auth`, are shown as `********`, and the
+  audit log masks their new value.
 - With the Owner, Admin or Developer role on the whole connection,
   "Change" sets a new value or resets the setting to the server's default.
   Tuplekit checks the value against the setting's type, list of choices and
@@ -257,12 +258,24 @@ a restart, or not while the server runs. A search, the categories
   name.
 - PostgreSQL saves the change with `ALTER SYSTEM` in `postgresql.auto.conf`
   and reloads the configuration. Settings marked "After a restart" are saved
-  but wait for the next restart; the page lists them until then.
+  but wait for the next restart; the page lists them until then. If the
+  reload fails, the page says the value is saved but not loaded yet. A list
+  setting such as `search_path` needs at least one entry; to empty it, reset
+  it to the default.
+- The value shown is the one a new session gets. Values set for one
+  database or role (`ALTER DATABASE ... SET`) show up there too; "Set by"
+  in the dialog names the source.
 - MariaDB changes the value with `SET GLOBAL`. It is lost when the server
   restarts, so put lasting changes in the server's configuration file too.
+  "Reset to default" sets the built-in default, not the value from the
+  configuration file.
 - The database account needs the right to change settings: a PostgreSQL
-  superuser or the `ALTER SYSTEM` privilege for the setting, on MariaDB
-  `SUPER` or `SYSTEM_VARIABLES_ADMIN`. Otherwise the server refuses.
+  superuser, or the `ALTER SYSTEM` privilege for the setting plus the right
+  to run `pg_reload_conf()`; on MariaDB `SUPER` or `SYSTEM_VARIABLES_ADMIN`.
+  Otherwise the server refuses.
+- In the SQL editor, statements for the whole server (`ALTER SYSTEM`,
+  `SET GLOBAL`, roles and users, databases, tablespaces, granting roles)
+  need the Developer role on the whole connection as well.
 
 ## Database users
 

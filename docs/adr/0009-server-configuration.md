@@ -35,10 +35,25 @@ at another command, so it affects every user of the server.
   else unquoted.
 - PostgreSQL runs `ALTER SYSTEM` and then `pg_reload_conf()`, each on its
   own because `ALTER SYSTEM` cannot run in a transaction. If the reload
-  fails, the answer says the change is saved but not loaded.
-- Settings that can hold credentials (`primary_conninfo` and the archive,
-  restore and passphrase commands) are listed as `********`, and the audit
-  log keeps the statement with the new value masked.
+  fails, the answer (`config_not_reloaded`) says the change is saved but
+  not loaded.
+- Settings that can hold credentials are listed as `********`, and the
+  audit log keeps the statement with the new value masked. They are known
+  ones (`primary_conninfo`, the archive, restore and passphrase commands)
+  and names that suggest a secret (`wsrep_sst_auth`, `...secret`,
+  `...token`, `...password`). Masking the list is defense in depth: a
+  Viewer on the whole connection can still read `pg_settings` in the SQL
+  editor, with whatever the database account may see. Masking the audit
+  log is what keeps the secret out of Tuplekit's own records.
+- In the SQL editor, statements that act on the whole server need the same
+  role as this page: `ALTER SYSTEM`, `SET GLOBAL`, `CREATE`, `ALTER` and
+  `DROP` of roles, users, databases and tablespaces, and granting roles.
+  Without this a Developer of one PostgreSQL database could change server
+  settings there. Functions called inside a query, such as
+  `pg_reload_conf()`, are not recognised; the grants of the database
+  account limit them (ADR 0004).
+- A list setting needs at least one entry. An empty list would be written
+  as one empty name, which a preload setting cannot load at startup.
 - PostgreSQL shows `reset_val`, the value a new session gets, so settings
   that Tuplekit's own connection changes do not show up as changed.
 

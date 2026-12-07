@@ -39,7 +39,7 @@ func (a *API) configTarget(ctx context.Context, r *http.Request, rc *Req, need a
 	}
 	cm, ok := d.(driver.ConfigManager)
 	if !ok {
-		return nil, nil, nil, errorf(http.StatusUnprocessableEntity, "not_supported", "this engine has no settings page")
+		return nil, nil, nil, errNotFound
 	}
 	db, _, err := a.openDB(ctx, rc, c, c.Database)
 	if err != nil {
@@ -85,12 +85,12 @@ type configPlan struct {
 // planConfig checks the change against the server's list of settings and
 // builds its statements; the caller closes the plan.
 func (a *API) planConfig(ctx context.Context, r *http.Request, rc *Req, in *configRequest) (_ *configPlan, err error) {
-	if in.Name == "" || len(in.Name) > 128 {
-		return nil, invalid("name", "name is required and at most 128 bytes")
-	}
 	t, cm, db, err := a.configTarget(ctx, r, rc, authz.Structure)
 	if err != nil {
 		return nil, err
+	}
+	if in.Name == "" || len(in.Name) > 128 {
+		return nil, invalid("name", "name is required and at most 128 bytes")
 	}
 	rc.Target += " setting:" + in.Name
 	p := &ddlPlan{t: t, db: db, table: in.Name}
@@ -202,6 +202,12 @@ func (a *API) postConfigApply(w http.ResponseWriter, r *http.Request, rc *Req) e
 	applied, err := runDDL(ctx, p.conn, true, p.res.Statements)
 	rc.note("applied", applied)
 	if err != nil {
+		// On PostgreSQL the second statement reloads the configuration.
+		if applied > 0 && p.t.drv.Engine() == driver.Postgres {
+			rc.Result = "error"
+			return &Error{Status: http.StatusBadGateway, Code: "config_not_reloaded", Message: fmt.Sprintf(
+				"the setting is saved, but the server did not reload its configuration: %s", truncate(err.Error(), 900))}
+		}
 		if applied > 0 {
 			rc.Result = "error"
 			return &Error{Status: http.StatusBadGateway, Code: "ddl_partly_applied", Message: fmt.Sprintf(

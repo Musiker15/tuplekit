@@ -1003,7 +1003,7 @@
   "error.invalid_routine": "Ein Feld der Funktion hat einen Wert, den das Formular nicht anbietet.",
   "error.invalid_body": "Der Rumpf ist länger als 256 KiB.",
   "error.unknown_table": "Diese Tabelle gibt es nicht (mehr).",
-  "error.not_supported": "Das Formular schreibt nur Funktionen, Prozeduren und Trigger in PostgreSQL.",
+  "error.not_supported": "Das gibt es nur für PostgreSQL.",
   "error.form_unsupported": "Das Formular kann dieses Objekt nicht ändern. Dafür gibt es den SQL-Editor.",
   "error.invalid_arguments": "Ein Argument ist ungültig. Sein Modus ist IN, OUT, INOUT oder VARIADIC.",
   "error.unknown_function": "Eine Funktion wählen, die trigger zurückgibt und keine Argumente nimmt.",
@@ -1104,11 +1104,16 @@
   "cfg.default": "Standard",
   "cfg.new_value": "Neuer Wert",
   "cfg.unit": "Einheit: {unit}.",
-  "cfg.range": "Von {min} bis {max}.",
   "cfg.list_hint": "Mehrere Werte werden durch Kommas getrennt, Namen mit Großbuchstaben stehen in doppelten Anführungszeichen.",
   "cfg.sensitive_hint": "Der aktuelle Wert kann ein Passwort enthalten und wird nicht angezeigt.",
   "cfg.not_persistent": "MariaDB vergisst diese Änderung beim Neustart des Servers. Damit sie bleibt, gehört sie zusätzlich in die Konfigurationsdatei des Servers.",
   "cfg.reset": "Auf Standard zurücksetzen",
   "cfg.save": "Speichern",
-  "cfg.done": "Die Einstellung wurde geändert."
+  "cfg.done": "Die Einstellung wurde geändert.",
+  "error.server_statement_not_allowed": "Statements für den ganzen Server (Einstellungen, Rollen, Datenbanken) brauchen die Rolle Developer auf der ganzen Verbindung.",
+  "error.config_not_reloaded": "Die Einstellung ist gespeichert, aber der Server hat seine Konfiguration nicht neu geladen. Sie gilt erst nach dem nächsten Neuladen oder Neustart. Das Datenbankkonto braucht das Recht, pg_reload_conf() auszuführen.",
+  "cfg.source": "Gesetzt durch",
+  "cfg.min": "Minimum: {min}.",
+  "cfg.max": "Maximum: {max}.",
+  "cfg.default_mariadb": "Standard (eingebaut)"
 }

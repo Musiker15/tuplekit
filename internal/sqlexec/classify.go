@@ -220,6 +220,15 @@ type Info struct {
 	Statements int
 	// Empty is true when there is nothing but comments and whitespace.
 	Empty bool
+	// Server is true for statements that act on the whole database server
+	// rather than one database: settings, roles and users, databases and
+	// tablespaces (ADR 0009).
+	Server bool
+}
+
+// serverObjects are what CREATE, ALTER and DROP change for the whole server.
+var serverObjects = map[string]bool{
+	"ROLE": true, "USER": true, "GROUP": true, "DATABASE": true, "TABLESPACE": true,
 }
 
 // Classify tells what sql does. Anything it does not recognize counts as a
@@ -297,7 +306,43 @@ func Classify(sql string, syn Syntax) Info {
 	if info.Keyword == "UPDATE" || info.Keyword == "DELETE" {
 		info.Unbounded = topLevel(first, "WHERE") < 0
 	}
+	info.Server = serverWide(first[k:], syn)
 	return info
+}
+
+// serverWide tells whether a statement acts on the whole server.
+func serverWide(toks []Token, syn Syntax) bool {
+	word := func(i int) string {
+		if i < len(toks) {
+			return toks[i].Text
+		}
+		return ""
+	}
+	switch word(0) {
+	case "ALTER":
+		// ALTER SYSTEM changes the server's settings.
+		return word(1) == "SYSTEM" || serverObjects[word(1)]
+	case "CREATE", "DROP":
+		return serverObjects[word(1)] || (syn == MariaDB && word(1) == "SCHEMA")
+	case "RENAME":
+		return word(1) == "USER"
+	case "SET":
+		// SET GLOBAL and SET @@global.x change the server's settings.
+		for _, t := range toks {
+			if t.Text == "GLOBAL" || t.Text == "PERSIST" || t.Text == "PERSIST_ONLY" {
+				return true
+			}
+		}
+	case "GRANT", "REVOKE":
+		// Without ON it grants a role, which holds on the whole server;
+		// MariaDB's ON *.* covers every database.
+		on := topLevel(toks, "ON")
+		if on < 0 {
+			return true
+		}
+		return syn == MariaDB && word(on+1) == "*" && word(on+2) == "." && word(on+3) == "*"
+	}
+	return false
 }
 
 func topLevel(toks []Token, word string) int {

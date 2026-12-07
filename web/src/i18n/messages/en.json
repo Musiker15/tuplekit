@@ -1003,7 +1003,7 @@
   "error.invalid_routine": "A field of the function has a value the form does not offer.",
   "error.invalid_body": "The body is longer than 256 KiB.",
   "error.unknown_table": "This table does not exist (any more).",
-  "error.not_supported": "The form writes PostgreSQL functions, procedures and triggers only.",
+  "error.not_supported": "This is only available on PostgreSQL.",
   "error.form_unsupported": "The form cannot change this object. Use the SQL editor.",
   "error.invalid_arguments": "An argument is not valid. Its mode is IN, OUT, INOUT or VARIADIC.",
   "error.unknown_function": "Choose a function that returns trigger and takes no arguments.",
@@ -1104,11 +1104,16 @@
   "cfg.default": "Default",
   "cfg.new_value": "New value",
   "cfg.unit": "Unit: {unit}.",
-  "cfg.range": "From {min} to {max}.",
   "cfg.list_hint": "Several values are separated by commas; names with capitals go in double quotes.",
   "cfg.sensitive_hint": "The current value can hold a password and is not shown.",
   "cfg.not_persistent": "MariaDB forgets this change when the server restarts. To keep it, also put it in the server's configuration file.",
   "cfg.reset": "Reset to default",
   "cfg.save": "Save",
-  "cfg.done": "The setting was changed."
+  "cfg.done": "The setting was changed.",
+  "error.server_statement_not_allowed": "Statements for the whole server (settings, roles, databases) need the Developer role on the whole connection.",
+  "error.config_not_reloaded": "The setting is saved, but the server did not reload its configuration. It takes effect after the next reload or restart. The database account needs the right to run pg_reload_conf().",
+  "cfg.source": "Set by",
+  "cfg.min": "Minimum: {min}.",
+  "cfg.max": "Maximum: {max}.",
+  "cfg.default_mariadb": "Default (built in)"
 }

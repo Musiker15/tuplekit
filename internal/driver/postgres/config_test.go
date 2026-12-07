@@ -26,7 +26,8 @@ func TestConfigValues(t *testing.T) {
 		{list, `"$user", public`, []string{"$user", "public"}, false},
 		{list, `"My Schema", b`, []string{"My Schema", "b"}, false},
 		{list, `Public`, nil, true},
-		{list, ``, []string{""}, false},
+		{list, ``, nil, true},
+		{list, ` , `, nil, true},
 		{driver.ConfigSetting{Type: "string"}, "a\x00b", nil, true},
 		{driver.ConfigSetting{Type: "string"}, "x'; DROP TABLE t; --", []string{"x'; DROP TABLE t; --"}, false},
 	}

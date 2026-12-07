@@ -57,7 +57,7 @@ func (Driver) Settings(ctx context.Context, q driver.Querier) ([]driver.ConfigSe
 		}
 		s.Changed = s.Value != s.Default
 		s.List = listSettings[s.Name]
-		s.Sensitive = sensitiveSettings[s.Name]
+		s.Sensitive = sensitiveSettings[s.Name] || driver.SensitiveName(s.Name)
 		if s.Sensitive && s.Value != "" {
 			s.Value = "********"
 		}
@@ -93,8 +93,10 @@ func (Driver) ConfigValues(s driver.ConfigSetting, value string) ([]driver.Confi
 		if !ok {
 			return nil, fmt.Errorf("%w: write the names separated by commas, in double quotes when they contain capitals", driver.ErrInvalidValue)
 		}
+		// An empty list would be written as "" (one empty name), which
+		// a preload setting cannot load at startup.
 		if len(names) == 0 {
-			return []driver.ConfigValue{{Text: ""}}, nil
+			return nil, fmt.Errorf("%w: name at least one entry, or reset the setting to its default", driver.ErrInvalidValue)
 		}
 		out := make([]driver.ConfigValue, len(names))
 		for i, n := range names {

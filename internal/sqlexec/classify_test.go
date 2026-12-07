@@ -104,3 +104,40 @@ func FuzzClassify(f *testing.F) {
 		}
 	})
 }
+
+func TestClassifyServerWide(t *testing.T) {
+	cases := []struct {
+		sql  string
+		syn  Syntax
+		want bool
+	}{
+		{"ALTER SYSTEM SET archive_command = 'x'", Postgres, true},
+		{"alter system reset all", Postgres, true},
+		{"/* hidden */ ALTER SYSTEM SET work_mem = '1GB'", Postgres, true},
+		{"CREATE ROLE r LOGIN", Postgres, true},
+		{"ALTER USER u PASSWORD 'x'", Postgres, true},
+		{"DROP DATABASE other", Postgres, true},
+		{"CREATE TABLESPACE ts LOCATION '/tmp'", Postgres, true},
+		{"GRANT pg_read_server_files TO me", Postgres, true},
+		{"REVOKE admin FROM me", Postgres, true},
+		{"GRANT SELECT ON t TO me", Postgres, false},
+		{"ALTER TABLE t ADD c int", Postgres, false},
+		{"CREATE SCHEMA s", Postgres, false},
+		{"SET search_path = public", Postgres, false},
+		{"SELECT 'ALTER SYSTEM'", Postgres, false},
+		{"SET GLOBAL general_log = OFF", MariaDB, true},
+		{"SET @@global.general_log = OFF", MariaDB, true},
+		{"/*!SET GLOBAL general_log = OFF*/", MariaDB, true},
+		{"CREATE USER 'a'@'%'", MariaDB, true},
+		{"RENAME USER a TO b", MariaDB, true},
+		{"DROP SCHEMA other", MariaDB, true},
+		{"GRANT ALL ON *.* TO a", MariaDB, true},
+		{"GRANT SELECT ON shop.* TO a", MariaDB, false},
+		{"SET SESSION sql_mode = ''", MariaDB, false},
+	}
+	for _, c := range cases {
+		if got := Classify(c.sql, c.syn).Server; got != c.want {
+			t.Errorf("%q: server %v, want %v", c.sql, got, c.want)
+		}
+	}
+}

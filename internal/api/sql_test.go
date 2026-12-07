@@ -41,6 +41,7 @@ func TestSQLEditorRules(t *testing.T) {
 	developer := e.session(e.user("dev", authz.Developer), true, false)
 	mariaEditor := e.session(e.scopedUser("meditor", authz.Editor, maria.ID, "", ""), true, false)
 	mariaDatabase := e.session(e.scopedUser("mdatabase", authz.Developer, maria.ID, "shop", ""), true, false)
+	dbDeveloper := e.session(e.scopedUser("dbdev", authz.Developer, c.ID, "shop", ""), true, false)
 
 	run := func(s sess, connID string, body map[string]any) resp {
 		if _, ok := body["database"]; !ok {
@@ -73,6 +74,9 @@ func TestSQLEditorRules(t *testing.T) {
 		{"query id is checked", developer, c.ID, map[string]any{"sql": "SELECT 1", "query_id": "a b"}, http.StatusUnprocessableEntity, "validation_failed"},
 		{"dry run of structure on PostgreSQL", developer, c.ID, map[string]any{"sql": "DROP TABLE t", "dry_run": true}, http.StatusBadGateway, "database_error"},
 		{"no dry run of structure on MariaDB", developer, maria.ID, map[string]any{"sql": "DROP TABLE t", "dry_run": true}, http.StatusUnprocessableEntity, "dry_run_unsupported"},
+		{"server settings need a connection role", dbDeveloper, c.ID, map[string]any{"sql": "ALTER SYSTEM SET archive_command = 'x'"}, http.StatusForbidden, "server_statement_not_allowed"},
+		{"roles need a connection role", dbDeveloper, c.ID, map[string]any{"sql": "CREATE ROLE r SUPERUSER"}, http.StatusForbidden, "server_statement_not_allowed"},
+		{"a connection role may change server settings", developer, c.ID, map[string]any{"sql": "ALTER SYSTEM SET archive_command = 'x'"}, http.StatusBadGateway, "database_error"},
 		{"database role is not enough on MariaDB", mariaDatabase, maria.ID, map[string]any{"sql": "SELECT * FROM other.t"}, http.StatusForbidden, "editor_needs_connection_role"},
 		{"executable comment counts on MariaDB", mariaEditor, maria.ID, map[string]any{"sql": "/*!DROP TABLE*/ help"}, http.StatusForbidden, "statement_not_allowed"},
 		{"executable comment is code on MariaDB", developer, maria.ID, map[string]any{"sql": "/*! DELETE FROM t */ SELECT 1"}, http.StatusUnprocessableEntity, "confirm_unbounded"},

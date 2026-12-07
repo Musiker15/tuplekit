@@ -5,6 +5,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -174,7 +175,45 @@ func TestConfigAgainstRealServers(t *testing.T) {
 				t.Fatalf("after the reset: %+v", s)
 			}
 
+			if !pg {
+				// wsrep_sst_auth holds a user and password; the audit log
+				// never keeps it.
+				if r, _ = change(admin, map[string]any{"name": "wsrep_sst_auth", "value": "sst:Geheim-77"}); r.Code != http.StatusNoContent {
+					t.Fatalf("wsrep_sst_auth: %d %s", r.Code, r.Body.String())
+				}
+				if s := find(get(viewer), "wsrep_sst_auth"); s.Value != "********" || !s.Sensitive {
+					t.Fatalf("wsrep_sst_auth listed: %+v", s)
+				}
+				if logged := strings.Join(auditStatementsOf(t, e, "config."), " | "); strings.Contains(logged, "Geheim-77") || !strings.Contains(logged, "wsrep_sst_auth") {
+					t.Fatalf("audit log: %s", logged)
+				}
+			}
 			if pg {
+				// An account that may run ALTER SYSTEM for one setting but
+				// not pg_reload_conf(): the value is saved, the answer says
+				// it was not loaded.
+				for _, q := range []string{
+					"CREATE ROLE cfg LOGIN PASSWORD 'cfg-pw'",
+					"GRANT ALTER SYSTEM ON PARAMETER work_mem TO cfg",
+				} {
+					if _, err := s.admin.ExecContext(context.Background(), q); err != nil {
+						t.Fatalf("%s: %v", q, err)
+					}
+				}
+				var limited connectionView
+				e.do("POST", "/connections", map[string]any{"name": "limited", "engine": s.engine, "host": s.host, "port": s.port,
+					"database": "sample", "tls_mode": "disable", "username": "cfg", "password": "cfg-pw"}, admin).json(&limited)
+				lbase := "/connections/" + limited.ID + "/config"
+				body := map[string]any{"name": "work_mem", "value": "16MB"}
+				var p struct {
+					Fingerprint string `json:"fingerprint"`
+				}
+				e.do("POST", lbase+"/preview", body, admin).json(&p)
+				body["fingerprint"] = p.Fingerprint
+				expect(e.do("POST", lbase+"/apply", body, admin), http.StatusBadGateway, "config_not_reloaded")
+				if _, err := s.admin.ExecContext(context.Background(), "ALTER SYSTEM RESET work_mem"); err != nil {
+					t.Fatal(err)
+				}
 				// A setting that can hold a password is masked when listed
 				// and in the audit log.
 				secret := "host=x user=r password=Geheim-77"
