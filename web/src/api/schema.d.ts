@@ -4325,7 +4325,10 @@ export interface operations {
   };
   getBackupDownload: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description 1 answers 204 when the download may start, without sending it */
+        check?: string;
+      };
       header?: never;
       path: {
         id: components["parameters"]["id"];
@@ -4343,6 +4346,13 @@ export interface operations {
         content: {
           "application/octet-stream": string;
         };
+      };
+      /** @description The download may start (check=1) */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       default: components["responses"]["Error"];
     };

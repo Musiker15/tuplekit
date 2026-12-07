@@ -32,6 +32,18 @@ const (
 // ErrDamaged means the file was changed, cut off or belongs to another key.
 var ErrDamaged = errors.New("the backup file is damaged or belongs to another key")
 
+// PlainSize returns the size of the content of an encrypted file of size
+// bytes, so a download can announce its length and a cut file shows up as
+// an incomplete download.
+func PlainSize(size int64) int64 {
+	body := size - int64(len(magic)+prefixSize)
+	if body <= 0 {
+		return 0
+	}
+	chunks := (body + sealedChunk - 1) / sealedChunk
+	return body - chunks*chacha20poly1305.Overhead
+}
+
 // NewKey returns a random key for one backup file.
 func NewKey() ([]byte, error) {
 	key := make([]byte, chacha20poly1305.KeySize)
@@ -175,8 +187,11 @@ func (d *decryptReader) next() error {
 	// A full chunk is the last one when nothing follows it.
 	last := n < sealedChunk
 	if !last {
-		if _, err := d.r.Peek(1); errors.Is(err, io.EOF) {
+		switch _, err := d.r.Peek(1); {
+		case errors.Is(err, io.EOF):
 			last = true
+		case err != nil:
+			return err
 		}
 	}
 	plain, err := d.aead.Open(nil, nonce(d.prefix, d.counter, last), sealed, nil)

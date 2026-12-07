@@ -1941,7 +1941,10 @@ paths:
     get:
       operationId: getBackupDownload
       summary: Download a finished backup, decrypted (any role on the whole database, confirmed by passkey or TOTP)
+      parameters:
+        - { name: check, in: query, description: "1 answers 204 when the download may start, without sending it", schema: { type: string } }
       responses:
+        "204": { description: The download may start (check=1) }
         "200":
           description: The dump (PostgreSQL custom format or MariaDB SQL)
           content: { application/octet-stream: { schema: { type: string, format: binary } } }

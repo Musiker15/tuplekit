@@ -165,6 +165,12 @@ func TestBackupsAgainstRealServers(t *testing.T) {
 			if dl.Code != http.StatusOK {
 				t.Fatalf("download: %d %s", dl.Code, dl.Body.String())
 			}
+			if dl.Header().Get("Content-Length") != strconv.Itoa(dl.Body.Len()) {
+				t.Fatalf("Content-Length %q for %d bytes", dl.Header().Get("Content-Length"), dl.Body.Len())
+			}
+			if r := e.do("GET", base+"/backups/"+b.ID+"/download?check=1", nil, viewer); r.Code != http.StatusNoContent || r.Body.Len() != 0 {
+				t.Fatalf("check: %d %s", r.Code, r.Body.String())
+			}
 			if pg && !bytes.HasPrefix(dl.Body.Bytes(), []byte("PGDMP")) {
 				t.Fatalf("download is no pg_dump archive: %q", dl.Body.Bytes()[:min(20, dl.Body.Len())])
 			}
@@ -180,6 +186,12 @@ func TestBackupsAgainstRealServers(t *testing.T) {
 				http.StatusUnprocessableEntity, "confirm_database")
 			expect(e.do("POST", base+"/backups/"+b.ID+"/restore", map[string]any{"database": "sample", "confirm": "sample"}, viewer),
 				http.StatusForbidden, "forbidden")
+			system := "template1"
+			if !pg {
+				system = "mysql"
+			}
+			expect(e.do("POST", base+"/backups/"+b.ID+"/restore", map[string]any{"database": system, "confirm": system}, admin),
+				http.StatusUnprocessableEntity, "validation_failed")
 			r = e.do("POST", base+"/backups/"+b.ID+"/restore", map[string]any{"database": "sample", "confirm": "sample"}, admin)
 			if r.Code != http.StatusAccepted {
 				t.Fatalf("restore: %d %s", r.Code, r.Body.String())
@@ -257,6 +269,44 @@ func TestBackupsAgainstRealServers(t *testing.T) {
 			}
 			if scheduled != 1 {
 				t.Fatalf("keep 1 leaves %d scheduled backups", scheduled)
+			}
+
+			// With own database accounts per user, a backup holds what its
+			// creator's account could read, so only the creator sees it.
+			if pg {
+				var own connectionView
+				e.do("POST", "/connections", map[string]any{"name": "own", "engine": s.engine, "host": s.host, "port": s.port,
+					"database": "sample", "tls_mode": "disable", "credential_mode": "per_user"}, admin).json(&own)
+				obase := "/connections/" + own.ID
+				alice := e.session(e.scopedUser("alice", authz.Developer, own.ID, "", ""), true, true)
+				bob := e.session(e.scopedUser("bob", authz.Developer, own.ID, "", ""), true, true)
+				for _, u := range []sess{alice, bob} {
+					if r := e.do("PUT", obase+"/credentials", map[string]any{"username": "app", "password": "app-pw"}, u); r.Code >= 300 {
+						t.Fatalf("own credentials: %d %s", r.Code, r.Body.String())
+					}
+				}
+				var mine struct {
+					ID string `json:"id"`
+				}
+				if r := e.do("POST", obase+"/backups", map[string]any{"database": "sample"}, alice); r.Code != http.StatusAccepted {
+					t.Fatalf("own backup: %d %s", r.Code, r.Body.String())
+				} else {
+					r.json(&mine)
+				}
+				deadline := time.Now().Add(time.Minute)
+				for e.a.backups.Busy(mine.ID) && time.Now().Before(deadline) {
+					time.Sleep(100 * time.Millisecond)
+				}
+				var l backupList
+				e.do("GET", obase+"/backups?database=sample", nil, bob).json(&l)
+				if len(l.Backups) != 0 {
+					t.Fatalf("bob sees alice's backup: %+v", l.Backups)
+				}
+				e.do("GET", obase+"/backups?database=sample", nil, alice).json(&l)
+				if len(l.Backups) != 1 {
+					t.Fatalf("alice's own backups: %+v", l.Backups)
+				}
+				expect(e.do("GET", obase+"/backups/"+mine.ID+"/download", nil, bob), http.StatusNotFound, "not_found")
 			}
 
 			// Deleting removes the file.

@@ -64,6 +64,10 @@ func (r *Runner) runDue(ctx context.Context, now time.Time, start func(ctx conte
 		if Next(sc).After(now) {
 			continue
 		}
+		// A backup of the schedule that still runs is not started twice.
+		if r.scheduleBusy(ctx, sc.ID) {
+			continue
+		}
 		// Mark the run first, so a failing start does not repeat every
 		// minute; the failure is in the log and in the backup's row.
 		if err := r.Store.MarkScheduleRun(ctx, sc.ID, now); err != nil {
@@ -74,4 +78,17 @@ func (r *Runner) runDue(ctx context.Context, now time.Time, start func(ctx conte
 			r.Log.Error("backup: scheduled backup did not start", "schedule", sc.ID, "err", err)
 		}
 	}
+}
+
+func (r *Runner) scheduleBusy(ctx context.Context, scheduleID string) bool {
+	running, err := r.Store.RunningBackups(ctx)
+	if err != nil {
+		return false
+	}
+	for _, b := range running {
+		if b.ScheduleID == scheduleID {
+			return true
+		}
+	}
+	return false
 }

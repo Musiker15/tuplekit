@@ -83,3 +83,17 @@ func TestStreamDetectsDamage(t *testing.T) {
 		t.Errorf("other key: got %v", err)
 	}
 }
+
+func TestPlainSizeAndTrailingData(t *testing.T) {
+	key, _ := NewKey()
+	for _, size := range []int{0, 1, chunkSize, chunkSize + 1, 3 * chunkSize} {
+		sealed := seal(t, key, make([]byte, size))
+		if got := PlainSize(int64(len(sealed))); got != int64(size) {
+			t.Errorf("size %d: PlainSize %d", size, got)
+		}
+	}
+	sealed := seal(t, key, []byte("short"))
+	if _, err := open(key, append(bytes.Clone(sealed), "more"...)); !errors.Is(err, ErrDamaged) {
+		t.Errorf("trailing data: %v", err)
+	}
+}

@@ -239,6 +239,12 @@ server, so the dump programs have to be installed there; see
   nobody is signed in when they run.
 - `pg_dump` has to be at least as new as the server. Tuplekit picks the
   newest one installed and says so when it is too old.
+- On a connection where every user stores an own database account, each
+  user sees only their own backups.
+- A backup needs at least 1 GiB free on the Tuplekit server. Failed or
+  stopped scheduled backups are removed with the old ones.
+- MariaDB events in a backup become active where it is restored, also
+  briefly in the temporary database of a restore test.
 
 ## Table maintenance
 

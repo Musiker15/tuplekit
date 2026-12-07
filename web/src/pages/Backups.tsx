@@ -48,8 +48,8 @@ function describe(t: ReturnType<typeof useT>, e: unknown) {
   return e instanceof ApiError && e.code === "database_error" ? `${text} ${e.message}` : text;
 }
 
-/** One line about a restore or restore test. */
-function RunLine({ run }: { run: Run }) {
+/** One line about a restore or restore test, with a stop button while it runs. */
+function RunLine({ run, onStop }: { run: Run; onStop: (run: Run) => void }) {
   const t = useT();
   const intl = useIntl();
   const bytes = useBytes();
@@ -73,8 +73,21 @@ function RunLine({ run }: { run: Run }) {
   return (
     <li>
       {text}
+      {run.status === "running" && (
+        <Button className="ml-2" onPress={() => onStop(run)}>
+          {t("bak.stop")}
+        </Button>
+      )}
       {run.status !== "done" && run.status !== "running" && run.detail && (
         <span className="block text-muted break-words">{run.detail}</span>
+      )}
+      {run.log && (
+        <details className="mt-1">
+          <summary>{t("bak.show_log")}</summary>
+          <pre className="mt-1 overflow-x-auto font-mono text-xs whitespace-pre-wrap">
+            {run.log}
+          </pre>
+        </details>
       )}
     </li>
   );
@@ -208,6 +221,10 @@ function ScheduleForm({
   }));
   const save = async () => {
     setError("");
+    if (mode === "hours" && !(Number(hours) >= 1)) {
+      setError(t("bak.hours_invalid"));
+      return;
+    }
     const [h, m] = time.split(":").map(Number);
     try {
       await call(
@@ -388,7 +405,7 @@ export function BackupsPage() {
       // A download needs a fresh confirmation; ask the server first, then
       // let the browser save the file.
       await guard(async () => {
-        const res = await fetch(url, { credentials: "same-origin" });
+        const res = await fetch(`${url}?check=1`, { credentials: "same-origin" });
         if (!res.ok) {
           const body = (await res.json().catch(() => ({}))) as {
             error?: { code: string; message: string };
@@ -399,7 +416,6 @@ export function BackupsPage() {
             body.error?.message ?? res.statusText,
           );
         }
-        await res.body?.cancel();
       });
       const a = document.createElement("a");
       a.href = url;
@@ -478,10 +494,33 @@ export function BackupsPage() {
                             {b.error && (
                               <span className="block text-muted break-words">{b.error}</span>
                             )}
+                            {b.log && (
+                              <details className="mt-1">
+                                <summary>{t("bak.show_log")}</summary>
+                                <pre className="mt-1 overflow-x-auto font-mono text-xs whitespace-pre-wrap">
+                                  {b.log}
+                                </pre>
+                              </details>
+                            )}
                             {b.runs.length > 0 && (
                               <ul className="mt-1 text-muted">
                                 {b.runs.slice(0, 3).map((r) => (
-                                  <RunLine key={r.id} run={r} />
+                                  <RunLine
+                                    key={r.id}
+                                    run={r}
+                                    onStop={(run) =>
+                                      void act(
+                                        () =>
+                                          call(
+                                            api.POST("/connections/{id}/backups/{backup}/cancel", {
+                                              params: { path: { id: c, backup: b.id } },
+                                              body: { run: run.id },
+                                            }),
+                                          ),
+                                        t("bak.stopping"),
+                                      )
+                                    }
+                                  />
                                 ))}
                               </ul>
                             )}

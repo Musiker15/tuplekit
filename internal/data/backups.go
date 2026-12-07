@@ -261,7 +261,7 @@ func (s *Store) PutSchedule(ctx context.Context, sc *Schedule) error {
 		at_minute, weekday, keep, enabled, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (connection_id, database_name) DO UPDATE SET every_hours = excluded.every_hours,
 		at_minute = excluded.at_minute, weekday = excluded.weekday, keep = excluded.keep, enabled = excluded.enabled,
-		created_by = excluded.created_by`,
+		created_by = excluded.created_by, created_at = excluded.created_at`,
 		sc.ID, sc.ConnectionID, sc.Database, sc.EveryHours, sc.AtMinute, sc.Weekday, sc.Keep, enabled, sc.CreatedBy, toUnix(sc.CreatedAt))
 	return err
 }

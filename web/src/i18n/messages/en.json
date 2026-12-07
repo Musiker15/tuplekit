@@ -1223,5 +1223,8 @@
   "bak.schedule_save": "Save schedule",
   "bak.schedule_remove": "Remove schedule",
   "bak.schedule_saved": "The schedule was saved.",
-  "bak.schedule_removed": "The schedule was removed. Its backups stay."
+  "bak.schedule_removed": "The schedule was removed. Its backups stay.",
+  "error.disk_full": "There is too little free space on the Tuplekit server for another backup. Delete old backups or free some space.",
+  "bak.hours_invalid": "Enter how many hours lie between two backups, at least 1.",
+  "bak.show_log": "Output of the program"
 }

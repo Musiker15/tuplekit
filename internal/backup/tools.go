@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -71,7 +72,7 @@ func (t Tools) postgres(ctx context.Context, name string, serverMajor int) (stri
 	var all []found
 	for _, p := range candidates {
 		vctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		out, err := exec.CommandContext(vctx, p, "--version").Output()
+		out, err := exec.CommandContext(vctx, p, "--version").Output() //nolint:gosec // p comes from the fixed install paths or PATH
 		cancel()
 		if err != nil {
 			continue
@@ -101,7 +102,7 @@ func (Tools) mariadb(ctx context.Context, names ...string) (string, string, erro
 			continue
 		}
 		vctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		out, _ := exec.CommandContext(vctx, p, "--version").Output()
+		out, _ := exec.CommandContext(vctx, p, "--version").Output() //nolint:gosec // p comes from PATH
 		cancel()
 		return p, strings.TrimSpace(string(out)), nil
 	}
@@ -122,9 +123,33 @@ type command struct {
 
 func (c *command) cleanup() { _ = os.RemoveAll(c.dir) }
 
+// hostPattern is a DNS name or an IPv4 address; IPv6 addresses are checked
+// with netip. A comma would make libpq try several hosts, one of them
+// unchecked.
+var hostPattern = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
+
+// checkTarget refuses hosts and credentials a program could misread.
+func checkTarget(t Target) error {
+	for _, h := range []string{t.Host, t.Addr} {
+		if h == "" {
+			continue
+		}
+		if _, err := netip.ParseAddr(h); err != nil && !hostPattern.MatchString(h) {
+			return fmt.Errorf("the host %q cannot be passed to the dump program", h)
+		}
+	}
+	if strings.ContainsAny(t.Username+t.Password, "\x00\n\r") {
+		return errors.New("an account or password with a line break cannot be passed to the dump program")
+	}
+	return nil
+}
+
 // prepare writes the credential files of t into a new private directory
 // below tmp.
 func prepare(tmp string, t Target) (*command, error) {
+	if err := checkTarget(t); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return nil, err
 	}

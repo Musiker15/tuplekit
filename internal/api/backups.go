@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Musiker15/tuplekit/internal/authz"
@@ -52,7 +54,7 @@ func (a *API) backupOf(r *http.Request, rc *Req, need authz.Level) (*data.Connec
 		return nil, nil, err
 	}
 	b, err := a.data.Backup(r.Context(), pathParam(r, "backup"))
-	if errors.Is(err, store.ErrNotFound) || (err == nil && b.ConnectionID != c.ID) {
+	if errors.Is(err, store.ErrNotFound) || (err == nil && (b.ConnectionID != c.ID || !ownBackup(rc, c, b))) {
 		return nil, nil, errNotFound
 	}
 	if err != nil {
@@ -65,6 +67,19 @@ func (a *API) backupOf(r *http.Request, rc *Req, need authz.Level) (*data.Connec
 	return c, b, nil
 }
 
+// ownBackup tells whether the user may use a backup at all. On a connection
+// where every user signs in with an own database account, a backup holds
+// what that account could read, so only its creator sees it (ADR 0010).
+func ownBackup(rc *Req, c *data.Connection, b *data.Backup) bool {
+	return c.CredentialMode != data.CredentialPerUser || b.CreatedBy == rc.User.Username
+}
+
+// systemDatabases are no target for a restore.
+var systemDatabases = map[string]bool{
+	"template0": true, "template1": true, "mysql": true, "sys": true,
+	"information_schema": true, "performance_schema": true,
+}
+
 // backupSource builds what a dump program needs to reach a database: the
 // checked address of the host, the account and the server's version.
 func (a *API) backupSource(ctx context.Context, c *data.Connection, creds accountCredentials, database string) (backup.Source, error) {
@@ -75,6 +90,14 @@ func (a *API) backupSource(ctx context.Context, c *data.Connection, creds accoun
 	addr, err := a.allow.Resolve(ctx, nil, c.Host)
 	if err != nil {
 		return backup.Source{}, err
+	}
+	// With TLS the MariaDB client gets the host name to check the
+	// certificate and resolves it itself. That is only safe for a name the
+	// allow list names; a name allowed through an address range could
+	// resolve elsewhere by then.
+	if c.Engine == string(driver.MariaDB) && c.TLSMode != string(driver.TLSDisable) && addr != c.Host {
+		return backup.Source{}, fmt.Errorf("%w: put the host name %s itself on the allow list for backups over TLS",
+			driver.ErrHostNotAllowed, c.Host)
 	}
 	params := func(db string) driver.Params {
 		return driver.Params{Host: c.Host, Port: c.Port, Database: db, Username: creds.username, Password: creds.password,
@@ -123,6 +146,8 @@ func jobError(rc *Req, err error) error {
 		return &Error{Status: http.StatusUnprocessableEntity, Code: "dump_tool_missing", Message: err.Error()}
 	case errors.Is(err, backup.ErrToolTooOld):
 		return &Error{Status: http.StatusUnprocessableEntity, Code: "dump_tool_too_old", Message: err.Error()}
+	case errors.Is(err, backup.ErrDiskFull):
+		return &Error{Status: http.StatusInsufficientStorage, Code: "disk_full", Message: err.Error()}
 	}
 	return dbError(rc, err)
 }
@@ -152,6 +177,11 @@ func (a *API) getBackups(w http.ResponseWriter, r *http.Request, rc *Req) error 
 	}
 	out := make([]backupView, 0, len(list))
 	for _, b := range list {
+		if !ownBackup(rc, c, b) {
+			continue
+		}
+		// The program's output is only of use when something failed.
+		b.Log = logTail(b.Status, b.Log)
 		v := backupView{Backup: b, Runs: []*backupRunView{}}
 		v.Progress, _ = a.backups.Progress(b.ID)
 		runs, err := a.data.Runs(ctx, b.ID)
@@ -159,6 +189,7 @@ func (a *API) getBackups(w http.ResponseWriter, r *http.Request, rc *Req) error 
 			return err
 		}
 		for _, run := range runs {
+			run.Log = logTail(run.Status, run.Log)
 			rv := &backupRunView{BackupRun: run}
 			rv.Progress, _ = a.backups.Progress(run.ID)
 			v.Runs = append(v.Runs, rv)
@@ -180,6 +211,17 @@ func (a *API) getBackups(w http.ResponseWriter, r *http.Request, rc *Req) error 
 		"backups":      out,
 	})
 	return nil
+}
+
+// logTail keeps the end of a failed job's output for the list.
+func logTail(status, log string) string {
+	if status != data.JobFailed {
+		return ""
+	}
+	if len(log) > 4096 {
+		log = log[len(log)-4096:]
+	}
+	return strings.ToValidUTF8(log, "")
 }
 
 type backupRequest struct {
@@ -224,22 +266,33 @@ func (a *API) postBackupCancel(w http.ResponseWriter, r *http.Request, rc *Req) 
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	_, b, err := a.backupOf(r, rc, authz.Structure)
+	c, b, err := a.backupOf(r, rc, authz.Read)
 	if err != nil {
 		return err
 	}
-	id := b.ID
+	// Stopping needs the right that started it: Developer on the backup's
+	// database, on a restore's target, or on the whole connection for a test.
+	id, allowed := b.ID, rc.Principal.DataLevel(c.ID, b.Database, "") >= authz.Structure
 	if in.Run != "" {
 		runs, err := a.data.Runs(r.Context(), b.ID)
 		if err != nil {
 			return err
 		}
-		id = ""
+		id, allowed = "", false
 		for _, run := range runs {
-			if run.ID == in.Run {
-				id = run.ID
+			if run.ID != in.Run {
+				continue
+			}
+			id = run.ID
+			if run.Kind == data.RunTest {
+				allowed = rc.Principal.DataLevel(c.ID, "", "") >= authz.Structure
+			} else {
+				allowed = rc.Principal.DataLevel(c.ID, run.TargetDB, "") >= authz.Structure
 			}
 		}
+	}
+	if !allowed && id != "" {
+		return errForbidden
 	}
 	if id == "" || !a.backups.Cancel(id) {
 		return errorf(http.StatusConflict, "job_not_running", "nothing of this backup is running")
@@ -258,11 +311,18 @@ func (a *API) getBackupDownload(w http.ResponseWriter, r *http.Request, rc *Req)
 	if b.Status != data.JobDone {
 		return errorf(http.StatusConflict, "backup_not_done", "the backup did not finish")
 	}
-	in, err := a.backups.Open(b)
+	in, size, err := a.backups.OpenSized(b)
 	if err != nil {
 		return &Error{Status: http.StatusGone, Code: "backup_file_missing", Message: "the backup file cannot be read"}
 	}
 	defer in.Close()
+	// The page asks first whether the download may start (a fresh
+	// confirmation may be needed) and then lets the browser fetch it.
+	if r.URL.Query().Get("check") == "1" {
+		rc.note("check", true)
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}
 	ext := ".dump"
 	if b.Engine == string(driver.MariaDB) {
 		ext = ".sql"
@@ -270,14 +330,16 @@ func (a *API) getBackupDownload(w http.ResponseWriter, r *http.Request, rc *Req)
 	name := unsafeFileChars.ReplaceAllString(c.Name+"-"+b.Database, "_") + "-" + b.StartedAt.Format("20060102-1504") + ext
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	// With the length announced, a file that turns out damaged midway ends
+	// as an incomplete download, never as a complete-looking one.
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.WriteHeader(http.StatusOK)
 	n, err := io.Copy(w, in)
 	rc.note("bytes", n)
 	if err != nil {
-		// The status is sent; a damaged file shows up as a broken download
-		// and in the audit log.
 		rc.Result = "error"
 		rc.note("detail", truncate(err.Error(), 300))
+		rc.abort = true
 	}
 	return nil
 }
@@ -287,8 +349,8 @@ func (a *API) deleteBackup(w http.ResponseWriter, r *http.Request, rc *Req) erro
 	if err != nil {
 		return err
 	}
-	if b.Status == data.JobRunning {
-		return errorf(http.StatusConflict, "backup_running", "stop the backup first")
+	if b.Status == data.JobRunning || a.backups.Busy(b.ID) {
+		return errorf(http.StatusConflict, "backup_running", "the backup or a restore or test of it is still running")
 	}
 	if err := a.backups.Remove(r.Context(), b); err != nil {
 		return err
@@ -319,6 +381,9 @@ func (a *API) postBackupRestore(w http.ResponseWriter, r *http.Request, rc *Req)
 	// Restoring overwrites the target, so the role on it decides.
 	if _, err := a.backupTarget(r, rc, in.Database, authz.Structure); err != nil {
 		return err
+	}
+	if systemDatabases[in.Database] {
+		return invalid("database", "a system database is no target for a restore")
 	}
 	rc.Target += " backup:" + b.ID
 	if in.Confirm != in.Database {
@@ -366,7 +431,11 @@ func (a *API) postBackupTest(w http.ResponseWriter, r *http.Request, rc *Req) er
 	}
 	// The temporary database is created from the connection's own
 	// database, which stays connected while the test runs.
-	admin, err := src.Open(ctx, c.Database)
+	from := c.Database
+	if from == "" {
+		from = b.Database
+	}
+	admin, err := src.Open(ctx, from)
 	if err != nil {
 		return dbError(rc, err)
 	}

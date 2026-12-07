@@ -304,6 +304,8 @@ func (a *API) deleteConnection(w http.ResponseWriter, r *http.Request, rc *Req) 
 		return err
 	}
 	a.pools.Forget(c.ID)
+	// The rows of its backups went with the connection; their files go too.
+	a.backups.RemoveConnection(c.ID)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

@@ -27,10 +27,20 @@ export, so how these programs start matters as much as who may start them.
   PostgreSQL, `--defaults-file` for MariaDB. The PostgreSQL database name is
   passed as a quoted connection string, so a name with `=` cannot add
   parameters; names starting with `-` are refused.
-- The host is checked against the allow list and resolved by Tuplekit; the
-  program connects to the checked address (`PGHOSTADDR`, or MariaDB's host
-  without TLS), so DNS cannot send it elsewhere. With TLS, MariaDB's client
-  gets the host name to check the certificate against.
+- The host must be a single name or address (no lists, so libpq cannot try
+  an unchecked host first). It is checked against the allow list and
+  resolved by Tuplekit; PostgreSQL's programs connect to the checked
+  address (`PGHOSTADDR`), and so does MariaDB's without TLS. With TLS the
+  MariaDB client gets the host name to check the certificate and resolves
+  it again, so a backup over TLS needs the name itself on the allow list; a
+  name allowed only through an address range is refused. Names on the list
+  are trusted by the operator and may resolve as DNS says.
+- On a connection where every user stores an own database account, a
+  backup holds what its creator's account could read. Only the creator sees,
+  downloads, restores and tests it.
+- A backup starts only with at least 1 GiB free on the data disk, which the
+  internal database and the audit log share. System databases (`mysql`,
+  `sys`, the PostgreSQL templates) are no restore target.
 - Each backup file is encrypted with a random key in chunks of 64 KiB with
   XChaCha20-Poly1305 (the STREAM construction): the nonce holds the chunk's
   number and a flag for the last one, so cut, reordered or changed files
@@ -42,6 +52,12 @@ export, so how these programs start matters as much as who may start them.
   --clean --if-exists --single-transaction --exit-on-error`. MariaDB dumps
   are SQL with `--single-transaction`, routines, triggers and events, and
   without `CREATE DATABASE`, so they restore into any database.
+- A download announces its length, so a file found damaged midway ends as
+  an incomplete download; the page first asks with `check=1` whether the
+  download may start, which brings up the passkey or TOTP confirmation. A
+  MariaDB restore reads the whole file once before it applies anything,
+  because MariaDB cannot roll back. A backup cannot be deleted while it is
+  restored or tested.
 - Jobs run in the Tuplekit process, two at a time, for at most six hours.
   The rows keep status, size, the program's version and the end of its
   output. A restart marks running jobs as failed and removes their files.
@@ -53,5 +69,6 @@ export, so how these programs start matters as much as who may start them.
 ## Consequences
 
 The Tuplekit server needs the client packages, and disk space for the
-backups in its data directory. Physical backups with point-in-time recovery
+backups in its data directory. MariaDB events in a backup become active
+where it is restored, also in the temporary database of a restore test. Physical backups with point-in-time recovery
 remain for the host agent of phase 4.

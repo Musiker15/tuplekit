@@ -1223,5 +1223,8 @@
   "bak.schedule_save": "Zeitplan speichern",
   "bak.schedule_remove": "Zeitplan entfernen",
   "bak.schedule_saved": "Der Zeitplan wurde gespeichert.",
-  "bak.schedule_removed": "Der Zeitplan wurde entfernt. Seine Backups bleiben."
+  "bak.schedule_removed": "Der Zeitplan wurde entfernt. Seine Backups bleiben.",
+  "error.disk_full": "Auf dem Tuplekit-Server ist zu wenig Platz für ein weiteres Backup. Alte Backups löschen oder Platz schaffen.",
+  "bak.hours_invalid": "Angeben, wie viele Stunden zwischen zwei Backups liegen, mindestens 1.",
+  "bak.show_log": "Ausgabe des Programms"
 }

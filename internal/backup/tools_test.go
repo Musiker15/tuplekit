@@ -144,3 +144,29 @@ func TestNextRun(t *testing.T) {
 		t.Errorf("every 6 hours: %v", got)
 	}
 }
+
+func TestCheckTarget(t *testing.T) {
+	ok := Target{Engine: "postgres", Host: "db.example.com", Addr: "10.0.0.5", Username: "u", Password: "p"}
+	if err := checkTarget(ok); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []Target{
+		{Host: "10.9.9.9,db.example.com"},
+		{Host: "db.example.com", Addr: "10.0.0.5 -x"},
+		{Host: "h", Password: "line\nbreak"},
+		{Host: "h", Username: "a\rb"},
+	} {
+		if checkTarget(bad) == nil {
+			t.Errorf("%+v must be refused", bad)
+		}
+	}
+	if err := checkTarget(Target{Host: "::1"}); err != nil {
+		t.Errorf("IPv6: %v", err)
+	}
+}
+
+func TestPrepareRefusesBadHosts(t *testing.T) {
+	if _, err := prepare(t.TempDir(), Target{Engine: "postgres", Host: "10.9.9.9,db.example.com", TLS: "disable"}); err == nil {
+		t.Fatal("a host list must be refused before anything runs")
+	}
+}
