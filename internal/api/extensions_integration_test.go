@@ -49,10 +49,13 @@ func TestExtensionsAndPartitionsAgainstRealServers(t *testing.T) {
 				"CREATE TABLE ev_2026 PARTITION OF ev FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')",
 				"CREATE TABLE ev_2027 PARTITION OF ev FOR VALUES FROM ('2027-01-01') TO ('2028-01-01') PARTITION BY LIST (id)",
 				"CREATE TABLE ev_2027_one PARTITION OF ev_2027 FOR VALUES IN (1)",
+				"CREATE TABLE hidden.ev_2027_two PARTITION OF ev_2027 FOR VALUES IN (2)",
+				"CREATE TABLE hidden.hp (id int) PARTITION BY LIST (id)",
+				"CREATE TABLE hp_one PARTITION OF hidden.hp FOR VALUES IN (1)",
 				"CREATE TABLE hidden.ev_old PARTITION OF ev FOR VALUES FROM ('2020-01-01') TO ('2026-01-01')",
 				"CREATE TABLE ev_rest PARTITION OF ev DEFAULT",
 				"INSERT INTO ev SELECT g, '2026-06-01' FROM generate_series(1, 50) g",
-				"INSERT INTO ev VALUES (1, '2027-03-01')",
+				"INSERT INTO ev VALUES (1, '2027-03-01'), (2, '2027-03-01')",
 				"ANALYZE ev",
 			} {
 				if _, err := s.admin.ExecContext(ctx, q); err != nil {
@@ -93,18 +96,28 @@ func TestExtensionsAndPartitionsAgainstRealServers(t *testing.T) {
 			if p := part.Partitions[0]; p.Bound != "FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')" || p.Partitioned || p.EstimatedRows != 50 || p.SizeBytes <= 0 {
 				t.Fatalf("first partition: %+v", p)
 			}
-			if p := part.Partitions[1]; !p.Partitioned || p.EstimatedRows != 1 {
-				t.Fatalf("partitioned partition: %+v", p)
+			// ev_2027 has a partition in "hidden", so its sums stay unknown.
+			if p := part.Partitions[1]; !p.Partitioned || p.EstimatedRows != -1 || p.SizeBytes != -1 {
+				t.Fatalf("partitioned partition with a hidden part: %+v", p)
 			}
 			if part.Partitions[2].Bound != "DEFAULT" {
 				t.Fatalf("default partition: %+v", part.Partitions[2])
 			}
 			partitions(dbDev, "ev").json(&part)
-			if len(part.Partitions) != 4 {
+			if len(part.Partitions) != 4 || part.Partitions[1].Name != "ev_2027" || part.Partitions[1].EstimatedRows != 2 || part.Partitions[1].SizeBytes <= 0 {
 				t.Fatalf("a role on the database sees every partition: %+v", part.Partitions)
 			}
+			// A parent in a hidden schema is not named, the bound stays.
+			partitions(schemaDev, "hp_one").json(&part)
+			if part.Parent == nil || part.Parent.Name != "" || part.Parent.Schema != "" || part.Parent.Bound != "FOR VALUES IN (1)" {
+				t.Fatalf("partition of a hidden table: %+v", part.Parent)
+			}
+			partitions(dbDev, "hp_one").json(&part)
+			if part.Parent == nil || part.Parent.Schema != "hidden" || part.Parent.Name != "hp" {
+				t.Fatalf("partition of a visible table: %+v", part.Parent)
+			}
 			partitions(viewer, "ev_2027").json(&part)
-			if part.Key != "LIST (id)" || part.Parent == nil || part.Parent.Name != "ev" || !strings.HasPrefix(part.Parent.Bound, "FOR VALUES FROM ('2027-01-01')") || len(part.Partitions) != 1 {
+			if part.Key != "LIST (id)" || part.Parent == nil || part.Parent.Name != "ev" || !strings.HasPrefix(part.Parent.Bound, "FOR VALUES FROM ('2027-01-01')") || len(part.Partitions) != 2 {
 				t.Fatalf("sub-partitioned partition: %+v", part)
 			}
 			partitions(viewer, "plain").json(&part)
@@ -210,6 +223,17 @@ func TestExtensionsAndPartitionsAgainstRealServers(t *testing.T) {
 			if hstore.Installed != "1.7" || hstore.Schema != "other" || !slices.Contains(hstore.Updates, "1.8") {
 				t.Fatalf("hstore installed: %+v", hstore)
 			}
+			// The schema is named only to users who may see it.
+			if _, x := find(schemaDev, "hstore"); x.Schema != "other" {
+				t.Fatalf("hstore for a user of other: %+v", x)
+			}
+			publicOnly := e.session(e.scopedUser("pia", authz.Viewer, conn.ID, "sample", "public"), true, false)
+			if _, x := find(publicOnly, "hstore"); x.Schema != "" || x.Installed != "1.7" {
+				t.Fatalf("hstore for a user of public only: %+v", x)
+			}
+			// Apply runs only what the preview showed.
+			stale := map[string]any{"database": "sample", "action": "update", "name": "hstore", "version": "1.8", "fingerprint": "stale", "confirm": "hstore"}
+			expect(e.do("POST", base+"/extensions/apply", stale, dbDev), http.StatusConflict, "preview_outdated")
 			r, _ = change(dbDev, install, "hstore")
 			expect(r, http.StatusConflict, "extension_installed")
 			r, _ = change(dbDev, map[string]any{"action": "update", "name": "hstore", "version": "1.6"}, "hstore")

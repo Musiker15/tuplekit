@@ -61,6 +61,13 @@ func (a *API) getExtensions(w http.ResponseWriter, r *http.Request, rc *Req) err
 	if err != nil {
 		return dbError(rc, err)
 	}
+	// The schema of an installed extension is only named to users who may
+	// see it.
+	for i := range list {
+		if list[i].Schema != "" && !rc.Principal.CanSeeSchema(t.conn.ID, t.database, list[i].Schema) {
+			list[i].Schema = ""
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"writable":   canChangeExtensions(rc, t.conn.ID, t.database),
 		"extensions": list,

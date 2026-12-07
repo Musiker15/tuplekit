@@ -1063,5 +1063,8 @@
   "error.extension_installed": "This extension is installed already.",
   "error.extension_not_installed": "This extension is not installed.",
   "error.unknown_version": "This version is not available for the extension.",
-  "error.unknown_schema": "This schema does not exist."
+  "error.unknown_schema": "This schema does not exist.",
+  "ext.cascade_any": "Also install the extensions it needs",
+  "part.parent_hidden": "A table in a schema you cannot see",
+  "part.size_unknown": "Unknown"
 }

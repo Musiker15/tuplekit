@@ -39,9 +39,11 @@ type Partition struct {
 	// Partitioned is true for a partition that has partitions itself.
 	Partitioned bool `json:"partitioned"`
 	// EstimatedRows sums the statistics of the leaf partitions; -1 when
-	// unknown.
+	// unknown or when partitions below it lie in schemas the user may not
+	// see.
 	EstimatedRows int64 `json:"estimated_rows"`
-	// SizeBytes counts tables, indexes and TOAST of all leaf partitions.
+	// SizeBytes counts tables, indexes and TOAST of all leaf partitions; -1
+	// when partitions below it lie in schemas the user may not see.
 	SizeBytes int64 `json:"size_bytes"`
 }
 
@@ -50,7 +52,8 @@ type Partitioning struct {
 	// Key is the partition key, such as "RANGE (created_at)"; empty when
 	// the table is not partitioned.
 	Key string `json:"key"`
-	// Parent is the table this one is a partition of, with Bound set.
+	// Parent is the table this one is a partition of, with Bound set. Its
+	// schema and name are empty when the user may not see them.
 	Parent *Partition `json:"parent"`
 	// Partitions are the direct partitions, ordered by name.
 	Partitions []Partition `json:"partitions"`
@@ -67,7 +70,8 @@ type ExtensionReader interface {
 
 // PartitionReader reads the partitions of a table (PostgreSQL).
 type PartitionReader interface {
-	// Partitioning describes the partitions of a table. found is false
-	// when the table does not exist or is not visible to the account.
-	Partitioning(ctx context.Context, db *sql.DB, schema, table string) (p Partitioning, found bool, err error)
+	// Partitioning describes the partitions of a table, listing only those
+	// in schemas (nil: every schema). found is false when the table does
+	// not exist or is not visible to the account.
+	Partitioning(ctx context.Context, db *sql.DB, schema, table string, schemas []string) (p Partitioning, found bool, err error)
 }

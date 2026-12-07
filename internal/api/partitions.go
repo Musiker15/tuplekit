@@ -11,7 +11,7 @@ import (
 
 // getPartitions shows how a table is partitioned: its key, the table it is
 // a partition of and its partitions. Partitions and parents in schemas the
-// user may not see are left out.
+// user may not see are left out, and so are sums that include them.
 func (a *API) getPartitions(w http.ResponseWriter, r *http.Request, rc *Req) error {
 	t, err := a.resolveTarget(r, rc, true)
 	if err != nil {
@@ -32,24 +32,15 @@ func (a *API) getPartitions(w http.ResponseWriter, r *http.Request, rc *Req) err
 	if err != nil {
 		return dbError(rc, err)
 	}
-	p, found, err := pr.Partitioning(ctx, db, t.schema, table)
+	// The driver leaves out partitions in schemas the user may not see and
+	// does not sum up rows and sizes that include them.
+	p, found, err := pr.Partitioning(ctx, db, t.schema, table, rc.Principal.VisibleSchemas(t.conn.ID, t.database))
 	if err != nil {
 		return dbError(rc, err)
 	}
 	if !found {
 		return errNotFound
 	}
-	visible := func(schema string) bool { return rc.Principal.CanSeeSchema(t.conn.ID, t.database, schema) }
-	if p.Parent != nil && !visible(p.Parent.Schema) {
-		p.Parent = nil
-	}
-	shown := p.Partitions[:0]
-	for _, x := range p.Partitions {
-		if visible(x.Schema) {
-			shown = append(shown, x)
-		}
-	}
-	p.Partitions = shown
 	writeJSON(w, http.StatusOK, p)
 	return nil
 }

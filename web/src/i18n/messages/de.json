@@ -1063,5 +1063,8 @@
   "error.extension_installed": "Diese Extension ist schon installiert.",
   "error.extension_not_installed": "Diese Extension ist nicht installiert.",
   "error.unknown_version": "Diese Version gibt es für die Extension nicht.",
-  "error.unknown_schema": "Dieses Schema gibt es nicht."
+  "error.unknown_schema": "Dieses Schema gibt es nicht.",
+  "ext.cascade_any": "Benötigte Extensions mit installieren",
+  "part.parent_hidden": "Eine Tabelle in einem Schema, das nicht sichtbar ist",
+  "part.size_unknown": "Unbekannt"
 }

@@ -2063,7 +2063,7 @@ export interface components {
       versions: string[];
       /** @description Versions the installed one can be updated to */
       updates: string[];
-      /** @description Schema of an installed extension */
+      /** @description Schema of an installed extension; empty when the user may not see it */
       schema: string;
       comment: string;
       /** @description Extensions the default version needs first */
@@ -2096,16 +2096,19 @@ export interface components {
       partitioned: boolean;
       /**
        * Format: int64
-       * @description Sum over the leaf partitions; -1 when unknown
+       * @description Sum over the leaf partitions; -1 when unknown or when some lie in schemas the user may not see
        */
       estimated_rows: number;
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @description Sum over the leaf partitions; -1 when some lie in schemas the user may not see
+       */
       size_bytes: number;
     };
     Partitioning: {
       /** @description The partition key, such as RANGE (created_at); empty when the table is not partitioned */
       key: string;
-      /** @description The table this one is a partition of, with its bound; null when it is none or not visible */
+      /** @description The table this one is a partition of, with this table's bound; null when it is none. Schema and name are empty when the user may not see them */
       parent: components["schemas"]["Partition"] | null;
       partitions: components["schemas"]["Partition"][];
       /** @description More partitions exist than were listed (at most 1000) */

@@ -39,12 +39,17 @@ export function Partitions({ target }: { target: ObjectRef }) {
           <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2">
             <dt className="text-muted">{t("part.of")}</dt>
             <dd className="break-all">
-              <Link
-                to={link(data.parent.schema, data.parent.name)}
-                className="text-accent underline"
-              >
-                {data.parent.schema}.{data.parent.name}
-              </Link>
+              {/* Empty when the parent is in a schema the user may not see. */}
+              {data.parent.name ? (
+                <Link
+                  to={link(data.parent.schema, data.parent.name)}
+                  className="text-accent underline"
+                >
+                  {data.parent.schema}.{data.parent.name}
+                </Link>
+              ) : (
+                t("part.parent_hidden")
+              )}
             </dd>
             <dt className="text-muted">{t("part.bound")}</dt>
             <dd>
@@ -100,7 +105,9 @@ export function Partitions({ target }: { target: ObjectRef }) {
                           ? t("explore.rows_estimate", { count: p.estimated_rows })
                           : t("explore.rows_unknown")}
                       </td>
-                      <td className={`${td} whitespace-nowrap`}>{bytes(p.size_bytes)}</td>
+                      <td className={`${td} whitespace-nowrap`}>
+                        {p.size_bytes >= 0 ? bytes(p.size_bytes) : t("part.size_unknown")}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

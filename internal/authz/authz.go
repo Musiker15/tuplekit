@@ -4,6 +4,8 @@
 // explicitly allowed is denied.
 package authz
 
+import "slices"
+
 // Role is one of the six roles of the plan.
 type Role string
 
@@ -176,6 +178,25 @@ func (p Principal) CanSeeDatabase(connectionID, database string) bool {
 		}
 	}
 	return false
+}
+
+// VisibleSchemas lists the schemas of a database that CanSeeSchema allows.
+// It returns nil when a role covers the whole database, so every schema is
+// visible, and an empty list when none is.
+func (p Principal) VisibleSchemas(connectionID, database string) []string {
+	out := []string{}
+	for _, a := range p.Assignments {
+		if a.Role == Auditor || !matches(a.ConnectionID, connectionID) || !matches(a.Database, database) {
+			continue
+		}
+		if a.Schema == "" {
+			return nil
+		}
+		if !slices.Contains(out, a.Schema) {
+			out = append(out, a.Schema)
+		}
+	}
+	return out
 }
 
 // CanSeeSchema reports whether any data role covers the schema. For engines

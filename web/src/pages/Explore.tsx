@@ -94,9 +94,10 @@ export function ExplorePage() {
           </TabPanel>
           <TabPanel id="structure">
             <Details object={data.object} />
-            {data.conn.engine === "postgres" && data.object.type === "table" && (
-              <Partitions target={ref} />
-            )}
+            {data.conn.engine === "postgres" &&
+              (data.object.type === "table" || data.object.type === "foreign_table") && (
+                <Partitions target={ref} />
+              )}
             <StructureView
               target={ref}
               engine={data.conn.engine === "mariadb" ? "mariadb" : "postgres"}

@@ -118,6 +118,7 @@ function ExtensionDialog({
   const change = (next: Partial<Choice>) => {
     setChoice((cur) => ({ ...cur, ...next }));
     setAsked(null);
+    setError("");
   };
   const apply = async () => {
     if (!preview || asked === null) return;
@@ -185,7 +186,10 @@ function ExtensionDialog({
                   checked={choice.cascade}
                   onChange={(e) => change({ cascade: e.target.checked })}
                 />
-                {t("ext.cascade", { list: ext.requires.join(", ") })}
+                {/* The server lists what the default version needs. */}
+                {choice.version === "" || choice.version === ext.default
+                  ? t("ext.cascade", { list: ext.requires.join(", ") })
+                  : t("ext.cascade_any")}
               </label>
             )}
             <div>

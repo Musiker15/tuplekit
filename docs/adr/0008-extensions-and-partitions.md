@@ -34,8 +34,11 @@ the object tree hid them, so they had no page at all.
 - Partitions stay out of the object tree. The Structure tab of a partitioned
   table lists its direct partitions with bound, estimated rows and size,
   capped at 1,000, and a partition names its parent. Partitions and parents
-  in schemas the user may not see are left out. A search for a partition's
-  exact name finds it, so its page can load.
+  in schemas the user may not see are left out before the cap, and rows and
+  sizes that would include them are reported as unknown. A search for a
+  partition's exact name finds it, so its page can load.
+- The schema of an installed extension is only named to users who may see
+  it.
 - Partitions are only shown. Creating, attaching and detaching them needs a
   bound, which is SQL; that stays in the SQL editor, following ADR 0007.
 

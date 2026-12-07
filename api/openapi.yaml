@@ -682,7 +682,7 @@ components:
         default: { type: string, description: "The version CREATE EXTENSION installs without VERSION" }
         versions: { type: array, items: { type: string }, description: "Versions that can be installed" }
         updates: { type: array, items: { type: string }, description: "Versions the installed one can be updated to" }
-        schema: { type: string, description: "Schema of an installed extension" }
+        schema: { type: string, description: "Schema of an installed extension; empty when the user may not see it" }
         comment: { type: string }
         requires: { type: array, items: { type: string }, description: "Extensions the default version needs first" }
         superuser: { type: boolean, description: "Installing needs a superuser" }
@@ -706,15 +706,15 @@ components:
         name: { type: string }
         bound: { type: string, description: "The server's text of the bound, such as FOR VALUES FROM (1) TO (10) or DEFAULT" }
         partitioned: { type: boolean, description: "The partition has partitions itself" }
-        estimated_rows: { type: integer, format: int64, description: "Sum over the leaf partitions; -1 when unknown" }
-        size_bytes: { type: integer, format: int64 }
+        estimated_rows: { type: integer, format: int64, description: "Sum over the leaf partitions; -1 when unknown or when some lie in schemas the user may not see" }
+        size_bytes: { type: integer, format: int64, description: "Sum over the leaf partitions; -1 when some lie in schemas the user may not see" }
     Partitioning:
       type: object
       required: [key, parent, partitions, more]
       properties:
         key: { type: string, description: "The partition key, such as RANGE (created_at); empty when the table is not partitioned" }
         parent:
-          description: "The table this one is a partition of, with its bound; null when it is none or not visible"
+          description: "The table this one is a partition of, with this table's bound; null when it is none. Schema and name are empty when the user may not see them"
           oneOf: [{ $ref: "#/components/schemas/Partition" }, { type: "null" }]
         partitions: { type: array, items: { $ref: "#/components/schemas/Partition" } }
         more: { type: boolean, description: "More partitions exist than were listed (at most 1000)" }
