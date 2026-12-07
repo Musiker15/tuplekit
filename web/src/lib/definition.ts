@@ -1,37 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Starting points for the definition editor.
+// Helpers for the definition editor and for changing objects in the SQL editor.
 
-export type DefinitionKind = "view" | "function" | "procedure" | "trigger" | "event";
+/** The kinds the forms of the definition editor write (PostgreSQL). */
+export type FormKind = "function" | "procedure" | "trigger";
 
-/** The kinds the editor can write; events exist on MariaDB only. */
-export function definitionKinds(engine: "postgres" | "mariadb"): DefinitionKind[] {
-  const kinds: DefinitionKind[] = ["view", "function", "procedure", "trigger"];
-  return engine === "mariadb" ? [...kinds, "event"] : kinds;
-}
-
-const templates: Record<"postgres" | "mariadb", Record<DefinitionKind, string>> = {
-  postgres: {
-    view: "CREATE VIEW new_view AS\nSELECT 1 AS id;\n",
-    function:
-      "CREATE FUNCTION new_function(x integer)\nRETURNS integer\nLANGUAGE sql\nAS $$\n  SELECT x + 1\n$$;\n",
-    procedure: "CREATE PROCEDURE new_procedure()\nLANGUAGE sql\nAS $$\n  SELECT 1\n$$;\n",
-    trigger:
-      "CREATE TRIGGER new_trigger\nBEFORE INSERT ON some_table\nFOR EACH ROW\nEXECUTE FUNCTION some_function();\n",
-    event: "",
-  },
-  mariadb: {
-    view: "CREATE VIEW new_view AS\nSELECT 1 AS id;\n",
-    function: "CREATE FUNCTION new_function(x INT)\nRETURNS INT DETERMINISTIC\nRETURN x + 1;\n",
-    procedure: "CREATE PROCEDURE new_procedure()\nBEGIN\n  SELECT 1;\nEND;\n",
-    trigger:
-      "CREATE TRIGGER new_trigger\nBEFORE INSERT ON some_table\nFOR EACH ROW\nSET NEW.created_at = NOW();\n",
-    event: "CREATE EVENT new_event\nON SCHEDULE EVERY 1 DAY\nDO\n  SELECT 1;\n",
-  },
-};
-
-export function definitionTemplate(engine: "postgres" | "mariadb", kind: DefinitionKind): string {
-  return templates[engine][kind];
-}
+export const formKinds: FormKind[] = ["function", "procedure", "trigger"];
 
 /**
  * Turns the server's CREATE statement into one that replaces the object:
@@ -39,4 +12,16 @@ export function definitionTemplate(engine: "postgres" | "mariadb", kind: Definit
  */
 export function orReplace(sql: string): string {
   return sql.replace(/^(\s*CREATE\s+)(?!OR\s+REPLACE\b)/i, "$1OR REPLACE ");
+}
+
+/** A first body for a new function or procedure in a language. */
+export function bodyTemplate(kind: "function" | "procedure", language: string): string {
+  if (language === "sql") return kind === "function" ? "SELECT 1" : "SELECT 1;";
+  if (language !== "plpgsql") return "";
+  return kind === "function" ? "BEGIN\n  RETURN NULL;\nEND" : "BEGIN\nEND";
+}
+
+/** The arguments of a trigger function, one per line. */
+export function linesToArguments(text: string): string[] {
+  return text === "" ? [] : text.split("\n");
 }

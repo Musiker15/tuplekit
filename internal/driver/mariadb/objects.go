@@ -200,13 +200,3 @@ func (d Driver) showCreate(ctx context.Context, db *sql.DB, kind, database, name
 	}
 	return "", nil
 }
-
-// ExecOne implements driver.SchemaObjectReader. The connection does not
-// allow multiple statements (Open), so the server refuses a second one.
-// Routines, triggers and events cannot be prepared in MariaDB. MariaDB has
-// no overloading, so the name alone tells which object is replaced; MariaDB
-// cannot roll back structure changes, so the caller checks the name.
-func (Driver) ExecOne(ctx context.Context, conn *sql.Conn, _, query string, _ *driver.SchemaObject) error {
-	_, err := conn.ExecContext(ctx, query)
-	return err
-}

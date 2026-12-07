@@ -5,38 +5,33 @@ package api
 import (
 	"context"
 	"database/sql"
-	sqldriver "database/sql/driver"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/Musiker15/tuplekit/internal/authz"
 	"github.com/Musiker15/tuplekit/internal/data"
+	"github.com/Musiker15/tuplekit/internal/ddl"
 	"github.com/Musiker15/tuplekit/internal/driver"
-	"github.com/Musiker15/tuplekit/internal/sqlexec"
 	"github.com/Musiker15/tuplekit/internal/sqlgen"
 )
 
-// The definition editor creates and changes views, functions, procedures,
-// triggers and events with a CREATE statement the user writes. Like free SQL
-// in the editor, the statement can name any schema, so it needs the
-// Developer role on the whole database (ADR 0007).
+// The definition editor creates and changes PostgreSQL functions,
+// procedures and triggers through forms; the server builds the statement.
+// The body of a function is code that can reach any schema, so the editor
+// needs the Developer role on the whole database (ADR 0007). Views and
+// MariaDB's objects are changed in the SQL editor.
 
-// editableKinds can be written in the definition editor; events exist on
-// MariaDB only.
-func editableKind(d driver.Driver, kind string) bool {
-	switch kind {
-	case driver.KindView, driver.KindFunction, driver.KindProcedure, driver.KindTrigger:
-		return true
-	case driver.KindEvent:
-		return d.Engine() == driver.MariaDB
+// formKind tells whether the forms can write objects of kind.
+func formKind(d driver.Driver, kind string) bool {
+	if _, ok := d.(driver.DefinitionFormReader); !ok || d.Engine() != driver.Postgres {
+		return false
 	}
-	return false
+	return kind == driver.KindFunction || kind == driver.KindProcedure || kind == driver.KindTrigger
 }
 
 // canEditDefinitions tells whether the user may run the definition editor
-// on a database.
+// or the SQL editor's structure changes on a database.
 func canEditDefinitions(rc *Req, connID, database string) bool {
 	return rc.Principal.DataLevel(connID, database, "") >= authz.Structure
 }
@@ -45,161 +40,199 @@ type definitionRequest struct {
 	Database string `json:"database"`
 	Schema   string `json:"schema"`
 	Kind     string `json:"kind"`
-	SQL      string `json:"sql"`
-	// Replaces names the object the statement changes; empty for a new one.
+	// Replaces names the object the form changes; empty for a new one.
 	Replaces *struct {
 		Name      string `json:"name"`
 		Signature string `json:"signature"`
 	} `json:"replaces"`
+	Routine *ddl.Routine `json:"routine"`
+	Trigger *ddl.Trigger `json:"trigger"`
 	// Confirm must repeat the name of the replaced object on a production
 	// connection.
 	Confirm     string `json:"confirm"`
 	Fingerprint string `json:"fingerprint"`
 }
 
-type definitionPlan struct {
-	t        *target
-	db       *sql.DB
-	sql      string
-	replaces *driver.SchemaObject // the replaced object, as the server stores it
-	confirm  bool
-	// scope is what else decides where the statement runs; the fingerprint
-	// covers it, so a preview cannot be applied to another schema or object.
-	scope []any
-}
-
-func (p *definitionPlan) statements() []sqlgen.Statement {
-	return []sqlgen.Statement{{SQL: p.sql, Params: []any{}}}
-}
-
-func (p *definitionPlan) fingerprint() string {
-	return sqlgen.Fingerprint(append(p.statements(), sqlgen.Statement{SQL: "", Params: p.scope}))
-}
-
-// trimStatement drops the semicolon and blank space at the end: the server
-// gets exactly one statement without a terminator.
-func trimStatement(s string) string {
-	return strings.TrimRight(s, " \t\r\n;")
-}
-
-// sameObject tells whether the name in a statement is the replaced object.
-// The qualifier, if any, must be its schema (PostgreSQL) or database
-// (MariaDB). MariaDB compares routine and event names without case, like
-// the server; trigger and view names are compared exactly. A PostgreSQL
-// trigger must also be on the same table.
-func sameObject(t *target, def sqlexec.Definition, o driver.SchemaObject) bool {
-	place := t.schema
-	if t.drv.Engine() == driver.MariaDB {
-		place = t.database
-	}
-	if def.Name == "" || (def.Schema != "" && def.Schema != place) {
-		return false
-	}
-	if t.drv.Engine() == driver.MariaDB {
-		if o.Kind == driver.KindView || o.Kind == driver.KindTrigger {
-			return def.Name == o.Name
-		}
-		// Only ASCII is folded: MariaDB's collation folds other letters
-		// differently than Go, so those names must match exactly.
-		return def.Name == o.Name || (isASCII(def.Name) && isASCII(o.Name) && strings.EqualFold(def.Name, o.Name))
-	}
-	if o.Kind == driver.KindTrigger && (def.Table != o.Table || (def.TableSchema != "" && def.TableSchema != t.schema)) {
-		return false
-	}
-	return def.Name == o.Name
-}
-
-func isASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			return false
-		}
-	}
-	return true
-}
-
-// planDefinition checks access and the statement.
-func (a *API) planDefinition(ctx context.Context, r *http.Request, rc *Req, in *definitionRequest) (*definitionPlan, error) {
-	if len(in.SQL) > maxSQLBytes {
-		return nil, invalid("sql", "the statement is longer than 256 KiB")
-	}
-	t, level, err := a.editorTarget(r, rc, in.Database, in.Schema)
+// formTarget checks access for the forms and opens the database.
+func (a *API) formTarget(ctx context.Context, r *http.Request, rc *Req, database, schema string) (*target, driver.DefinitionFormReader, *sql.DB, error) {
+	t, level, err := a.editorTarget(r, rc, database, schema)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	if t.drv.HasSchemas() && t.schema == "" {
-		return nil, invalid("schema", "schema is required")
+	fr, ok := t.drv.(driver.DefinitionFormReader)
+	if !ok || t.drv.Engine() != driver.Postgres {
+		return nil, nil, nil, invalid("kind", "the forms write PostgreSQL functions, procedures and triggers only")
 	}
-	if !editableKind(t.drv, in.Kind) {
-		return nil, invalid("kind", "this kind of object cannot be written here")
+	if t.schema == "" {
+		return nil, nil, nil, invalid("schema", "schema is required")
 	}
 	if level < authz.Structure {
-		return nil, errForbidden
-	}
-	stmt := trimStatement(in.SQL)
-	rc.Statement = stmt
-	if strings.TrimSpace(stmt) == "" {
-		return nil, invalid("sql", "enter a statement")
-	}
-	def := sqlexec.ParseDefinition(stmt, syntaxOf(t.drv))
-	if def.Kind != in.Kind {
-		rc.Target += " " + in.Kind
-		return nil, &Error{Status: http.StatusUnprocessableEntity, Code: "definition_kind", Field: "sql",
-			Message: "the statement must start with CREATE and create a " + in.Kind}
-	}
-	if def.Unclear {
-		rc.Target += " " + in.Kind
-		return nil, &Error{Status: http.StatusUnprocessableEntity, Code: "definition_unclear", Field: "sql",
-			Message: "write the name plainly: without Unicode escapes, executable comments or backslashes before it"}
+		return nil, nil, nil, errForbidden
 	}
 	db, _, err := a.openDB(ctx, rc, t.conn, t.database)
 	if err != nil {
-		return nil, dbError(rc, err)
+		return nil, nil, nil, dbError(rc, err)
 	}
-	// PostgreSQL skips a missing schema in the search path; a new object
-	// would land in public instead.
-	if t.drv.HasSchemas() {
-		schemas, err := t.drv.Schemas(ctx, db)
-		if err != nil {
-			return nil, dbError(rc, err)
-		}
-		found := false
-		for _, sc := range schemas {
-			found = found || sc.Name == t.schema
-		}
-		if !found {
-			return nil, errNotFound
+	schemas, err := t.drv.Schemas(ctx, db)
+	if err != nil {
+		return nil, nil, nil, dbError(rc, err)
+	}
+	for _, sc := range schemas {
+		if sc.Name == t.schema {
+			return t, fr, db, nil
 		}
 	}
-	p := &definitionPlan{t: t, db: db, sql: stmt, scope: []any{t.database, t.schema, in.Kind}}
-	if in.Replaces == nil {
-		rc.Target += " " + in.Kind + ":" + def.Name
-		// A new object replaces nothing; OR REPLACE would overwrite an
-		// object without the confirmation it needs on production.
-		if def.Replace {
-			return nil, &Error{Status: http.StatusUnprocessableEntity, Code: "definition_replaces", Field: "sql",
-				Message: "a new object is created without OR REPLACE"}
-		}
-		return p, nil
+	return nil, nil, nil, errNotFound
+}
+
+func (a *API) getDefinitionOptions(w http.ResponseWriter, r *http.Request, rc *Req) error {
+	q := r.URL.Query()
+	ctx, cancel := context.WithTimeout(r.Context(), introspectionTimeout)
+	defer cancel()
+	t, fr, db, err := a.formTarget(ctx, r, rc, q.Get("database"), q.Get("schema"))
+	if err != nil {
+		return err
 	}
-	o := objectRef{Database: in.Database, Schema: t.schema, Kind: in.Kind, Name: in.Replaces.Name, Signature: in.Replaces.Signature}
-	if err := o.check(); err != nil {
-		return nil, err
+	languages, err := fr.Languages(ctx, db)
+	if err != nil {
+		return dbError(rc, err)
 	}
-	old, err := resolveObject(ctx, rc, t, db, o)
+	functions, err := fr.TriggerFunctions(ctx, db)
+	if err != nil {
+		return dbError(rc, err)
+	}
+	tables, err := t.drv.TableColumns(ctx, db, t.database, t.schema)
+	if err != nil {
+		return dbError(rc, err)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"languages": languages, "trigger_functions": functions, "tables": tables,
+	})
+	return nil
+}
+
+// planDefinition checks access and builds the statements of a form; the
+// caller closes the plan.
+func (a *API) planDefinition(ctx context.Context, r *http.Request, rc *Req, in *definitionRequest) (*ddlPlan, error) {
+	t, fr, db, err := a.formTarget(ctx, r, rc, in.Database, in.Schema)
 	if err != nil {
 		return nil, err
 	}
-	// The statement must name the object that was opened; otherwise the
-	// confirmation and the audit log would name another object than the
-	// one OR REPLACE overwrites.
-	if !sameObject(t, def, old.Object) {
-		return nil, &Error{Status: http.StatusUnprocessableEntity, Code: "definition_other_object", Field: "sql",
-			Message: "the statement must name the object being changed; create other objects as new ones"}
+	if !formKind(t.drv, in.Kind) {
+		return nil, invalid("kind", "this kind of object cannot be written in the form")
 	}
-	p.replaces = &old.Object
-	p.scope = append(p.scope, old.Object.Name, old.Object.Signature, old.Object.Table)
-	p.confirm = t.conn.Environment == data.EnvProduction
+	var replaces *driver.SchemaObject
+	if in.Replaces != nil {
+		o := objectRef{Database: in.Database, Schema: t.schema, Kind: in.Kind, Name: in.Replaces.Name, Signature: in.Replaces.Signature}
+		if err := o.check(); err != nil {
+			return nil, err
+		}
+		def, err := resolveObject(ctx, rc, t, db, o)
+		if err != nil {
+			return nil, err
+		}
+		replaces = &def.Object
+	}
+	p := &ddlPlan{t: t, db: db}
+	switch in.Kind {
+	case driver.KindFunction, driver.KindProcedure:
+		if in.Routine == nil {
+			return nil, invalid("routine", "routine is required")
+		}
+		if replaces == nil {
+			rc.Target += " " + in.Kind + ":" + in.Routine.Name
+		}
+		var src *driver.RoutineSource
+		if replaces != nil {
+			s, found, err := fr.RoutineSource(ctx, db, t.schema, in.Kind, replaces.Name, replaces.Signature)
+			if err != nil {
+				return nil, dbError(rc, err)
+			}
+			if !found {
+				return nil, errNotFound
+			}
+			src = &s
+		}
+		languages, err := fr.Languages(ctx, db)
+		if err != nil {
+			return nil, dbError(rc, err)
+		}
+		if p.res, err = ddl.WriteRoutine(t.drv, t.schema, in.Kind, *in.Routine, replaces, src, languages); err != nil {
+			return nil, ddlError(err)
+		}
+	default:
+		if in.Trigger == nil {
+			return nil, invalid("trigger", "trigger is required")
+		}
+		table := in.Trigger.Table
+		var src *driver.TriggerSource
+		if replaces != nil {
+			s, found, err := fr.TriggerSource(ctx, db, t.schema, replaces.Table, replaces.Name)
+			if err != nil {
+				return nil, dbError(rc, err)
+			}
+			if !found {
+				return nil, errNotFound
+			}
+			src, table = &s, s.Table
+		} else {
+			rc.Target += " " + in.Kind + ":" + in.Trigger.Name + " table:" + table
+		}
+		if table == "" || len(table) > 128 {
+			return nil, invalid("table", "table is required")
+		}
+		name, found, err := t.drv.ResolveTable(ctx, db, t.database, t.schema, table)
+		if err != nil {
+			return nil, dbError(rc, err)
+		}
+		if !found {
+			return nil, &Error{Status: http.StatusUnprocessableEntity, Code: "unknown_table", Field: "table", Message: "the table does not exist"}
+		}
+		columns, err := t.drv.Columns(ctx, db, name.Database, name.Schema, name.Name)
+		if err != nil {
+			return nil, dbError(rc, err)
+		}
+		functions, err := fr.TriggerFunctions(ctx, db)
+		if err != nil {
+			return nil, dbError(rc, err)
+		}
+		// The server's function, found by the names in the request.
+		var fn *driver.QualifiedName
+		for i, f := range functions {
+			if f == in.Trigger.Function {
+				fn = &functions[i]
+				break
+			}
+		}
+		if fn == nil {
+			return nil, &Error{Status: http.StatusUnprocessableEntity, Code: "unknown_function", Field: "function",
+				Message: "choose a function that returns trigger and takes no arguments"}
+		}
+		if p.res, err = ddl.WriteTrigger(t.drv, *in.Trigger, name, columns, *fn, replaces, src); err != nil {
+			return nil, ddlError(err)
+		}
+	}
+	if p.conn, err = db.Conn(ctx); err != nil {
+		return nil, dbError(rc, err)
+	}
+	values, err := t.drv.QuoteValues(ctx, p.conn, p.res.Pending)
+	if errors.Is(err, driver.ErrUnknownType) {
+		p.close()
+		return nil, &Error{Status: http.StatusUnprocessableEntity, Code: "invalid_type", Field: "type", Message: err.Error()}
+	}
+	if err != nil {
+		p.close()
+		return nil, dbError(rc, err)
+	}
+	if p.res, err = ddl.Fill(p.res, values); err != nil {
+		p.close()
+		return nil, err
+	}
+	rc.Statement = joinStatements(p.res.Statements)
+	if replaces != nil {
+		p.table = replaces.Name
+		p.confirm = t.conn.Environment == data.EnvProduction
+	}
 	return p, nil
 }
 
@@ -214,9 +247,10 @@ func (a *API) postDefinitionPreview(w http.ResponseWriter, r *http.Request, rc *
 	if err != nil {
 		return err
 	}
+	defer p.close()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"statements":       p.statements(),
-		"fingerprint":      p.fingerprint(),
+		"statements":       p.res.Statements,
+		"fingerprint":      sqlgen.Fingerprint(p.res.Statements),
 		"confirm_required": p.confirm,
 	})
 	return nil
@@ -233,39 +267,23 @@ func (a *API) postDefinitionApply(w http.ResponseWriter, r *http.Request, rc *Re
 	if err != nil {
 		return err
 	}
-	if in.Fingerprint != p.fingerprint() {
+	defer p.close()
+	if in.Fingerprint != sqlgen.Fingerprint(p.res.Statements) {
 		return errorf(http.StatusConflict, "preview_outdated", "the statements differ from the preview; show the preview again")
 	}
-	if p.confirm && in.Confirm != p.replaces.Name {
+	if p.confirm && in.Confirm != p.table {
 		return &Error{Status: http.StatusUnprocessableEntity, Code: "confirm_object", Field: "confirm",
 			Message: "type the object name to change it on a production connection"}
 	}
-	conn, err := p.db.Conn(ctx)
-	if err != nil {
+	// A function body is checked when it is created; names without a schema
+	// are looked up in the schema the editor shows.
+	if err := p.t.drv.SearchPath(ctx, p.conn, p.t.schema); err != nil {
 		return dbError(rc, err)
 	}
-	// The search path and timeout stay with the connection; it never goes
-	// back to the pool.
-	defer func() {
-		_ = conn.Raw(func(any) error { return sqldriver.ErrBadConn })
-		_ = conn.Close()
-	}()
-	if err := p.t.drv.UseDatabase(ctx, conn, p.t.database); errors.Is(err, driver.ErrUnknownDatabase) {
-		return errNotFound
-	} else if err != nil {
+	if err := p.t.drv.SessionTimeout(ctx, p.conn, ddlTimeout); err != nil {
 		return dbError(rc, err)
 	}
-	// Names without a schema land in the schema the editor shows.
-	if err := p.t.drv.SearchPath(ctx, conn, p.t.schema); err != nil {
-		return dbError(rc, err)
-	}
-	if err := p.t.drv.SessionTimeout(ctx, conn, ddlTimeout); err != nil {
-		return dbError(rc, err)
-	}
-	if err := p.t.drv.ExecOne(ctx, conn, in.Kind, p.sql, p.replaces); errors.Is(err, driver.ErrReplacesOther) {
-		return &Error{Status: http.StatusUnprocessableEntity, Code: "definition_other_object", Field: "sql",
-			Message: "the statement would change another existing object; nothing was changed"}
-	} else if err != nil {
+	if _, err := runDDL(ctx, p.conn, false, p.res.Statements); err != nil {
 		return dbError(rc, err)
 	}
 	w.WriteHeader(http.StatusNoContent)

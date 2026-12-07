@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from "vitest";
-import { definitionKinds, definitionTemplate, orReplace } from "./definition";
+import { bodyTemplate, linesToArguments, orReplace } from "./definition";
 
 describe("definition editor", () => {
   it("adds OR REPLACE once", () => {
@@ -13,13 +13,14 @@ describe("definition editor", () => {
     expect(orReplace("CREATE OR REPLACE FUNCTION f()")).toBe("CREATE OR REPLACE FUNCTION f()");
     expect(orReplace("create or replace view v")).toBe("create or replace view v");
   });
-  it("has a template for every kind", () => {
-    for (const engine of ["postgres", "mariadb"] as const) {
-      for (const kind of definitionKinds(engine)) {
-        const sql = definitionTemplate(engine, kind);
-        expect(sql).toMatch(new RegExp(`^CREATE ${kind.toUpperCase()} `));
-      }
-    }
-    expect(definitionKinds("postgres")).not.toContain("event");
+  it("starts a body in the chosen language", () => {
+    expect(bodyTemplate("function", "plpgsql")).toContain("RETURN NULL;");
+    expect(bodyTemplate("procedure", "plpgsql")).toBe("BEGIN\nEND");
+    expect(bodyTemplate("function", "sql")).toBe("SELECT 1");
+    expect(bodyTemplate("function", "plperl")).toBe("");
+  });
+  it("reads trigger arguments line by line", () => {
+    expect(linesToArguments("")).toEqual([]);
+    expect(linesToArguments("a\n\nb")).toEqual(["a", "", "b"]);
   });
 });

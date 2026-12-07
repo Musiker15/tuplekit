@@ -8,7 +8,7 @@ import { StructureView } from "../components/StructureView";
 import { Alert, PageHeader, Section } from "../components/ui";
 import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
-import { type ObjectRef, objectHref, parseExplore } from "../lib/explore";
+import { objectHref, parseExplore, sqlHref } from "../lib/explore";
 import { useLoad } from "../lib/useLoad";
 
 export function ExplorePage() {
@@ -92,12 +92,6 @@ export function ExplorePage() {
       )}
     </>
   );
-}
-
-function sqlHref(ref: ObjectRef): string {
-  const p = new URLSearchParams({ c: ref.c, d: ref.d });
-  if (ref.s) p.set("s", ref.s);
-  return `/sql?${p.toString()}`;
 }
 
 function Details({ object }: { object: Schemas["DbObject"] }) {

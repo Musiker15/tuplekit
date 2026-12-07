@@ -75,3 +75,13 @@ export function objectEditHref(ref: SchemaObjectRef): string {
 export function newObjectHref(ref: SchemaRef): string {
   return newTableHref(ref).replace(/^\/tables\/new\?/, "/object/new?");
 }
+
+/** The SQL editor on a schema or database. */
+export function sqlHref(ref: SchemaRef): string {
+  const p = new URLSearchParams({ c: ref.c, d: ref.d });
+  if (ref.s) p.set("s", ref.s);
+  return `/sql?${p.toString()}`;
+}
+
+/** Router state that opens the SQL editor with a statement in its first tab. */
+export type SqlStart = { sql: string };
