@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
+The second release: milestones M2 and M3 of the plan. Besides working with
+data, Tuplekit now covers running the server: database users and
+privileges, the server overview, configuration, maintenance, backups with
+restore tests, query analysis and, on PostgreSQL, extensions and row-level
+security.
+
+It also fixes several ways in which the SQL editor, the SQL file import and
+the table designer of 0.1.0 let a change run with fewer rights than it
+needed, or without the confirmation for a change of every row; see
+Security. Only the latest
+release receives security fixes, so please update from 0.1.0.
+
 ### Added
 
 - PostgreSQL security: the Structure tab of a table shows its row-level
@@ -92,6 +106,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   logs queries. Hashes are masked in the preview and the audit log.
   Managing accounts needs a role on the whole connection.
 
+### Fixed
+
+- The table page no longer links to the SQL editor for users whose role
+  covers only one schema; the editor refused them anyway.
+
 ### Security
 
 - In the SQL editor, statements for the whole server or its host
@@ -109,7 +128,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nested comment needs the Developer role on the whole connection.
 - Names that look like keywords no longer pass for a `WHERE`: a word
   after `.`, a label after `AS` on PostgreSQL, and `$where` or `@x.where`
-  on MariaDB. `UPDATE (t) SET ...` asks first again.
+  on MariaDB.
 - The SQL editor and the file import read strings the way their session
   does. A server or account with `NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES`,
   `MSSQL` or `standard_conforming_strings = off` could hide `INTO OUTFILE`
@@ -126,9 +145,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in a string with backslash escapes keeps the string open, MariaDB's `--`
   needs a space after it, dollar tags may contain any letter, and a `SET`
   of the string mode changes how the rest of the file is read.
-- The table page and the row-level security section no longer link to the
-  SQL editor for users whose role covers only one schema; the editor would
-  refuse them anyway.
 - `DO` blocks on PostgreSQL need the Developer role on the whole
   connection. They counted as data changes, so an Editor could run DDL
   inside one.
@@ -197,5 +213,6 @@ data, run SQL, design tables and import and export them, on PostgreSQL 17 to
 - Release workflow with checksums, SBOMs and cosign signatures. Base images
   are pinned by digest.
 
-[Unreleased]: https://github.com/Musiker15/tuplekit/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Musiker15/tuplekit/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Musiker15/tuplekit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Musiker15/tuplekit/releases/tag/v0.1.0
