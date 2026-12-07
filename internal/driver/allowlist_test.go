@@ -83,3 +83,22 @@ func TestDialerChecksResolvedAddresses(t *testing.T) {
 		t.Fatalf("unresolvable name must fail, got %v", err)
 	}
 }
+
+func TestResolveForExternalPrograms(t *testing.T) {
+	res := fakeResolver{
+		"good.test":   {netip.MustParseAddr("10.1.2.3")},
+		"rebind.test": {netip.MustParseAddr("10.1.2.3"), netip.MustParseAddr("169.254.169.254")},
+	}
+	a, _ := NewAllowList([]string{"db.internal", "10.0.0.0/8"})
+	ctx := context.Background()
+	for host, want := range map[string]string{"db.internal": "db.internal", "10.9.9.9": "10.9.9.9", "good.test": "10.1.2.3"} {
+		if got, err := a.Resolve(ctx, res, host); err != nil || got != want {
+			t.Errorf("%s: %q %v, want %q", host, got, err, want)
+		}
+	}
+	for _, host := range []string{"rebind.test", "127.0.0.1", "unknown.test"} {
+		if _, err := a.Resolve(ctx, res, host); !errors.Is(err, ErrHostNotAllowed) {
+			t.Errorf("%s: %v, want not allowed", host, err)
+		}
+	}
+}

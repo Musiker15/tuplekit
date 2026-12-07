@@ -34,6 +34,7 @@ const ObjectPage = lazy(() => import("./pages/Object").then((m) => ({ default: m
 const ObjectEditorPage = lazy(() =>
   import("./pages/ObjectEditor").then((m) => ({ default: m.ObjectEditorPage })),
 );
+const BackupsPage = lazy(() => import("./pages/Backups").then((m) => ({ default: m.BackupsPage })));
 const ConfigPage = lazy(() => import("./pages/Config").then((m) => ({ default: m.ConfigPage })));
 const ExtensionsPage = lazy(() =>
   import("./pages/Extensions").then((m) => ({ default: m.ExtensionsPage })),
@@ -108,6 +109,14 @@ function Pages({ session }: { session: Session }) {
               element={
                 <Suspense fallback={<p>{t("data.loading")}</p>}>
                   <ObjectEditorPage key="edit" mode="edit" />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/backups"
+              element={
+                <Suspense fallback={<p>{t("data.loading")}</p>}>
+                  <BackupsPage />
                 </Suspense>
               }
             />

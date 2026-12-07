@@ -1004,6 +1004,146 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/backups": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Backups of a database with their restores and tests (any role on the whole database) */
+    get: operations["getBackups"];
+    put?: never;
+    /** Start a backup of a database (Developer on the whole database) */
+    post: operations["postBackup"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/backups/{backup}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+        backup: components["parameters"]["backup"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete a backup and its file (Developer on the whole database) */
+    delete: operations["deleteBackup"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/backups/{backup}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+        backup: components["parameters"]["backup"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Stop a running backup, or one of its restores or tests (Developer on the whole database) */
+    post: operations["postBackupCancel"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/backups/{backup}/download": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+        backup: components["parameters"]["backup"];
+      };
+      cookie?: never;
+    };
+    /** Download a finished backup, decrypted (any role on the whole database, confirmed by passkey or TOTP) */
+    get: operations["getBackupDownload"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/backups/{backup}/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+        backup: components["parameters"]["backup"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Restore a backup into a database of the connection (Developer on it, confirmed by passkey or TOTP) */
+    post: operations["postBackupRestore"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/backups/{backup}/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+        backup: components["parameters"]["backup"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Restore a backup into a temporary database and count its tables (Developer on the whole connection) */
+    post: operations["postBackupTest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/backup-schedule": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    /** Set the backup schedule of a database (Developer on the whole database) */
+    put: operations["putBackupSchedule"];
+    post?: never;
+    /** Remove the backup schedule of a database; its backups stay (Developer on the whole database) */
+    delete: operations["deleteBackupSchedule"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/config": {
     parameters: {
       query?: never;
@@ -2185,6 +2325,77 @@ export interface components {
       /** Format: int64 */
       duration_ms: number;
     };
+    BackupRun: {
+      id: string;
+      backup_id: string;
+      /** @enum {string} */
+      kind: "restore" | "test";
+      target_database: string;
+      /** @enum {string} */
+      status: "running" | "done" | "failed" | "cancelled";
+      created_by: string;
+      /** Format: date-time */
+      started_at: string;
+      /** Format: date-time */
+      finished_at: string;
+      /** @description A test: the number of tables restored; otherwise the error */
+      detail: string;
+      /** @description The end of the program's output */
+      log: string;
+      /** Format: int64 */
+      progress_bytes: number;
+    };
+    Backup: {
+      id: string;
+      connection_id: string;
+      database: string;
+      /** @enum {string} */
+      engine: "postgres" | "mariadb";
+      /** @description Empty for a backup started by hand */
+      schedule_id: string;
+      /** @enum {string} */
+      status: "running" | "done" | "failed" | "cancelled";
+      created_by: string;
+      /** Format: date-time */
+      started_at: string;
+      /** Format: date-time */
+      finished_at: string;
+      /**
+       * Format: int64
+       * @description Size of the encrypted file
+       */
+      size_bytes: number;
+      /** @description The dump program and its version */
+      tool: string;
+      /** @description The end of the program's output */
+      log: string;
+      error: string;
+      /**
+       * Format: int64
+       * @description Bytes written so far while it runs
+       */
+      progress_bytes: number;
+      runs: components["schemas"]["BackupRun"][];
+    };
+    BackupSchedule: {
+      id: string;
+      connection_id: string;
+      database: string;
+      /** @description Above 0: every that many hours; 0: once a day at at_minute */
+      every_hours: number;
+      /** @description Minutes after midnight */
+      at_minute: number;
+      /** @description -1 every day, 0 Sunday to 6 Saturday */
+      weekday: number;
+      /** @description How many of its backups to keep */
+      keep: number;
+      enabled: boolean;
+      created_by: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      last_run_at: string;
+    };
     ConfigSetting: {
       name: string;
       /** @description The value a new session gets; ******** for settings that can hold credentials */
@@ -2611,6 +2822,7 @@ export interface components {
   };
   parameters: {
     id: string;
+    backup: string;
     database: string;
     /** @description Required for PostgreSQL, ignored for MariaDB. */
     schemaName: string;
@@ -3990,6 +4202,263 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["MaintenanceResult"];
         };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getBackups: {
+    parameters: {
+      query: {
+        database: components["parameters"]["database"];
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Backups */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description Developer on the whole database: create, delete, restore, schedule */
+            writable: boolean;
+            /** @description Developer on the whole connection: restore tests create a database */
+            can_test: boolean;
+            /** @description The connection has a stored account */
+            can_schedule: boolean;
+            production: boolean;
+            schedule: components["schemas"]["BackupSchedule"] | null;
+            backups: components["schemas"]["Backup"][];
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postBackup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          database: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Started */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            id: string;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteBackup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+        backup: components["parameters"]["backup"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postBackupCancel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+        backup: components["parameters"]["backup"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description A restore or test of the backup; empty stops the backup */
+          run?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Stopping */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getBackupDownload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+        backup: components["parameters"]["backup"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The dump (PostgreSQL custom format or MariaDB SQL) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": string;
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postBackupRestore: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+        backup: components["parameters"]["backup"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** @description The database to restore into */
+          database: string;
+          /** @description The same database name */
+          confirm: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Started */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            id: string;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postBackupTest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+        backup: components["parameters"]["backup"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Started */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            id: string;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  putBackupSchedule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          database: string;
+          every_hours?: number;
+          at_minute?: number;
+          weekday?: number;
+          keep: number;
+          enabled?: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description Saved */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  deleteBackupSchedule: {
+    parameters: {
+      query: {
+        database: components["parameters"]["database"];
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       default: components["responses"]["Error"];
     };

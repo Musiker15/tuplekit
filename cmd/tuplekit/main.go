@@ -113,6 +113,7 @@ func serve(cfg *config.Config, log *slog.Logger) int {
 	}
 	defer svc.db.Close()
 	go housekeeping(ctx, cfg, svc, log)
+	go svc.api.RunBackupSchedules(ctx)
 	go svc.pools.Run(ctx)
 	files := web.Dist()
 	if cfg.Dev.WebDir != "" {

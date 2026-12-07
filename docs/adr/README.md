@@ -15,3 +15,4 @@ decision replaces an earlier one with a new record that links back.
 | [0007](0007-definition-editor.md) | The definition editor builds statements from forms | Accepted |
 | [0008](0008-extensions-and-partitions.md) | Extensions and partitions | Accepted |
 | [0009](0009-server-configuration.md) | Server configuration | Accepted |
+| [0010](0010-backups.md) | Logical backups | Accepted |

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/Musiker15/tuplekit/internal/audit"
 	"github.com/Musiker15/tuplekit/internal/auth"
 	"github.com/Musiker15/tuplekit/internal/authz"
+	"github.com/Musiker15/tuplekit/internal/backup"
 	"github.com/Musiker15/tuplekit/internal/config"
 	"github.com/Musiker15/tuplekit/internal/data"
 	"github.com/Musiker15/tuplekit/internal/dbpool"
@@ -72,6 +74,7 @@ type API struct {
 	allow     *driver.AllowList
 	pools     *dbpool.Manager
 	running   *sqlexec.Registry
+	backups   *backup.Runner
 	wa        *webauthn.WebAuthn
 	oidc      *oidcClient
 	flows     *flowStore
@@ -114,6 +117,11 @@ func New(ctx context.Context, d Deps) (*API, error) {
 	}
 	if d.Config.OIDC.Enabled {
 		a.oidc = newOIDCClient(d.Config)
+	}
+	a.backups = &backup.Runner{Store: a.data, Keys: d.Keyring, Log: d.Log,
+		Dir: filepath.Join(d.Config.DataDir, "backups"), Tmp: filepath.Join(d.Config.DataDir, "tmp", "backup")}
+	if err := a.backups.Recover(ctx); err != nil {
+		return nil, err
 	}
 	n, err := a.data.CountUsers(ctx)
 	if err != nil {

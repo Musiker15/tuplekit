@@ -51,6 +51,11 @@ export function accountsHref(connectionId: string): string {
   return `/accounts?${new URLSearchParams({ c: connectionId }).toString()}`;
 }
 
+/** The backups of a database. */
+export function backupsHref(connectionId: string, database: string): string {
+  return `/backups?${new URLSearchParams({ c: connectionId, d: database }).toString()}`;
+}
+
 /** The extensions of a PostgreSQL database. */
 export function extensionsHref(connectionId: string, database: string): string {
   return `/extensions?${new URLSearchParams({ c: connectionId, d: database }).toString()}`;
