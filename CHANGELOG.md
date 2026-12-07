@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Extensions of a PostgreSQL database: a page lists the installed ones and
+  the ones the server offers. With the Developer role on the whole database
+  they can be installed into a chosen schema and version, updated to another
+  version and removed, each after an SQL preview. On production connections
+  the name is typed to confirm.
+- Partitions of PostgreSQL tables: the Structure tab of a partitioned table
+  shows its key and its partitions with bounds, rows and sizes, and a
+  partition shows what it belongs to. A search for a partition's exact name
+  finds it in the object tree, which otherwise leaves partitions out.
 - Actions on objects, each with an SQL preview and for the Developer role:
   restart a sequence at a chosen value, switch a MariaDB event on or off (it keeps its definer),
   and refresh a PostgreSQL materialized view, also without locking it when

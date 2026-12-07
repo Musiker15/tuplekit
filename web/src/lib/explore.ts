@@ -46,6 +46,11 @@ export function accountsHref(connectionId: string): string {
   return `/accounts?${new URLSearchParams({ c: connectionId }).toString()}`;
 }
 
+/** The extensions of a PostgreSQL database. */
+export function extensionsHref(connectionId: string, database: string): string {
+  return `/extensions?${new URLSearchParams({ c: connectionId, d: database }).toString()}`;
+}
+
 /** A function, trigger, sequence or other schema object. */
 export type SchemaObjectRef = { c: string; d: string; s: string; k: string; o: string; g: string };
 

@@ -78,6 +78,13 @@ German texts avoid addressing the user directly: "Tabelle löschen", not
 | event | Event | MariaDB, a scheduled statement |
 | restart (a sequence) | neu starten | Sets the value a sequence returns next |
 | refresh (a materialized view) | aktualisieren | Runs its query again |
+| extension | Extension | PostgreSQL `CREATE EXTENSION` |
+| install (an extension) | installieren | |
+| update (an extension) | aktualisieren | To another version |
+| remove (an extension) | entfernen | `DROP EXTENSION` |
+| partition | Partition | PostgreSQL |
+| partition key | Partitionsschlüssel | Shown as "Partitioniert nach" |
+| bound (of a partition) | Grenze | `FOR VALUES ...` or `DEFAULT` |
 | refresh without locking | ohne Sperre aktualisieren | `REFRESH ... CONCURRENTLY` |
 | switch on / switch off (an event) | einschalten / ausschalten | |
 | storage engine | Storage Engine | MariaDB |

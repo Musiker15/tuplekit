@@ -4,6 +4,7 @@ import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { Link, useLocation } from "react-router";
 import { api, call, type Schemas } from "../api/client";
 import { DataView } from "../components/DataView";
+import { Partitions } from "../components/Partitions";
 import { StructureView } from "../components/StructureView";
 import { Alert, PageHeader, Section } from "../components/ui";
 import { type MessageId, useT } from "../i18n";
@@ -93,6 +94,9 @@ export function ExplorePage() {
           </TabPanel>
           <TabPanel id="structure">
             <Details object={data.object} />
+            {data.conn.engine === "postgres" && data.object.type === "table" && (
+              <Partitions target={ref} />
+            )}
             <StructureView
               target={ref}
               engine={data.conn.engine === "mariadb" ? "mariadb" : "postgres"}

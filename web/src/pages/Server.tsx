@@ -3,6 +3,7 @@
 // whole connection) and the sizes of databases and tables.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
+import { useBytes } from "../lib/bytes";
 import { useLocation, useNavigate } from "react-router";
 import { ApiError, api, call, type Schemas } from "../api/client";
 import { useGuard } from "../components/Reauth";
@@ -29,26 +30,6 @@ const param = (search: string, key: string) => new URLSearchParams(search).get(k
 
 const th = "py-2 pr-3 text-left font-semibold";
 const td = "py-2 pr-3 align-top";
-
-/** Formats a size in bytes with a fitting unit, in the user's language. */
-function useBytes() {
-  const intl = useIntl();
-  return (n: number) => {
-    const units = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"] as const;
-    let v = n;
-    let i = 0;
-    while (v >= 1024 && i < units.length - 1) {
-      v /= 1024;
-      i++;
-    }
-    return intl.formatNumber(v, {
-      style: "unit",
-      unit: units[i],
-      unitDisplay: "short",
-      maximumFractionDigits: i === 0 ? 0 : 1,
-    });
-  };
-}
 
 function useDuration() {
   const intl = useIntl();

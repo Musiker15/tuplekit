@@ -9,6 +9,7 @@ import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
 import {
   accountsHref,
+  extensionsHref,
   exploreHref,
   newObjectHref,
   newTableHref,
@@ -470,6 +471,28 @@ export function ObjectTree() {
                                 </TreeItem>
                               );
                             }),
+                            ...(schemas && c.engine === "postgres"
+                              ? [
+                                  <TreeItem
+                                    key={`x:${dk}`}
+                                    id={`x:${dk}`}
+                                    textValue={t("tree.extensions")}
+                                    href={extensionsHref(c.id, db.name)}
+                                    className={itemClass}
+                                  >
+                                    <TreeItemContent>
+                                      {({ level }) => (
+                                        <span
+                                          style={indent(level)}
+                                          className="flex min-w-0 items-center gap-2 pl-7 text-accent"
+                                        >
+                                          {t("tree.extensions")}
+                                        </span>
+                                      )}
+                                    </TreeItemContent>
+                                  </TreeItem>,
+                                ]
+                              : []),
                           ]
                         : objectItems(c, db.name, "", dk)}
                     </TreeItem>

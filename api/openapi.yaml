@@ -673,6 +673,51 @@ components:
         signature: { type: string, description: "PostgreSQL: the argument types of a function or procedure, or the table of a trigger" }
         confirm: { type: string, description: "The object name, required on a production connection" }
         fingerprint: { type: string, description: From the preview; required to apply }
+    Extension:
+      type: object
+      required: [name, installed, default, versions, updates, schema, comment, requires, superuser]
+      properties:
+        name: { type: string }
+        installed: { type: string, description: "The installed version; empty when it is not installed" }
+        default: { type: string, description: "The version CREATE EXTENSION installs without VERSION" }
+        versions: { type: array, items: { type: string }, description: "Versions that can be installed" }
+        updates: { type: array, items: { type: string }, description: "Versions the installed one can be updated to" }
+        schema: { type: string, description: "Schema of an installed extension" }
+        comment: { type: string }
+        requires: { type: array, items: { type: string }, description: "Extensions the default version needs first" }
+        superuser: { type: boolean, description: "Installing needs a superuser" }
+    ExtensionChange:
+      type: object
+      required: [database, action, name]
+      properties:
+        database: { type: string }
+        action: { type: string, enum: [install, update, remove] }
+        name: { type: string }
+        schema: { type: string, description: "install: the schema for the extension's objects; empty for the server's choice" }
+        version: { type: string, description: "install: empty for the default; update: the target version" }
+        cascade: { type: boolean, description: "install: also install the extensions it needs" }
+        confirm: { type: string, description: "The extension name, required on a production connection" }
+        fingerprint: { type: string, description: From the preview; required to apply }
+    Partition:
+      type: object
+      required: [schema, name, bound, partitioned, estimated_rows, size_bytes]
+      properties:
+        schema: { type: string }
+        name: { type: string }
+        bound: { type: string, description: "The server's text of the bound, such as FOR VALUES FROM (1) TO (10) or DEFAULT" }
+        partitioned: { type: boolean, description: "The partition has partitions itself" }
+        estimated_rows: { type: integer, format: int64, description: "Sum over the leaf partitions; -1 when unknown" }
+        size_bytes: { type: integer, format: int64 }
+    Partitioning:
+      type: object
+      required: [key, parent, partitions, more]
+      properties:
+        key: { type: string, description: "The partition key, such as RANGE (created_at); empty when the table is not partitioned" }
+        parent:
+          description: "The table this one is a partition of, with its bound; null when it is none or not visible"
+          oneOf: [{ $ref: "#/components/schemas/Partition" }, { type: "null" }]
+        partitions: { type: array, items: { $ref: "#/components/schemas/Partition" } }
+        more: { type: boolean, description: "More partitions exist than were listed (at most 1000)" }
     ObjectAction:
       type: object
       required: [database, kind, name, action]
@@ -1405,6 +1450,72 @@ paths:
         "200":
           description: Objects
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/DbObject" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/partitions:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getPartitions
+      summary: How a PostgreSQL table is partitioned and what it is a partition of
+      parameters:
+        - { $ref: "#/components/parameters/database" }
+        - { $ref: "#/components/parameters/schemaName" }
+        - { name: table, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Partitions
+          content: { application/json: { schema: { $ref: "#/components/schemas/Partitioning" } } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/extensions:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getExtensions
+      summary: Extensions the PostgreSQL server offers and the database has installed
+      parameters:
+        - { $ref: "#/components/parameters/database" }
+      responses:
+        "200":
+          description: Extensions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [writable, extensions]
+                properties:
+                  writable: { type: boolean, description: "The user may change them: Developer on the whole database" }
+                  extensions: { type: array, items: { $ref: "#/components/schemas/Extension" } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/extensions/preview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postExtensionPreview
+      summary: Show the statement that installs, updates or removes an extension (Developer)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionChange" } } }
+      responses:
+        "200":
+          description: Statement
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statements, fingerprint, confirm_required, transactional]
+                properties:
+                  statements: { type: array, items: { $ref: "#/components/schemas/Statement" } }
+                  fingerprint: { type: string }
+                  confirm_required: { type: boolean }
+                  transactional: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/extensions/apply:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postExtensionApply
+      summary: Change an extension as previewed (Developer)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExtensionChange" } } }
+      responses:
+        "204": { description: Changed }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/columns:
     parameters: [{ $ref: "#/components/parameters/id" }]
