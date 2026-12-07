@@ -100,6 +100,7 @@ export function ExplorePage() {
               )}
             <StructureView
               target={ref}
+              kind={data.object.type}
               engine={data.conn.engine === "mariadb" ? "mariadb" : "postgres"}
             />
           </TabPanel>

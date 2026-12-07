@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Table maintenance in the Structure tab: `VACUUM`, `ANALYZE`, `VACUUM
+  (FULL)` and `REINDEX` (also without locking) on PostgreSQL, `ANALYZE`,
+  `CHECK`, `OPTIMIZE` and `REPAIR TABLE` on MariaDB, for the Developer role,
+  each with an explanation, an SQL preview, a stop button and the server's
+  messages. Operations that lock the table ask for its name on production
+  connections.
+
 - Server configuration: a page per connection lists the settings of the
   database server with the server's explanation and when a change takes
   effect. With the Developer role on the whole connection a setting can be
