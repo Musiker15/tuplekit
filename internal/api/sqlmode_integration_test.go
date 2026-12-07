@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/Musiker15/tuplekit/internal/authz"
@@ -30,7 +31,11 @@ func TestSQLEditorReadsStringsLikeTheSession(t *testing.T) {
 				}
 			}
 			if pg {
+				// PostgreSQL 19 no longer reads strings any other way.
 				if _, err := s.admin.ExecContext(ctx, "ALTER ROLE app SET standard_conforming_strings = off"); err != nil {
+					if strings.Contains(err.Error(), "0A000") {
+						t.Skip("this version always uses standard strings")
+					}
 					t.Fatal(err)
 				}
 			} else {

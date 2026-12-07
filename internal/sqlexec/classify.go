@@ -696,7 +696,7 @@ func writeAt(toks []Token, j int) bool {
 	case "FOR":
 		return false
 	case "KEY":
-		return word(j-2) != "DUPLICATE" && !(word(j-2) == "NO" && word(j-3) == "FOR")
+		return word(j-2) != "DUPLICATE" && (word(j-2) != "NO" || word(j-3) != "FOR")
 	case "DO":
 		return !earlier("CONFLICT")
 	case "THEN":
