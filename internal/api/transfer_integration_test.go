@@ -64,7 +64,12 @@ func TestImportExportAgainstRealServers(t *testing.T) {
 			var conn connectionView
 			e.do("POST", "/connections", map[string]any{"name": "srv", "engine": s.engine, "host": s.host, "port": s.port,
 				"database": "sample", "tls_mode": "disable", "username": "app", "password": "app-pw"}, admin).json(&conn)
-			viewer := e.session(e.scopedUser("vic", authz.Viewer, conn.ID, "sample", ""), true, false)
+			// On MariaDB the SQL editor needs a role on the whole connection.
+			viewerScope := "sample"
+			if !pg {
+				viewerScope = ""
+			}
+			viewer := e.session(e.scopedUser("vic", authz.Viewer, conn.ID, viewerScope, ""), true, false)
 			schema := ""
 			if pg {
 				schema = "public"

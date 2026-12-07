@@ -51,6 +51,8 @@ func TestDefinitionFormsAgainstRealServers(t *testing.T) {
 			}
 			dev := e.session(e.scopedUser("dev", authz.Developer, conn.ID, "sample", ""), true, false)
 			viewer := e.session(e.scopedUser("vic", authz.Viewer, conn.ID, "sample", ""), true, false)
+			// On MariaDB the SQL editor needs a role on the whole connection.
+			devConn := e.session(e.scopedUser("devc", authz.Developer, conn.ID, "", ""), true, false)
 
 			type shown struct {
 				Definition  driver.ObjectDefinition `json:"definition"`
@@ -70,8 +72,11 @@ func TestDefinitionFormsAgainstRealServers(t *testing.T) {
 				return out, r.Code
 			}
 			// Views and every object on MariaDB are changed in the SQL editor.
-			if v, code := show(dev, "view", "v1", ""); code != http.StatusOK || v.Editable || !v.SQLEditable || !v.Writable || v.Source != nil {
+			if v, code := show(dev, "view", "v1", ""); code != http.StatusOK || v.Editable || v.SQLEditable != pg || !v.Writable || v.Source != nil {
 				t.Fatalf("view for a developer: %d %+v", code, v)
+			}
+			if v, code := show(devConn, "view", "v1", ""); code != http.StatusOK || v.Editable || !v.SQLEditable || !v.Writable {
+				t.Fatalf("view for a developer on the connection: %d %+v", code, v)
 			}
 			if v, _ := show(viewer, "view", "v1", ""); v.Editable || v.SQLEditable || v.Writable {
 				t.Fatalf("view for a viewer: %+v", v)
@@ -143,10 +148,10 @@ func TestDefinitionFormsAgainstRealServers(t *testing.T) {
 
 			if !pg {
 				// The forms are PostgreSQL's; on MariaDB the SQL editor writes.
-				if r, _ := write(dev, body(schema, "function", fn(), nil), ""); r.Code != http.StatusUnprocessableEntity {
+				if r, _ := write(devConn, body(schema, "function", fn(), nil), ""); r.Code != http.StatusUnprocessableEntity {
 					t.Fatalf("form on MariaDB: %d %s", r.Code, r.Body.String())
 				}
-				if r := e.do("GET", base+"/write/options?database=sample", nil, dev); r.Code != http.StatusUnprocessableEntity {
+				if r := e.do("GET", base+"/write/options?database=sample", nil, devConn); r.Code != http.StatusUnprocessableEntity {
 					t.Fatalf("options on MariaDB: %d %s", r.Code, r.Body.String())
 				}
 				return

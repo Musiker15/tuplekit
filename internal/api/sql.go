@@ -91,9 +91,20 @@ func neededLevel(k sqlexec.Kind) authz.Level {
 	return authz.Structure
 }
 
-// editorTarget checks the connection and database of an editor request. The
-// editor needs a role on the whole database: free SQL can name any schema,
-// so a role on a single schema is not enough (ADR 0004).
+// editorLevel is the role level that holds for free SQL on a database.
+// PostgreSQL keeps databases apart, so the role on the whole database counts:
+// free SQL can name any schema of it. MariaDB's databases are namespaces of
+// one server that any statement can name, so only a role on the whole
+// connection counts there (ADR 0004).
+func editorLevel(p authz.Principal, d driver.Driver, connID, database string) authz.Level {
+	if !d.HasSchemas() {
+		return p.DataLevel(connID, "", "")
+	}
+	return p.DataLevel(connID, database, "")
+}
+
+// editorTarget checks the connection and database of an editor request,
+// with the role level from editorLevel.
 func (a *API) editorTarget(r *http.Request, rc *Req, database, schema string) (*target, authz.Level, error) {
 	c, err := a.visibleConnection(r, rc)
 	if err != nil {
@@ -118,8 +129,12 @@ func (a *API) editorTarget(r *http.Request, rc *Req, database, schema string) (*
 	if !rc.Principal.CanSeeDatabase(c.ID, database) {
 		return nil, 0, errNotFound
 	}
-	level := rc.Principal.DataLevel(c.ID, database, "")
+	level := editorLevel(rc.Principal, d, c.ID, database)
 	if level < authz.Read {
+		if !d.HasSchemas() {
+			return nil, 0, &Error{Status: http.StatusForbidden, Code: "editor_needs_connection_role",
+				Message: "free SQL on MariaDB needs a role on the whole connection"}
+		}
 		return nil, 0, &Error{Status: http.StatusForbidden, Code: "editor_needs_database_role",
 			Message: "free SQL needs a role on the whole database"}
 	}

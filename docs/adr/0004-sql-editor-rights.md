@@ -16,6 +16,13 @@ and MariaDB runs code inside `/*! ... */` comments.
 - The editor needs a role on the whole database. A role on one schema is not
   enough, because a statement can reach every schema of the database. The
   object tree and the data table still work with a schema role.
+- On MariaDB the editor needs a role on the whole connection. Its databases
+  are namespaces of one server, and a statement can name any of them
+  (`SELECT * FROM other.t`). Finding those names in free SQL is not
+  reliable: `a.b` is a table in another database or a column of an alias,
+  and routines and views reach further. A role on one MariaDB database still
+  covers the object tree, the data table and the designer. Added on
+  2026-12-07; before, a role on one database was enough there too.
 - The server classifies each statement by its first keyword, after skipping
   comments, strings and quoted names with the rules of the engine. MariaDB's
   executable comments count as code. Reads (`SELECT`, `SHOW`, `EXPLAIN`, ...)

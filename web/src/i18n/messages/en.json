@@ -446,6 +446,7 @@
   "sql.status_cancelled": "Stopped",
   "sql.status_dry_run": "Tried, rolled back",
   "error.statement_not_allowed": "Your role on this database does not allow this kind of statement.",
+  "error.editor_needs_connection_role": "On MariaDB the SQL editor needs a role on the whole connection, because a statement can name every database on the server.",
   "error.editor_needs_database_role": "The SQL editor needs a role on the whole database. A role on a single schema is not enough.",
   "error.multiple_statements": "Run one statement at a time.",
   "error.confirm_unbounded": "This statement changes every row and has to be confirmed first.",

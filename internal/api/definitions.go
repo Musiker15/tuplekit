@@ -32,8 +32,8 @@ func formKind(d driver.Driver, kind string) bool {
 
 // canEditDefinitions tells whether the user may run the definition editor
 // or the SQL editor's structure changes on a database.
-func canEditDefinitions(rc *Req, connID, database string) bool {
-	return rc.Principal.DataLevel(connID, database, "") >= authz.Structure
+func canEditDefinitions(rc *Req, d driver.Driver, connID, database string) bool {
+	return editorLevel(rc.Principal, d, connID, database) >= authz.Structure
 }
 
 type definitionRequest struct {

@@ -248,8 +248,10 @@ schema that unqualified names refer to.
 
 ### What your role allows
 
-The editor needs a role on the whole database; a role on a single schema is
-not enough. The server looks at the first keyword of the statement:
+On PostgreSQL the editor needs a role on the whole database; a role on a
+single schema is not enough. On MariaDB it needs a role on the whole
+connection, because a statement can name any database on the server. The
+server looks at the first keyword of the statement:
 
 | Statement | Role needed |
 | --- | --- |

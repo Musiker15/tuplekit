@@ -57,7 +57,13 @@ func TestSQLEditorAgainstRealServers(t *testing.T) {
 			var conn connectionView
 			e.do("POST", "/connections", map[string]any{"name": "srv", "engine": s.engine, "host": s.host, "port": s.port,
 				"database": "sample", "tls_mode": "disable", "username": "app", "password": "app-pw"}, admin).json(&conn)
-			viewer := e.session(e.scopedUser("vic", authz.Viewer, conn.ID, "sample", ""), true, false)
+			// On MariaDB the SQL editor needs a role on the whole connection
+			// (ADR 0004).
+			viewerScope := "sample"
+			if !pg {
+				viewerScope = ""
+			}
+			viewer := e.session(e.scopedUser("vic", authz.Viewer, conn.ID, viewerScope, ""), true, false)
 			schema := ""
 			if pg {
 				schema = "public"
@@ -90,6 +96,12 @@ func TestSQLEditorAgainstRealServers(t *testing.T) {
 			}
 
 			// Reading: text values, NULL, binary as hex, dates without time.
+			if !pg {
+				dbOnly := e.session(e.scopedUser("dora", authz.Developer, conn.ID, "sample", ""), true, false)
+				if r := run(dbOnly, "SELECT 1", nil); r.Code != http.StatusForbidden || r.code() != "editor_needs_connection_role" {
+					t.Fatalf("database role on MariaDB: %d %s", r.Code, r.Body.String())
+				}
+			}
 			a := ok(run(viewer, "SELECT id, note, raw, at FROM t ORDER BY id", nil))
 			if a.Kind != "read" || len(a.Rows) != 3 || a.Columns[0].Name != "id" {
 				t.Fatalf("read: %+v", a)

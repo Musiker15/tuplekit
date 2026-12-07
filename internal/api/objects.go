@@ -104,8 +104,8 @@ func (a *API) getSchemaObject(w http.ResponseWriter, r *http.Request, rc *Req) e
 		return err
 	}
 	// The definition editor and the SQL editor need the role on the whole
-	// database.
-	sqlEditable := canEditDefinitions(rc, t.conn.ID, t.database)
+	// database, on MariaDB on the whole connection.
+	sqlEditable := canEditDefinitions(rc, t.drv, t.conn.ID, t.database)
 	var source any
 	formOK := false // the form can change it
 	if fr, ok := t.drv.(driver.DefinitionFormReader); ok && formKind(t.drv, o.Kind) {
