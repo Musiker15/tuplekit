@@ -162,6 +162,18 @@ SELECT n.nspname, y.typname, '', '',
        END
 FROM pg_type y JOIN pg_namespace n ON n.oid = y.typnamespace
 WHERE n.nspname = $1 AND y.typname = $2 AND ` + typtype + ` AND has_schema_privilege(n.oid, 'USAGE')`
+	case driver.KindView:
+		// The options (security_barrier, check_option) belong to the view.
+		query = `
+SELECT n.nspname, c.relname, '', '', '', COALESCE(obj_description(c.oid, 'pg_class'), ''),
+       json_build_array(
+         json_build_object('key', 'options', 'value', COALESCE(array_to_string(c.reloptions, ', '), '')),
+         json_build_object('key', 'owner', 'value', pg_get_userbyid(c.relowner)))::text,
+       format(E'CREATE OR REPLACE VIEW %I.%I%s AS
+%s', n.nspname, c.relname,
+              COALESCE(' WITH (' || array_to_string(c.reloptions, ', ') || ')', ''), pg_get_viewdef(c.oid, true))
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'v' AND has_schema_privilege(n.oid, 'USAGE')`
 	default:
 		return def, false, nil
 	}

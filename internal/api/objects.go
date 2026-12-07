@@ -22,7 +22,7 @@ import (
 
 var objectKinds = map[string]bool{
 	driver.KindFunction: true, driver.KindProcedure: true, driver.KindTrigger: true, driver.KindSequence: true,
-	driver.KindType: true, driver.KindDomain: true, driver.KindEvent: true,
+	driver.KindType: true, driver.KindDomain: true, driver.KindEvent: true, driver.KindView: true,
 }
 
 func (a *API) getSchemaObjects(w http.ResponseWriter, r *http.Request, rc *Req) error {
@@ -102,9 +102,35 @@ func (a *API) getSchemaObject(w http.ResponseWriter, r *http.Request, rc *Req) e
 	if err != nil {
 		return err
 	}
+	// The definition editor and the SQL editor need the role on the whole
+	// database.
+	sqlEditable := canEditDefinitions(rc, t.conn.ID, t.database)
+	var source any
+	formOK := false // the form can change it
+	if fr, ok := t.drv.(driver.DefinitionFormReader); ok && formKind(t.drv, o.Kind) {
+		var found bool
+		if o.Kind == driver.KindTrigger {
+			var s driver.TriggerSource
+			s, found, err = fr.TriggerSource(ctx, db, t.schema, def.Object.Table, def.Object.Name)
+			source, formOK = s, s.Unsupported == ""
+		} else {
+			var s driver.RoutineSource
+			s, found, err = fr.RoutineSource(ctx, db, t.schema, o.Kind, def.Object.Name, def.Object.Signature)
+			source, formOK = s, s.Unsupported == ""
+		}
+		if err != nil {
+			return dbError(rc, err)
+		}
+		if !found {
+			source, formOK = nil, false
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"definition": def,
-		"writable":   rc.Principal.DataLevel(t.conn.ID, t.database, t.schema) >= authz.Structure,
+		"definition":   def,
+		"writable":     rc.Principal.DataLevel(t.conn.ID, t.database, t.schema) >= authz.Structure,
+		"editable":     sqlEditable && formOK,
+		"sql_editable": sqlEditable,
+		"source":       source,
 	})
 	return nil
 }

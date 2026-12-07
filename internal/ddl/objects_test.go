@@ -44,6 +44,8 @@ func TestDropObject(t *testing.T) {
 		{maria, driver.SchemaObject{Kind: "trigger", Schema: "shop", Name: "audit", Table: "a"}, "DROP TRIGGER `shop`.`audit`"},
 		{maria, driver.SchemaObject{Kind: "event", Schema: "shop", Name: "nightly"}, "DROP EVENT `shop`.`nightly`"},
 		{maria, driver.SchemaObject{Kind: "sequence", Schema: "shop", Name: "odd`seq"}, "DROP SEQUENCE `shop`.`odd``seq`"},
+		{pg, driver.SchemaObject{Kind: "view", Schema: "s", Name: "v"}, `DROP VIEW "s"."v"`},
+		{maria, driver.SchemaObject{Kind: "view", Schema: "shop", Name: "v"}, "DROP VIEW `shop`.`v`"},
 	} {
 		if got := drop(c.d, c.o); got != c.want {
 			t.Errorf("%s %s: got %s, want %s", c.d.Engine(), c.o.Kind, got, c.want)

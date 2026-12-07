@@ -32,6 +32,33 @@ as the constructors of a range type) are left out.
   shown first; objects that depend on it are not deleted with it, so the
   server refuses instead. On a production connection you type the name to
   confirm.
+- A view's page in the tree has a Definition link that opens the same kind of
+  page for the view.
+
+### Definition editor
+
+The definition editor has forms for PostgreSQL functions, procedures and
+triggers. Tuplekit writes the statement from the fields. It needs the
+Developer role on the whole database, because a function body can reach any
+schema once it runs.
+
+- **New object…** at the end of a PostgreSQL schema opens the form. A
+  function has a name, arguments (mode, name, type, default value), what it
+  returns, its language, volatility, parallel safety, `STRICT`, whose rights
+  it runs with, and its body. A trigger has a name, its table, when it fires
+  (`BEFORE`, `AFTER`, `INSTEAD OF`), its events, the columns for `UPDATE`,
+  row or statement, the trigger function and its arguments.
+- **Edit** on the page of a function, procedure or trigger opens the same
+  form. Name, arguments and result (for a trigger, name and table) stay as
+  they are; settings the form does not show, such as `COST` or `SET`, are
+  kept, and a disabled trigger stays disabled. On a production connection
+  you type the name to confirm.
+- Ctrl+Enter in the body or **Show SQL** shows the statement before it runs.
+- Views, MariaDB's objects and what the form cannot show (function bodies
+  with `BEGIN ATOMIC`, functions in C, triggers with a `WHEN` condition,
+  constraint triggers and triggers with transition tables) have **Change in
+  the SQL editor** instead. It opens the SQL editor with the server's
+  definition and `OR REPLACE`.
 
 ## Data table
 

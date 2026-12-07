@@ -1042,6 +1042,63 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/schema-objects/write/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Languages, trigger functions and tables for the forms of the definition editor (Developer on the whole database, PostgreSQL) */
+    get: operations["getDefinitionOptions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/schema-objects/write/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Build the statement of a form of the definition editor and show it (Developer on the whole database, PostgreSQL) */
+    post: operations["postDefinitionPreview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/schema-objects/write/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run the statement of the form as previewed (Developer on the whole database, PostgreSQL) */
+    post: operations["postDefinitionApply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/export": {
     parameters: {
       query?: never;
@@ -1818,7 +1875,8 @@ export interface components {
     };
     SchemaObject: {
       /** @enum {string} */
-      kind: "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event";
+      kind:
+        "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event" | "view";
       schema: string;
       name: string;
       /** @description Argument types of a PostgreSQL function or procedure */
@@ -1841,7 +1899,8 @@ export interface components {
       database: string;
       schema?: string;
       /** @enum {string} */
-      kind: "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event";
+      kind:
+        "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event" | "view";
       name: string;
       /** @description PostgreSQL: the argument types of a function or procedure, or the table of a trigger */
       signature?: string;
@@ -1849,6 +1908,113 @@ export interface components {
       confirm?: string;
       /** @description From the preview; required to apply */
       fingerprint?: string;
+    };
+    /** @description A PostgreSQL function, procedure or trigger from the form of the definition editor. The server builds the statement: names and types are quoted by the database server, the body and arguments are string literals. */
+    WriteDefinition: {
+      database: string;
+      schema: string;
+      /** @enum {string} */
+      kind: "function" | "procedure" | "trigger";
+      /** @description The object the form changes; leave out for a new object */
+      replaces?: {
+        name: string;
+        /** @description The argument types of a function or procedure, or the table of a trigger */
+        signature?: string;
+      };
+      routine?: components["schemas"]["RoutineForm"];
+      trigger?: components["schemas"]["TriggerForm"];
+      /** @description The name of the replaced object, required on a production connection */
+      confirm?: string;
+      /** @description From the preview; required to apply */
+      fingerprint?: string;
+    };
+    /** @description Name, arguments and returns are only read for a new object; a change keeps the server's own */
+    RoutineForm: {
+      name?: string;
+      arguments?: {
+        /** @enum {string} */
+        mode: "in" | "out" | "inout" | "variadic";
+        name?: string;
+        type: string;
+        /** @description A value; the server converts it to the type */
+        default?: string | null;
+      }[];
+      returns?: {
+        /**
+         * @description Empty: from the OUT arguments
+         * @enum {string}
+         */
+        kind: "" | "type" | "setof" | "trigger" | "void";
+        type?: string;
+      };
+      /** @description One of the server's languages (options) */
+      language: string;
+      /**
+       * @description Functions only
+       * @enum {string}
+       */
+      volatility?: "" | "volatile" | "stable" | "immutable";
+      /** @description Functions only */
+      strict?: boolean;
+      /** @enum {string} */
+      security: "invoker" | "definer";
+      /**
+       * @description Functions only
+       * @enum {string}
+       */
+      parallel?: "" | "unsafe" | "restricted" | "safe";
+      body: string;
+    };
+    /** @description Name and table are only read for a new trigger */
+    TriggerForm: {
+      name?: string;
+      table?: string;
+      /** @enum {string} */
+      timing: "before" | "after" | "instead_of";
+      events: ("insert" | "update" | "delete" | "truncate")[];
+      /** @description The columns of the update event */
+      columns?: string[];
+      /** @enum {string} */
+      level: "row" | "statement";
+      function: components["schemas"]["QualifiedName"];
+      arguments?: string[];
+    };
+    QualifiedName: {
+      schema: string;
+      name: string;
+    };
+    RoutineSource: {
+      /** @description As the server writes them; a change keeps them */
+      arguments: string;
+      /** @description Empty for a procedure */
+      result: string;
+      language: string;
+      volatility: string;
+      strict: boolean;
+      security: string;
+      parallel: string;
+      body: string;
+      /**
+       * @description Why the form cannot change it; empty if it can
+       * @enum {string}
+       */
+      unsupported: "" | "sql_body" | "language" | "transform" | "settings" | "language_usage";
+    };
+    TriggerSource: {
+      table: string;
+      /** @enum {string} */
+      timing: "before" | "after" | "instead_of";
+      events: ("insert" | "update" | "delete" | "truncate")[];
+      columns: string[];
+      /** @enum {string} */
+      level: "row" | "statement";
+      function: components["schemas"]["QualifiedName"];
+      arguments: string[];
+      /**
+       * @description Why the form cannot change it; empty if it can
+       * @enum {string}
+       */
+      unsupported: "" | "when" | "constraint" | "transition" | "arguments";
     };
     ColumnList: {
       columns: components["schemas"]["Column"][];
@@ -3411,7 +3577,8 @@ export interface operations {
       query: {
         database: string;
         schema?: string;
-        kind: "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event";
+        kind:
+          "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event" | "view";
         name: string;
         /** @description PostgreSQL: the argument types of a function or procedure, or the table of a trigger */
         signature?: string;
@@ -3434,6 +3601,15 @@ export interface operations {
             definition: components["schemas"]["ObjectDefinition"];
             /** @description The user may drop it */
             writable: boolean;
+            /** @description The user may change it in the form of the definition editor: Developer on the whole database, and a PostgreSQL function, procedure or trigger */
+            editable: boolean;
+            /** @description The user may change structure in the SQL editor: Developer on the whole database */
+            sql_editable: boolean;
+            /** @description What the form shows: PostgreSQL functions, procedures and triggers only */
+            source:
+              | components["schemas"]["RoutineSource"]
+              | components["schemas"]["TriggerSource"]
+              | null;
           };
         };
       };
@@ -3488,6 +3664,95 @@ export interface operations {
     };
     responses: {
       /** @description Dropped */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getDefinitionOptions: {
+    parameters: {
+      query: {
+        database: string;
+        schema: string;
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Options */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            languages: string[];
+            trigger_functions: components["schemas"]["QualifiedName"][];
+            tables: {
+              name: string;
+              columns: string[];
+            }[];
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postDefinitionPreview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WriteDefinition"];
+      };
+    };
+    responses: {
+      /** @description Statement */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            statements: components["schemas"]["Statement"][];
+            fingerprint: string;
+            confirm_required: boolean;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postDefinitionApply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WriteDefinition"];
+      };
+    };
+    responses: {
+      /** @description Done */
       204: {
         headers: {
           [name: string]: unknown;

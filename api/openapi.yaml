@@ -630,7 +630,7 @@ components:
       type: object
       required: [kind, schema, name, signature, detail, comment]
       properties:
-        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event] }
+        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event, view] }
         schema: { type: string }
         name: { type: string }
         signature: { type: string, description: "Argument types of a PostgreSQL function or procedure" }
@@ -657,11 +657,105 @@ components:
       properties:
         database: { type: string }
         schema: { type: string }
-        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event] }
+        kind: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event, view] }
         name: { type: string }
         signature: { type: string, description: "PostgreSQL: the argument types of a function or procedure, or the table of a trigger" }
         confirm: { type: string, description: "The object name, required on a production connection" }
         fingerprint: { type: string, description: From the preview; required to apply }
+    WriteDefinition:
+      type: object
+      required: [database, schema, kind]
+      description: >
+        A PostgreSQL function, procedure or trigger from the form of the definition editor. The
+        server builds the statement: names and types are quoted by the database server, the body
+        and arguments are string literals.
+      properties:
+        database: { type: string }
+        schema: { type: string }
+        kind: { type: string, enum: [function, procedure, trigger] }
+        replaces:
+          type: object
+          description: The object the form changes; leave out for a new object
+          required: [name]
+          properties:
+            name: { type: string }
+            signature: { type: string, description: "The argument types of a function or procedure, or the table of a trigger" }
+        routine: { $ref: "#/components/schemas/RoutineForm" }
+        trigger: { $ref: "#/components/schemas/TriggerForm" }
+        confirm: { type: string, description: "The name of the replaced object, required on a production connection" }
+        fingerprint: { type: string, description: From the preview; required to apply }
+    RoutineForm:
+      type: object
+      required: [language, security, body]
+      description: "Name, arguments and returns are only read for a new object; a change keeps the server's own"
+      properties:
+        name: { type: string }
+        arguments:
+          type: array
+          items:
+            type: object
+            required: [mode, type]
+            properties:
+              mode: { type: string, enum: [in, out, inout, variadic] }
+              name: { type: string }
+              type: { type: string }
+              default: { type: [string, "null"], description: A value; the server converts it to the type }
+        returns:
+          type: object
+          required: [kind]
+          properties:
+            kind: { type: string, enum: ["", type, setof, trigger, void], description: "Empty: from the OUT arguments" }
+            type: { type: string }
+        language: { type: string, description: One of the server's languages (options) }
+        volatility: { type: string, enum: ["", volatile, stable, immutable], description: Functions only }
+        strict: { type: boolean, description: Functions only }
+        security: { type: string, enum: [invoker, definer] }
+        parallel: { type: string, enum: ["", unsafe, restricted, safe], description: Functions only }
+        body: { type: string }
+    TriggerForm:
+      type: object
+      required: [timing, events, level, function]
+      description: Name and table are only read for a new trigger
+      properties:
+        name: { type: string }
+        table: { type: string }
+        timing: { type: string, enum: [before, after, instead_of] }
+        events: { type: array, items: { type: string, enum: [insert, update, delete, truncate] } }
+        columns: { type: array, items: { type: string }, description: The columns of the update event }
+        level: { type: string, enum: [row, statement] }
+        function: { $ref: "#/components/schemas/QualifiedName" }
+        arguments: { type: array, items: { type: string } }
+    QualifiedName:
+      type: object
+      required: [schema, name]
+      properties:
+        schema: { type: string }
+        name: { type: string }
+    RoutineSource:
+      type: object
+      required: [arguments, result, language, volatility, strict, security, parallel, body, unsupported]
+      properties:
+        arguments: { type: string, description: "As the server writes them; a change keeps them" }
+        result: { type: string, description: Empty for a procedure }
+        language: { type: string }
+        volatility: { type: string }
+        strict: { type: boolean }
+        security: { type: string }
+        parallel: { type: string }
+        body: { type: string }
+        unsupported: { type: string, enum: ["", sql_body, language, transform, settings, language_usage], description: "Why the form cannot change it; empty if it can" }
+    TriggerSource:
+      type: object
+      required: [table, timing, events, columns, level, function, arguments, unsupported]
+      properties:
+        table: { type: string }
+        timing: { type: string, enum: [before, after, instead_of] }
+        events: { type: array, items: { type: string, enum: [insert, update, delete, truncate] } }
+        columns: { type: array, items: { type: string } }
+        level: { type: string, enum: [row, statement] }
+        function: { $ref: "#/components/schemas/QualifiedName" }
+        arguments: { type: array, items: { type: string } }
+        unsupported: { type: string, enum: ["", when, constraint, transition, arguments], description: "Why the form cannot change it; empty if it can" }
     ColumnList:
       type: object
       required: [columns, editable, writable]
@@ -1584,7 +1678,7 @@ paths:
       parameters:
         - { name: database, in: query, required: true, schema: { type: string } }
         - { name: schema, in: query, schema: { type: string } }
-        - { name: kind, in: query, required: true, schema: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event] } }
+        - { name: kind, in: query, required: true, schema: { type: string, enum: [function, procedure, trigger, sequence, type, domain, event, view] } }
         - { name: name, in: query, required: true, schema: { type: string } }
         - name: signature
           in: query
@@ -1597,10 +1691,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [definition, writable]
+                required: [definition, writable, editable, sql_editable, source]
                 properties:
                   definition: { $ref: "#/components/schemas/ObjectDefinition" }
                   writable: { type: boolean, description: The user may drop it }
+                  editable: { type: boolean, description: "The user may change it in the form of the definition editor: Developer on the whole database, and a PostgreSQL function, procedure or trigger" }
+                  sql_editable: { type: boolean, description: "The user may change structure in the SQL editor: Developer on the whole database" }
+                  source:
+                    description: "What the form shows: PostgreSQL functions, procedures and triggers only"
+                    oneOf:
+                      - { $ref: "#/components/schemas/RoutineSource" }
+                      - { $ref: "#/components/schemas/TriggerSource" }
+                      - { type: "null" }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/schema-objects/drop/preview:
     parameters: [{ $ref: "#/components/parameters/id" }]
@@ -1634,6 +1736,66 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/DropObject" } } }
       responses:
         "204": { description: Dropped }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/schema-objects/write/options:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getDefinitionOptions
+      summary: Languages, trigger functions and tables for the forms of the definition editor (Developer on the whole database, PostgreSQL)
+      parameters:
+        - { name: database, in: query, required: true, schema: { type: string } }
+        - { name: schema, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Options
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [languages, trigger_functions, tables]
+                properties:
+                  languages: { type: array, items: { type: string } }
+                  trigger_functions: { type: array, items: { $ref: "#/components/schemas/QualifiedName" } }
+                  tables:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, columns]
+                      properties:
+                        name: { type: string }
+                        columns: { type: array, items: { type: string } }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/schema-objects/write/preview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postDefinitionPreview
+      summary: Build the statement of a form of the definition editor and show it (Developer on the whole database, PostgreSQL)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/WriteDefinition" } } }
+      responses:
+        "200":
+          description: Statement
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statements, fingerprint, confirm_required]
+                properties:
+                  statements: { type: array, items: { $ref: "#/components/schemas/Statement" } }
+                  fingerprint: { type: string }
+                  confirm_required: { type: boolean }
+        default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/schema-objects/write/apply:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      operationId: postDefinitionApply
+      summary: Run the statement of the form as previewed (Developer on the whole database, PostgreSQL)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/WriteDefinition" } } }
+      responses:
+        "204": { description: Done }
         default: { $ref: "#/components/responses/Error" }
   /connections/{id}/export:
     parameters: [{ $ref: "#/components/parameters/id" }]

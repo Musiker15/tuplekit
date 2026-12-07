@@ -15,6 +15,7 @@ var dropKeywords = map[string]string{
 	driver.KindType:      "DROP TYPE ",
 	driver.KindDomain:    "DROP DOMAIN ",
 	driver.KindEvent:     "DROP EVENT ",
+	driver.KindView:      "DROP VIEW ",
 }
 
 // DropObject builds the statement that drops a schema object. The object

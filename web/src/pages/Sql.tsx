@@ -4,7 +4,7 @@
 // or from the saved queries. The server decides what the role allows.
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { Form, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { ApiError, api, call, type Schemas } from "../api/client";
 import { DataGrid, type GridRow } from "../components/DataGrid";
 import { type Engine, SqlEditor } from "../components/SqlEditor";
@@ -23,6 +23,7 @@ import {
 } from "../components/ui";
 import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
+import type { SqlStart } from "../lib/explore";
 import { useLoad } from "../lib/useLoad";
 
 type SQLResult = Schemas["SQLResult"];
@@ -113,7 +114,9 @@ export function SqlPage() {
     return ns;
   }, [completion.data]);
 
-  const [tabs, setTabs] = useState<TabInfo[]>(() => [newTab(t("sql.tab_title", { n: 1 }))]);
+  // A statement handed over by another page, such as a definition to change.
+  const start = (useLocation().state as SqlStart | null)?.sql ?? "";
+  const [tabs, setTabs] = useState<TabInfo[]>(() => [newTab(t("sql.tab_title", { n: 1 }), start)]);
   const [active, setActive] = useState(tabs[0]?.key ?? "");
   const openTab = (sql = "", saved?: SavedQuery) => {
     const tab = newTab(saved?.name ?? t("sql.tab_title", { n: tabCounter + 1 }), sql, saved);

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Definition editor: forms create and change PostgreSQL functions,
+  procedures and triggers. Tuplekit writes the statement from the fields and
+  shows it before it runs; names, types and the body are quoted by the
+  database server. A change keeps the object's name, arguments and the
+  settings the form does not show, and on production connections the name is
+  typed to confirm it. It needs the Developer role on the whole database.
+  Views and MariaDB's objects open in the SQL editor with their definition.
+  Views now have a page with their definition and can be deleted there.
 - Functions, procedures, triggers and sequences in the object tree, on
   PostgreSQL also types and domains, on MariaDB events, each with its
   details and its definition. Developers can delete them after an SQL

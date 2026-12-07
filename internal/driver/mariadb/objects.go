@@ -78,6 +78,7 @@ var showCreate = map[string][2]string{
 	driver.KindTrigger:   {"SHOW CREATE TRIGGER ", "SQL Original Statement"},
 	driver.KindEvent:     {"SHOW CREATE EVENT ", "Create Event"},
 	driver.KindSequence:  {"SHOW CREATE SEQUENCE ", "Create Table"},
+	driver.KindView:      {"SHOW CREATE VIEW ", "Create View"},
 }
 
 // ObjectDefinition implements driver.SchemaObjectReader. The details come
@@ -122,6 +123,14 @@ FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ? AND EVENT_NAME = ?`, datab
 		row = db.QueryRowContext(ctx, `
 SELECT TABLE_NAME, '', '', TABLE_COMMENT, JSON_ARRAY()
 FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND BINARY TABLE_NAME = ? AND TABLE_TYPE = 'SEQUENCE'`, database, name)
+	case driver.KindView:
+		row = db.QueryRowContext(ctx, `
+SELECT TABLE_NAME, '', '', '',
+       JSON_ARRAY(JSON_OBJECT('key', 'security', 'value', LOWER(SECURITY_TYPE)),
+                  JSON_OBJECT('key', 'check_option', 'value', IF(CHECK_OPTION = 'NONE', '', LOWER(CHECK_OPTION))),
+                  JSON_OBJECT('key', 'algorithm', 'value', LOWER(ALGORITHM)),
+                  JSON_OBJECT('key', 'definer', 'value', DEFINER))
+FROM information_schema.VIEWS WHERE TABLE_SCHEMA = ? AND BINARY TABLE_NAME = ?`, database, name)
 	default:
 		return def, false, nil
 	}
