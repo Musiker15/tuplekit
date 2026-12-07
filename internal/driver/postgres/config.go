@@ -57,7 +57,7 @@ func (Driver) Settings(ctx context.Context, q driver.Querier) ([]driver.ConfigSe
 		}
 		s.Changed = s.Value != s.Default
 		s.List = listSettings[s.Name]
-		s.Sensitive = sensitiveSettings[s.Name] || driver.SensitiveName(s.Name)
+		s.Sensitive = sensitiveSettings[s.Name] || driver.SensitiveSetting(s)
 		if s.Sensitive && s.Value != "" {
 			s.Value = "********"
 		}

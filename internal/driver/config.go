@@ -63,6 +63,11 @@ var sensitiveName = regexp.MustCompile(`(?i)(secret|token|passphrase|conninfo|cr
 // credentials. Drivers add settings they know of.
 func SensitiveName(name string) bool { return sensitiveName.MatchString(name) }
 
+// SensitiveSetting applies SensitiveName to text settings only: a number,
+// switch or choice never holds a credential (innodb_ft_min_token_size,
+// disconnect_on_expired_password).
+func SensitiveSetting(s ConfigSetting) bool { return s.Type == "string" && SensitiveName(s.Name) }
+
 // ErrInvalidValue is a value a setting does not accept.
 var ErrInvalidValue = errors.New("invalid value")
 

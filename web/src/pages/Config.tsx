@@ -2,7 +2,7 @@
 // The settings of a database server with the server's own explanation, when
 // a change takes effect, and changing a setting with an SQL preview and a
 // passkey or TOTP confirmation.
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { ApiError, api, call, type Schemas } from "../api/client";
 import { SqlBlock } from "../components/DataView";
@@ -259,6 +259,8 @@ export function ConfigPage() {
   const [editing, setEditing] = useState<Setting | null>(null);
   const [done, setDone] = useState("");
   const [warning, setWarning] = useState("");
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   const fetchAll = useCallback(async () => {
     if (!c) return null;
     const [conn, config] = await Promise.all([
@@ -428,7 +430,8 @@ export function ConfigPage() {
             setWarning(note ?? "");
             setDone(note ? "" : t("cfg.done"));
             // pg_reload_conf() only signals the server; give it a moment.
-            window.setTimeout(() => void reload(), 300);
+            window.clearTimeout(timer.current);
+            timer.current = window.setTimeout(() => void reload(), 300);
           }}
         />
       )}

@@ -48,9 +48,10 @@ var readWords = map[string]bool{
 
 // writeWords change rows. COPY and LOAD are missing on purpose: they read or
 // write files on the database server, so they count as structure changes.
+// So does DO: its PL/pgSQL can run any statement, including DDL and roles.
 var writeWords = map[string]bool{
 	"INSERT": true, "UPDATE": true, "DELETE": true, "MERGE": true, "REPLACE": true,
-	"CALL": true, "DO": true, "UPSERT": true,
+	"CALL": true, "UPSERT": true,
 }
 
 // Token is a word or symbol outside strings and comments, in upper case.
@@ -310,7 +311,9 @@ func Classify(sql string, syn Syntax) Info {
 	return info
 }
 
-// serverWide tells whether a statement acts on the whole server.
+// serverWide tells whether a statement acts on the whole server or its
+// host. It looks at the top-level statement only: code inside DO blocks,
+// functions and procedures is limited by the database account's grants.
 func serverWide(toks []Token, syn Syntax) bool {
 	word := func(i int) string {
 		if i < len(toks) {
@@ -318,31 +321,76 @@ func serverWide(toks []Token, syn Syntax) bool {
 		}
 		return ""
 	}
+	has := func(w string) bool { return topLevel(toks, w) >= 0 }
+	// CREATE OR REPLACE USER (MariaDB) names the object after OR REPLACE.
+	obj := 1
+	if word(1) == "OR" && word(2) == "REPLACE" {
+		obj = 3
+	}
 	switch word(0) {
 	case "ALTER":
 		// ALTER SYSTEM changes the server's settings.
-		return word(1) == "SYSTEM" || serverObjects[word(1)]
+		if word(1) == "SYSTEM" {
+			return true
+		}
+		return serverObject(word(obj), word(obj+1)) || (syn == MariaDB && word(obj) == "SCHEMA")
 	case "CREATE", "DROP":
-		return serverObjects[word(1)] || (syn == MariaDB && word(1) == "SCHEMA")
+		return serverObject(word(obj), word(obj+1)) || (syn == MariaDB && word(obj) == "SCHEMA")
 	case "RENAME":
 		return word(1) == "USER"
+	case "REASSIGN":
+		// REASSIGN OWNED BY ... TO ... hands objects to another role.
+		return true
+	case "COMMENT", "SECURITY":
+		// COMMENT ON ROLE, SECURITY LABEL ON DATABASE: shared objects.
+		on := topLevel(toks, "ON")
+		return on >= 0 && serverObjects[word(on+1)]
 	case "SET":
-		// SET GLOBAL and SET @@global.x change the server's settings.
-		for _, t := range toks {
-			if t.Text == "GLOBAL" || t.Text == "PERSIST" || t.Text == "PERSIST_ONLY" {
-				return true
-			}
+		if syn != MariaDB {
+			return false
 		}
+		// SET GLOBAL, SET @@global.x, SET PASSWORD FOR, SET DEFAULT ROLE ... FOR.
+		return has("GLOBAL") || has("PERSIST") || has("PERSIST_ONLY") ||
+			(word(1) == "PASSWORD" && has("FOR")) || (word(1) == "DEFAULT" && word(2) == "ROLE" && has("FOR"))
+	case "INSTALL", "UNINSTALL":
+		return syn == MariaDB
+	case "COPY":
+		// COPY to or from a file or a program reaches the server's host.
+		return !has("STDIN") && !has("STDOUT")
+	case "LOAD":
+		// LOAD DATA without LOCAL reads a file on the server (MariaDB);
+		// LOAD 'library' loads code into the server (PostgreSQL).
+		return !has("LOCAL")
+	case "SELECT":
+		return syn == MariaDB && (has("OUTFILE") || has("DUMPFILE"))
 	case "GRANT", "REVOKE":
-		// Without ON it grants a role, which holds on the whole server;
-		// MariaDB's ON *.* covers every database.
+		// Without ON it grants a role, which holds on the whole server.
 		on := topLevel(toks, "ON")
 		if on < 0 {
 			return true
 		}
-		return syn == MariaDB && word(on+1) == "*" && word(on+2) == "." && word(on+3) == "*"
+		if syn == Postgres {
+			// Parameters, databases and tablespaces are shared objects.
+			switch word(on + 1) {
+			case "PARAMETER", "DATABASE", "TABLESPACE":
+				return true
+			}
+			return false
+		}
+		// MariaDB: ON *.* covers every database, with an optional object type.
+		at := on + 1
+		if w := word(at); w == "TABLE" || w == "FUNCTION" || w == "PROCEDURE" || w == "PACKAGE" {
+			at++
+		}
+		return word(at) == "*" && word(at+1) == "." && word(at+2) == "*" || word(1) == "PROXY"
 	}
 	return false
+}
+
+// serverObject tells whether CREATE, ALTER or DROP of kind acts on the
+// whole server. A user mapping belongs to one database.
+func serverObject(kind, next string) bool {
+	return serverObjects[kind] && !(kind == "USER" && next == "MAPPING")
 }
 
 func topLevel(toks []Token, word string) int {

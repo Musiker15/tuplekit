@@ -273,9 +273,14 @@ a restart, or not while the server runs. A search, the categories
   superuser, or the `ALTER SYSTEM` privilege for the setting plus the right
   to run `pg_reload_conf()`; on MariaDB `SUPER` or `SYSTEM_VARIABLES_ADMIN`.
   Otherwise the server refuses.
-- In the SQL editor, statements for the whole server (`ALTER SYSTEM`,
-  `SET GLOBAL`, roles and users, databases, tablespaces, granting roles)
-  need the Developer role on the whole connection as well.
+- In the SQL editor, statements for the whole server or its host need the
+  Developer role on the whole connection as well: `ALTER SYSTEM`,
+  `SET GLOBAL`, roles and users, databases and tablespaces (also
+  `ALTER DATABASE` of the current one), granting roles or rights on
+  parameters, databases and tablespaces, `REASSIGN OWNED`, and `COPY`,
+  `LOAD` or `INTO OUTFILE` with files or programs on the server. Tuplekit
+  only sees the statement itself; what a function or `DO` block runs inside
+  is limited by the grants of the database account.
 
 ## Database users
 
@@ -341,8 +346,8 @@ keyword of the statement:
 | Statement | Role needed |
 | --- | --- |
 | `SELECT`, `WITH`, `SHOW`, `EXPLAIN`, `VALUES`, `TABLE`, `DESCRIBE` | Viewer |
-| `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `REPLACE`, `CALL`, `DO`, `EXPLAIN ANALYZE` of a change | Editor |
-| Everything else, including `CREATE`, `ALTER`, `DROP`, `GRANT`, `SET`, `COPY`, `LOAD DATA`, `SELECT ... INTO` | Developer |
+| `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `REPLACE`, `CALL`, `EXPLAIN ANALYZE` of a change | Editor |
+| Everything else, including `CREATE`, `ALTER`, `DROP`, `GRANT`, `SET`, `DO`, `COPY`, `LOAD DATA`, `SELECT ... INTO` | Developer |
 
 Reads run in a read-only transaction, so the database itself refuses a write,
 for example one inside a function. The grants of the database account behind

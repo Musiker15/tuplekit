@@ -112,7 +112,8 @@ before every release.
 | An endpoint without a permission check | Every route declares its permission; a test calls every endpoint with every role and fails on unexpected access |
 | Command execution through export or backup | External programs get argument lists, never a shell; no `COPY ... PROGRAM`, no `LOAD DATA LOCAL`, no free server paths |
 | An SQL file running statements the role does not allow | The whole file is split and every statement checked before the first one runs; the splitter and the classifier are fuzz-tested against each other |
-| File or program access on the database server through the SQL editor (`COPY`, `LOAD DATA`, `INTO OUTFILE`) | Counted as structure changes, so only Developer and above may run them; the grants of the database account limit them further |
+| File or program access on the database server through the SQL editor (`COPY`, `LOAD DATA`, `INTO OUTFILE`) | Counted as statements for the whole server, so they need the Developer role on the whole connection; the grants of the database account limit them further |
+| DDL or role changes hidden in a `DO` block by an Editor | `DO` counts as a structure change; what it runs inside is limited by the grants of the database account |
 | Ending other people's sessions by mistake or with a stolen session | Needs a role on the whole connection and a confirmation, on production connections also passkey or TOTP; session ids are checked numbers; see ADR 0006 |
 | Granting server-wide rights by mistake or with a stolen session | Managing database users needs a role on the whole connection and a passkey or TOTP confirmation; powerful rights also need the account name typed in; see ADR 0005 |
 | A stolen session used for destructive actions | Passkey or TOTP confirmation before dangerous actions such as changing permissions |

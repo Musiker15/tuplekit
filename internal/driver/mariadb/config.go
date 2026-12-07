@@ -43,9 +43,6 @@ func (Driver) Settings(ctx context.Context, q driver.Querier) ([]driver.ConfigSe
 			return nil, err
 		}
 		s.Type = configType(typ)
-		if s.Sensitive = driver.SensitiveName(s.Name); s.Sensitive && s.Value != "" {
-			s.Value = "********"
-		}
 		s.Options = []string{}
 		if s.Type == "enum" && options != "" {
 			s.Options = strings.Split(options, ",")
@@ -55,6 +52,10 @@ func (Driver) Settings(ctx context.Context, q driver.Querier) ([]driver.ConfigSe
 		}
 		// SET GLOBAL ... = DEFAULT leaves the origin at SQL, so compare values.
 		s.Changed = !strings.EqualFold(s.Value, s.Default)
+		// Compare before masking, or every masked setting looks changed.
+		if s.Sensitive = driver.SensitiveSetting(s); s.Sensitive && s.Value != "" {
+			s.Value = "********"
+		}
 		switch {
 		case readOnly == "YES":
 			s.Applies = driver.AppliesNever

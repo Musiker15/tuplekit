@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Musiker15/tuplekit/internal/authz"
@@ -201,6 +202,11 @@ func (a *API) postConfigApply(w http.ResponseWriter, r *http.Request, rc *Req) e
 	// runs on its own.
 	applied, err := runDDL(ctx, p.conn, true, p.res.Statements)
 	rc.note("applied", applied)
+	if err != nil && p.setting.Sensitive && strings.TrimSpace(in.Value) != "" {
+		// The server may repeat the rejected value in its message, which
+		// would put it into the audit log.
+		err = errors.New(strings.ReplaceAll(err.Error(), in.Value, "********"))
+	}
 	if err != nil {
 		// On PostgreSQL the second statement reloads the configuration.
 		if applied > 0 && p.t.drv.Engine() == driver.Postgres {

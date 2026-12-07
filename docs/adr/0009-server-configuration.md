@@ -45,13 +45,19 @@ at another command, so it affects every user of the server.
   Viewer on the whole connection can still read `pg_settings` in the SQL
   editor, with whatever the database account may see. Masking the audit
   log is what keeps the secret out of Tuplekit's own records.
-- In the SQL editor, statements that act on the whole server need the same
-  role as this page: `ALTER SYSTEM`, `SET GLOBAL`, `CREATE`, `ALTER` and
-  `DROP` of roles, users, databases and tablespaces, and granting roles.
-  Without this a Developer of one PostgreSQL database could change server
-  settings there. Functions called inside a query, such as
-  `pg_reload_conf()`, are not recognised; the grants of the database
-  account limit them (ADR 0004).
+- In the SQL editor, statements that act on the whole server or its host
+  need the same role as this page: `ALTER SYSTEM`, `SET GLOBAL`, `CREATE`,
+  `ALTER` and `DROP` of roles, users, databases (the current one included)
+  and tablespaces, grants of roles and of rights on parameters, databases
+  and tablespaces, `REASSIGN OWNED`, comments on shared objects, and
+  `COPY`, `LOAD` or `INTO OUTFILE` with server files or programs. Without
+  this a Developer of one PostgreSQL database could change server settings
+  there. On MariaDB the editor already needs a role on the whole
+  connection (ADR 0004), so the rule adds nothing there.
+- The rule checks the top-level statement only. What a `DO` block, a
+  function or a procedure runs inside, `pg_reload_conf()` in a query and
+  `dblink_exec` are limited by the grants of the database account. `DO`
+  needs the Developer role, because its contents cannot be classified.
 - A list setting needs at least one entry. An empty list would be written
   as one empty name, which a preload setting cannot load at startup.
 - PostgreSQL shows `reset_val`, the value a new session gets, so settings

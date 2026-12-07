@@ -16,4 +16,16 @@ func TestSensitiveName(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, got, want)
 		}
 	}
+	for _, s := range []ConfigSetting{
+		{Name: "innodb_ft_min_token_size", Type: "integer"},
+		{Name: "disconnect_on_expired_password", Type: "bool"},
+		{Name: "ssl_passphrase_command_supports_reload", Type: "bool"},
+	} {
+		if SensitiveSetting(s) {
+			t.Errorf("%s is not a credential", s.Name)
+		}
+	}
+	if !SensitiveSetting(ConfigSetting{Name: "wsrep_sst_auth", Type: "string"}) {
+		t.Error("wsrep_sst_auth holds a credential")
+	}
 }
