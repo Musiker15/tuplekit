@@ -78,6 +78,10 @@ func TestClassifyPostgres(t *testing.T) {
 func TestClassifyMariaDB(t *testing.T) {
 	checkCases(t, MariaDB, []classifyCase{
 		{"DO 1", Write, false, 1},
+		{"ANALYZE FORMAT=JSON SELECT * FROM t", Read, false, 1},
+		{"ANALYZE FORMAT=JSON DELETE FROM t WHERE id = 1", Write, false, 1},
+		{"ANALYZE TABLE t", Structure, false, 1},
+		{"ANALYZE NO_WRITE_TO_BINLOG TABLE t", Structure, false, 1},
 		{"(SELECT 1 INTO OUTFILE '/tmp/x')", Structure, false, 1},
 		{"DELETE FROM t # WHERE id = 1", Write, true, 1},
 		{"DELETE FROM `where` WHERE x = 1", Write, false, 1},

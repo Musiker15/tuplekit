@@ -139,6 +139,7 @@ func (a *API) Routes() []Route {
 		{get, "/connections/{id}/server/sessions", "server.sessions", Active, "", false, a.getServerSessions},
 		{post, "/connections/{id}/server/sessions/stop", "server.stop", Active, "", false, a.postServerStop},
 		{get, "/connections/{id}/server/sizes", "server.sizes", Active, "", false, a.getServerSizes},
+		{get, "/connections/{id}/server/statements", "server.statements", Active, "", false, a.getServerStatements},
 		{post, "/connections/{id}/sql", "sql.run", Active, "", false, a.postSQL},
 		{post, "/connections/{id}/sql/script", "sql.script", Active, "", false, a.postScript},
 		{get, "/connections/{id}/completion", "sql.completion", Active, "", false, a.getCompletion},

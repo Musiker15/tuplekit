@@ -1258,6 +1258,25 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/server/statements": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** The statements that cost the server most, from pg_stat_statements or performance_schema (Developer on the whole connection) */
+    get: operations["getServerStatements"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/server/sizes": {
     parameters: {
       query?: never;
@@ -4643,6 +4662,49 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getServerStatements: {
+    parameters: {
+      query?: {
+        /** @description PostgreSQL: the database with the extension; default the connection's */
+        database?: string;
+        order?: "total" | "mean" | "calls";
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description At most 50 statements */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            available: boolean;
+            /** @enum {string} */
+            reason: "" | "extension_missing" | "not_loaded" | "performance_schema";
+            database: string;
+            statements: {
+              /** @description Normalized text, constants replaced */
+              query: string;
+              database: string;
+              /** Format: int64 */
+              calls: number;
+              total_ms: number;
+              mean_ms: number;
+              /** Format: int64 */
+              rows: number;
+            }[];
+          };
+        };
       };
       default: components["responses"]["Error"];
     };

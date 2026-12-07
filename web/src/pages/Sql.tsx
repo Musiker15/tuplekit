@@ -7,6 +7,7 @@ import { Form, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { useLocation, useSearchParams } from "react-router";
 import { ApiError, api, call, type Schemas } from "../api/client";
 import { DataGrid, type GridRow } from "../components/DataGrid";
+import { PlanView } from "../components/PlanView";
 import { type Engine, SqlEditor } from "../components/SqlEditor";
 import { ScriptRunner } from "../components/Transfer";
 import {
@@ -24,6 +25,7 @@ import {
 import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
 import type { SqlStart } from "../lib/explore";
+import { explainSql, parsePlan, type PlanNode } from "../lib/plan";
 import { useLoad } from "../lib/useLoad";
 
 type SQLResult = Schemas["SQLResult"];
@@ -349,8 +351,10 @@ function SqlTab({
   const [error, setError] = useState<ApiError | unknown>(null);
   const [confirm, setConfirm] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
+  // The plan of the last "Show plan" or "Run and measure".
+  const [plan, setPlan] = useState<{ node: PlanNode | null; analyzed: boolean } | null>(null);
 
-  const run = async (confirmUnbounded = false) => {
+  const run = async (confirmUnbounded = false, explain: "" | "plan" | "analyze" = "") => {
     if (!ready || running) return;
     const queryId = crypto.randomUUID();
     setRunning(queryId);
@@ -362,7 +366,9 @@ function SqlTab({
           body: {
             database: target.d,
             schema: target.s || undefined,
-            sql: sqlRef.current,
+            sql: explain
+              ? explainSql(sqlRef.current, engine, explain === "analyze")
+              : sqlRef.current,
             limit: Number(limit),
             timeout_seconds: Number(timeout),
             dry_run: dryRun,
@@ -371,7 +377,17 @@ function SqlTab({
           },
         }),
       );
-      setResult(r);
+      if (explain) {
+        // The plan is the JSON text in the first cell.
+        const cell = r.rows[0]?.[0] ?? "";
+        setPlan({ node: parsePlan(cell, engine), analyzed: explain === "analyze" });
+        setResult(
+          r.rows.length > 0 && parsePlan(cell, engine) ? { ...r, columns: [], rows: [] } : r,
+        );
+      } else {
+        setPlan(null);
+        setResult(r);
+      }
     } catch (e) {
       if (e instanceof ApiError && e.code === "confirm_unbounded") {
         setConfirm(true);
@@ -415,6 +431,12 @@ function SqlTab({
         >
           {t("sql.run")}
         </Button>
+        <Button onPress={() => void run(false, "plan")} isDisabled={!ready || running !== null}>
+          {t("plan.show")}
+        </Button>
+        <Button onPress={() => void run(false, "analyze")} isDisabled={!ready || running !== null}>
+          {t("plan.analyze")}
+        </Button>
         {running !== null && <Button onPress={() => void cancel()}>{t("sql.cancel")}</Button>}
         <SelectField
           id={`${uid}-limit`}
@@ -456,6 +478,12 @@ function SqlTab({
           )}
         </Alert>
       )}
+      {plan &&
+        (plan.node ? (
+          <PlanView plan={plan.node} analyzed={plan.analyzed} />
+        ) : (
+          <Alert tone="warning">{t("plan.unreadable")}</Alert>
+        ))}
       {result && result.columns.length > 0 && (
         <>
           <DataGrid

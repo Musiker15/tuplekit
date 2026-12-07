@@ -35,6 +35,9 @@ and MariaDB runs code inside `/*! ... */` comments.
   PL/pgSQL can run anything; MariaDB's `DO` only evaluates expressions and
   stays a data change. Both added on 2026-12-07; before, `DO` counted as a
   data change on PostgreSQL too.
+- MariaDB's `ANALYZE <statement>` runs the statement like `EXPLAIN
+  ANALYZE` and counts the same way; `ANALYZE TABLE` stays a structure
+  change.
 - Reads run in a read-only transaction, so the server rejects writes hidden in
   functions. `EXPLAIN ANALYZE` and `WITH` count as writes when they contain one.
 - One statement per request. The classifier counts statements, and the drivers

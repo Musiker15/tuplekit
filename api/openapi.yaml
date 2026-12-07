@@ -2119,6 +2119,39 @@ paths:
       responses:
         "204": { description: Stopped }
         default: { $ref: "#/components/responses/Error" }
+  /connections/{id}/server/statements:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      operationId: getServerStatements
+      summary: "The statements that cost the server most, from pg_stat_statements or performance_schema (Developer on the whole connection)"
+      parameters:
+        - { name: database, in: query, description: "PostgreSQL: the database with the extension; default the connection's", schema: { type: string } }
+        - { name: order, in: query, schema: { type: string, enum: [total, mean, calls] } }
+      responses:
+        "200":
+          description: "At most 50 statements"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available, reason, database, statements]
+                properties:
+                  available: { type: boolean }
+                  reason: { type: string, enum: ["", extension_missing, not_loaded, performance_schema] }
+                  database: { type: string }
+                  statements:
+                    type: array
+                    items:
+                      type: object
+                      required: [query, database, calls, total_ms, mean_ms, rows]
+                      properties:
+                        query: { type: string, description: "Normalized text, constants replaced" }
+                        database: { type: string }
+                        calls: { type: integer, format: int64 }
+                        total_ms: { type: number }
+                        mean_ms: { type: number }
+                        rows: { type: integer, format: int64 }
+        default: { $ref: "#/components/responses/Error" }
   /connections/{id}/server/sizes:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get:

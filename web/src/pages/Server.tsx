@@ -16,6 +16,7 @@ import {
   PageHeader,
   Section,
   Status,
+  SelectField,
 } from "../components/ui";
 import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
@@ -544,6 +545,100 @@ function Sizes({
   );
 }
 
+type StatementOrder = "total" | "mean" | "calls";
+
+/** The statements that cost the server most (pg_stat_statements, performance_schema). */
+function Statements({ connection, engine }: { connection: string; engine: Engine }) {
+  const t = useT();
+  const intl = useIntl();
+  const [order, setOrder] = useState<StatementOrder>("total");
+  const fetchStatements = useCallback(
+    () =>
+      call(
+        api.GET("/connections/{id}/server/statements", {
+          params: { path: { id: connection }, query: { order } },
+        }),
+      ),
+    [connection, order],
+  );
+  const { data, error, reload } = useLoad(fetchStatements);
+  const ms = (v: number) => intl.formatNumber(v, { maximumFractionDigits: 2 });
+  const reasons: Record<string, MessageId> = {
+    extension_missing: "srv.stats_extension_missing",
+    not_loaded: "srv.stats_not_loaded",
+    performance_schema: "srv.stats_schema_off",
+  };
+  return (
+    <Section title={t("srv.statements")} description={t(`srv.statements_intro_${engine}`)}>
+      <div className="mb-3 flex flex-wrap items-end gap-3">
+        <div className="w-64">
+          <SelectField
+            id="srv-order"
+            label={t("srv.order")}
+            value={order}
+            onChange={(v) => setOrder(v as StatementOrder)}
+            options={[
+              { value: "total", label: t("srv.order_total") },
+              { value: "mean", label: t("srv.order_mean") },
+              { value: "calls", label: t("srv.order_calls") },
+            ]}
+          />
+        </div>
+        <Button onPress={() => void reload()} aria-label={t("srv.refresh_statements")}>
+          {t("srv.refresh")}
+        </Button>
+      </div>
+      {error !== null && <Alert>{errorText(t, error)}</Alert>}
+      {data && !data.available && (
+        <p className="max-w-prose">{t(reasons[data.reason] ?? "srv.stats_extension_missing")}</p>
+      )}
+      {data?.available && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <caption className="sr-only">{t("srv.statements")}</caption>
+            <thead>
+              <tr className="border-b border-line">
+                <th scope="col" className={th}>
+                  {t("srv.statement")}
+                </th>
+                <th scope="col" className={th}>
+                  {t("srv.database")}
+                </th>
+                <th scope="col" className={th}>
+                  {t("srv.calls")}
+                </th>
+                <th scope="col" className={th}>
+                  {t("srv.total_ms")}
+                </th>
+                <th scope="col" className={th}>
+                  {t("srv.mean_ms")}
+                </th>
+                <th scope="col" className={th}>
+                  {t("srv.rows")}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.statements.map((s, i) => (
+                <tr key={i} className="border-b border-line">
+                  <td className={`${td} max-w-xl`}>
+                    <Code>{s.query}</Code>
+                  </td>
+                  <td className={td}>{s.database}</td>
+                  <td className={td}>{intl.formatNumber(s.calls)}</td>
+                  <td className={td}>{ms(s.total_ms)}</td>
+                  <td className={td}>{ms(s.mean_ms)}</td>
+                  <td className={td}>{intl.formatNumber(s.rows)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Section>
+  );
+}
+
 export function ServerPage() {
   const t = useT();
   const { search } = useLocation();
@@ -572,7 +667,10 @@ export function ServerPage() {
       {error !== null && <Alert>{errorText(t, error)}</Alert>}
       {conn &&
         (canManageAccounts(session, connId) ? (
-          <Sessions key={`sessions:${connId}`} connection={connId} engine={engine} />
+          <>
+            <Sessions key={`sessions:${connId}`} connection={connId} engine={engine} />
+            <Statements key={`statements:${connId}`} connection={connId} engine={engine} />
+          </>
         ) : (
           <p className="mb-6 text-muted">{t("srv.sessions_hidden")}</p>
         ))}

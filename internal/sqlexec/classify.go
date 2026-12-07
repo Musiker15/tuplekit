@@ -303,6 +303,12 @@ func Classify(sql string, syn Syntax) Info {
 		if syn == MariaDB && (has("OUTFILE") || has("DUMPFILE")) {
 			info.Kind = Structure
 		}
+	case info.Keyword == "ANALYZE" && syn == MariaDB && k+1 < len(first) &&
+		first[k+1].Text != "TABLE" && first[k+1].Text != "NO_WRITE_TO_BINLOG" && first[k+1].Text != "LOCAL":
+		// MariaDB's ANALYZE <statement> runs the statement and reports its
+		// plan, like EXPLAIN ANALYZE; ANALYZE TABLE stays a structure change.
+		info.Kind = classifyAfterExplain(first[k+1:])
+		info.Returns = true
 	case info.Keyword == "DO" && syn == MariaDB:
 		// MariaDB's DO evaluates expressions and returns nothing.
 		info.Kind = Write
