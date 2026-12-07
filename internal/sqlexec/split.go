@@ -20,6 +20,15 @@ var ErrScript = errors.New("cannot read the SQL script")
 // the input as a stream, so the script can be larger than memory; a single
 // statement is limited to maxStatement bytes.
 func Split(r io.Reader, syn Syntax, maxStatement int, fn func(stmt string, line int) error) error {
+	return SplitIn(r, syn, maxStatement, Mode{}, fn)
+}
+
+// SplitIn splits a script for a session that starts in mode. A statement
+// that sets the mode to a plain value changes how the statements after it
+// are read; after any other change the default is read, and ClassifyAll
+// checks each piece in every mode the session may be in.
+func SplitIn(r io.Reader, syn Syntax, maxStatement int, mode Mode, fn func(stmt string, line int) error) error {
+	modes := []Mode{mode}
 	br := bufio.NewReaderSize(r, 64<<10)
 	var cur strings.Builder
 	line, start := 1, 0
@@ -47,9 +56,11 @@ func Split(r io.Reader, syn Syntax, maxStatement int, fn func(stmt string, line 
 		cur.Reset()
 		s := start
 		start = 0
-		if stmt == "" || Classify(stmt, syn).Empty {
+		if stmt == "" || ClassifyAll(stmt, syn, modes).Empty {
 			return nil
 		}
+		modes = ModesAfter(stmt, syn, modes)
+		mode = modes[0]
 		return fn(stmt, s)
 	}
 	for {
@@ -72,7 +83,7 @@ func Split(r io.Reader, syn Syntax, maxStatement int, fn func(stmt string, line 
 		if cur.Len() >= maxStatement {
 			return fmt.Errorf("%w: the statement on line %d is longer than %d bytes", ErrScript, start, maxStatement)
 		}
-		if start == 0 && !unicode.IsSpace(c) && c != ';' {
+		if start == 0 && !isSpace(c) && c != ';' {
 			start = line
 		}
 		if c == '\n' {
@@ -92,6 +103,13 @@ func Split(r io.Reader, syn Syntax, maxStatement int, fn func(stmt string, line 
 					cur.WriteRune(n)
 				}
 			case c == quote:
+				// A doubled quote stands for itself and keeps the string
+				// open, with its escape rules, as in skipQuoted.
+				if p, err := br.Peek(1); err == nil && rune(p[0]) == quote {
+					_, _ = br.Discard(1)
+					cur.WriteRune(quote)
+					continue
+				}
 				state = normal
 				leave()
 			}
@@ -140,14 +158,25 @@ func Split(r io.Reader, syn Syntax, maxStatement int, fn func(stmt string, line 
 			}
 			leave()
 			continue
+		case c == '[' && syn == MariaDB && mode.Brackets:
+			state, quote, backslash = quoted, ']', false
 		case c == '\'' || c == '"' || (c == '`' && syn == MariaDB):
 			state, quote = quoted, c
-			backslash = syn == MariaDB && c != '`'
+			switch {
+			case syn == MariaDB && c == '\'':
+				backslash = !mode.NoBackslashEscapes
+			case syn == MariaDB && c == '"':
+				backslash = !mode.NoBackslashEscapes && !mode.AnsiQuotes
+			default:
+				backslash = syn == Postgres && c == '\'' && mode.BackslashStrings
+			}
 			if syn == Postgres && c == '\'' && (last == 'E' || last == 'e') && !isWordPart(last2) {
 				backslash = true // E'...' escape string
 			}
 		case c == '-':
-			if p, err := br.Peek(1); err == nil && p[0] == '-' {
+			// MariaDB needs a space or a control character after "--", as in Tokens.
+			if p, _ := br.Peek(2); len(p) >= 1 && p[0] == '-' &&
+				(syn == Postgres || len(p) == 1 || p[1] <= ' ' || p[1] == 0x7f) {
 				state = lineComment
 			}
 		case c == '#' && syn == MariaDB:
@@ -181,22 +210,21 @@ func Split(r io.Reader, syn Syntax, maxStatement int, fn func(stmt string, line 
 			var t strings.Builder
 			t.WriteRune('$')
 			for {
-				p, err := br.Peek(1)
+				// Whole runes, so a tag such as $ä$ stays one tag.
+				r, _, err := br.ReadRune()
 				if err != nil {
 					break
 				}
-				r := rune(p[0])
 				if r == '$' {
-					_, _ = br.Discard(1)
 					t.WriteRune('$')
 					cur.WriteRune('$')
 					tag, state, tagEnd = t.String(), dollar, cur.Len()
 					break
 				}
-				if !isWordStart(r) && (t.Len() <= 1 || !unicode.IsDigit(r)) {
+				if r == unicode.ReplacementChar || !isWordStart(r) && (t.Len() <= 1 || !isDigit(r)) {
+					_ = br.UnreadRune()
 					break
 				}
-				_, _ = br.Discard(1)
 				t.WriteRune(r)
 				cur.WriteRune(r)
 			}

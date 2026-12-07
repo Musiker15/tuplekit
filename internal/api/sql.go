@@ -114,6 +114,74 @@ func serverStatementAllowed(rc *Req, t *target, info sqlexec.Info, at string) er
 	return nil
 }
 
+// checkEditorStatement refuses a classified statement that the role does
+// not allow or that needs a confirmation first.
+func checkEditorStatement(rc *Req, t *target, level authz.Level, info sqlexec.Info, in sqlRun) error {
+	rc.note("kind", info.Kind.String())
+	if info.Statements > 1 {
+		return &Error{Status: http.StatusUnprocessableEntity, Code: "multiple_statements", Field: "sql",
+			Message: "run one statement at a time"}
+	}
+	if level < neededLevel(info.Kind) {
+		return &Error{Status: http.StatusForbidden, Code: "statement_not_allowed",
+			Message: fmt.Sprintf("your role does not allow %s statements on this database", info.Kind)}
+	}
+	if err := serverStatementAllowed(rc, t, info, ""); err != nil {
+		return err
+	}
+	if info.Unbounded && !in.ConfirmUnbounded {
+		return &Error{Status: http.StatusUnprocessableEntity, Code: "confirm_unbounded", Field: "sql",
+			Message: info.Keyword + " without WHERE changes every row; confirm to run it"}
+	}
+	if in.DryRun && info.Kind == sqlexec.Structure && t.drv.DDLCommits() {
+		return &Error{Status: http.StatusUnprocessableEntity, Code: "dry_run_unsupported", Field: "dry_run",
+			Message: "this server commits structure changes at once, so they cannot be tried out"}
+	}
+	return nil
+}
+
+// execStatement runs one statement of the SQL editor or an SQL file, on
+// conn or the transaction q begun on it. The server refuses a second
+// statement in the text: PostgreSQL through the extended protocol,
+// MariaDB because its connections run without multi-statements.
+func execStatement(ctx context.Context, d driver.Driver, conn *sql.Conn, q interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}, stmt string) (int64, error) {
+	if e, ok := d.(driver.SingleStatementExecer); ok {
+		return e.ExecOne(ctx, conn, stmt)
+	}
+	r, err := q.ExecContext(ctx, stmt)
+	if err != nil {
+		return 0, err
+	}
+	return r.RowsAffected()
+}
+
+// lexMode reads the settings of a session that change how the server reads
+// strings: standard_conforming_strings on PostgreSQL, sql_mode on MariaDB.
+// A client character set other than UTF-8 reads bytes beyond ASCII
+// differently, so it is refused.
+func lexMode(ctx context.Context, q interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}, d driver.Driver) (sqlexec.Mode, error) {
+	var mode, charset string
+	query := "SELECT @@SESSION.sql_mode, @@SESSION.character_set_client"
+	if syntaxOf(d) == sqlexec.Postgres {
+		query = "SELECT current_setting('standard_conforming_strings'), current_setting('client_encoding')"
+	}
+	if err := q.QueryRowContext(ctx, query).Scan(&mode, &charset); err != nil {
+		return sqlexec.Mode{}, err
+	}
+	if !strings.HasPrefix(strings.ToLower(strings.ReplaceAll(charset, "-", "")), "utf8") {
+		return sqlexec.Mode{}, &Error{Status: http.StatusUnprocessableEntity, Code: "charset_unsupported",
+			Message: "the session uses the character set " + charset + "; Tuplekit needs UTF-8"}
+	}
+	if syntaxOf(d) == sqlexec.Postgres {
+		return sqlexec.Mode{BackslashStrings: mode != "on"}, nil
+	}
+	return sqlexec.ParseSQLMode(mode), nil
+}
+
 // editorTarget checks the connection and database of an editor request,
 // with the role level from editorLevel.
 func (a *API) editorTarget(r *http.Request, rc *Req, database, schema string) (*target, authz.Level, error) {
@@ -184,25 +252,8 @@ func (a *API) postSQL(w http.ResponseWriter, r *http.Request, rc *Req) error {
 	if info.Empty {
 		return invalid("sql", "enter a statement")
 	}
-	rc.note("kind", info.Kind.String())
-	if info.Statements > 1 {
-		return &Error{Status: http.StatusUnprocessableEntity, Code: "multiple_statements", Field: "sql",
-			Message: "run one statement at a time"}
-	}
-	if level < neededLevel(info.Kind) {
-		return &Error{Status: http.StatusForbidden, Code: "statement_not_allowed",
-			Message: fmt.Sprintf("your role does not allow %s statements on this database", info.Kind)}
-	}
-	if err := serverStatementAllowed(rc, t, info, ""); err != nil {
+	if err := checkEditorStatement(rc, t, level, info, in); err != nil {
 		return err
-	}
-	if info.Unbounded && !in.ConfirmUnbounded {
-		return &Error{Status: http.StatusUnprocessableEntity, Code: "confirm_unbounded", Field: "sql",
-			Message: info.Keyword + " without WHERE changes every row; confirm to run it"}
-	}
-	if in.DryRun && info.Kind == sqlexec.Structure && t.drv.DDLCommits() {
-		return &Error{Status: http.StatusUnprocessableEntity, Code: "dry_run_unsupported", Field: "dry_run",
-			Message: "this server commits structure changes at once, so they cannot be tried out"}
 	}
 	if in.DryRun {
 		rc.note("dry_run", true)
@@ -235,6 +286,21 @@ func (a *API) postSQL(w http.ResponseWriter, r *http.Request, rc *Req) error {
 	}
 	if err := t.drv.SessionTimeout(ctx, conn, timeout); err != nil {
 		return dbError(rc, err)
+	}
+	// The session's settings decide how the server reads strings; check the
+	// statement again the way this session reads it.
+	mode, err := lexMode(ctx, conn, t.drv)
+	var refused *Error
+	if errors.As(err, &refused) {
+		return refused
+	} else if err != nil {
+		return dbError(rc, err)
+	}
+	if real := sqlexec.ClassifyIn(in.SQL, syntaxOf(t.drv), mode); real != info {
+		info = real
+		if err := checkEditorStatement(rc, t, level, info, in); err != nil {
+			return err
+		}
 	}
 
 	qctx, qcancel := context.WithCancel(ctx)
@@ -308,7 +374,7 @@ func (a *API) runStatement(ctx context.Context, conn *sql.Conn, t *target, info 
 	var q queryer = conn
 	// Only reads and dry runs may be stopped early: stopping a write that
 	// returns rows would roll it back.
-	discardable := info.Kind == sqlexec.Read || in.DryRun
+	discardable := info.Kind == sqlexec.Read || in.DryRun || info.Discard
 	if discardable {
 		tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: info.Kind == sqlexec.Read})
 		if err != nil {
@@ -320,14 +386,11 @@ func (a *API) runStatement(ctx context.Context, conn *sql.Conn, t *target, info 
 	// Structure statements go through Query as well: some of them return
 	// rows (CHECK TABLE, ANALYZE TABLE on MariaDB).
 	if !info.Returns && info.Kind != sqlexec.Structure {
-		r, err := q.ExecContext(ctx, in.SQL)
+		n, err := execStatement(ctx, t.drv, conn, q, in.SQL)
 		if err != nil {
 			return nil, err
 		}
-		n, err := r.RowsAffected()
-		if err == nil {
-			res.Affected = &n
-		}
+		res.Affected = &n
 		return res, nil
 	}
 	rows, err := q.QueryContext(ctx, in.SQL)
@@ -366,7 +429,13 @@ func (a *API) runStatement(ctx context.Context, conn *sql.Conn, t *target, info 
 			if !ok {
 				continue
 			}
-			if utf8.RuneCountInString(s) > sqlgen.MaxCellChars {
+			// A plan in JSON is read as a whole, up to the result limit.
+			whole := (info.Keyword == "EXPLAIN" || info.Keyword == "ANALYZE") && len(vals) == 1
+			switch {
+			case whole && len(s) > maxSQLResultBytes:
+				s = strings.ToValidUTF8(s[:maxSQLResultBytes], "")
+				res.Truncated = append(res.Truncated, [2]int{len(res.Rows), i})
+			case !whole && utf8.RuneCountInString(s) > sqlgen.MaxCellChars:
 				s = string([]rune(s)[:sqlgen.MaxCellChars])
 				res.Truncated = append(res.Truncated, [2]int{len(res.Rows), i})
 			}

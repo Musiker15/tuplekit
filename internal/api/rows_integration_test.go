@@ -47,7 +47,8 @@ func startServerWith(t *testing.T, image string, opts ...testcontainers.Containe
 		c, err = mariadb.Run(ctx, image, append([]testcontainers.ContainerCustomizer{mariadb.WithDatabase("sample"),
 			mariadb.WithUsername("app"), mariadb.WithPassword("app-pw")}, opts...)...)
 	} else {
-		c, err = postgres.Run(ctx, image, postgres.WithDatabase("sample"), postgres.WithUsername("app"), postgres.WithPassword("app-pw"), postgres.BasicWaitStrategies())
+		c, err = postgres.Run(ctx, image, append([]testcontainers.ContainerCustomizer{postgres.WithDatabase("sample"),
+			postgres.WithUsername("app"), postgres.WithPassword("app-pw"), postgres.BasicWaitStrategies()}, opts...)...)
 	}
 	testcontainers.CleanupContainer(t, c)
 	if err != nil {

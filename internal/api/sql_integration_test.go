@@ -6,22 +6,27 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Musiker15/tuplekit/internal/authz"
 	"github.com/Musiker15/tuplekit/internal/data"
 	"github.com/Musiker15/tuplekit/internal/driver"
+	"github.com/Musiker15/tuplekit/internal/sqlgen"
 )
 
 type sqlAnswer struct {
-	Kind     string      `json:"kind"`
-	Columns  []sqlColumn `json:"columns"`
-	Rows     [][]*string `json:"rows"`
-	HasMore  bool        `json:"has_more"`
-	Affected *int64      `json:"affected"`
-	DryRun   bool        `json:"dry_run"`
+	Kind      string      `json:"kind"`
+	Columns   []sqlColumn `json:"columns"`
+	Rows      [][]*string `json:"rows"`
+	HasMore   bool        `json:"has_more"`
+	Affected  *int64      `json:"affected"`
+	DryRun    bool        `json:"dry_run"`
+	Truncated [][2]int    `json:"truncated"`
 }
 
 func TestSQLEditorAgainstRealServers(t *testing.T) {
@@ -93,6 +98,96 @@ func TestSQLEditorAgainstRealServers(t *testing.T) {
 					return "<null>"
 				}
 				return *n
+			}
+
+			// Query plans: EXPLAIN in JSON comes back whole, and a measured
+			// DELETE without WHERE asks first.
+			explain := "EXPLAIN (FORMAT JSON) SELECT * FROM t a JOIN t b ON a.id = b.id JOIN t c ON c.id = b.id JOIN t d ON d.id = c.id"
+			if !pg {
+				explain = "EXPLAIN FORMAT=JSON SELECT * FROM t a JOIN t b ON a.id = b.id JOIN t c ON c.id = b.id JOIN t d ON d.id = c.id"
+			}
+			if a := ok(run(admin, explain, nil)); len(a.Rows) != 1 || a.Rows[0][0] == nil || !json.Valid([]byte(*a.Rows[0][0])) {
+				t.Fatalf("plan: %+v", a)
+			}
+			// A plan longer than a cell may be stays whole.
+			parts := make([]string, 40)
+			for i := range parts {
+				parts[i] = "SELECT id, note FROM t WHERE id = " + strconv.Itoa(i)
+			}
+			big := "EXPLAIN (FORMAT JSON) " + strings.Join(parts, " UNION ALL ")
+			if !pg {
+				big = "EXPLAIN FORMAT=JSON " + strings.Join(parts, " UNION ALL ")
+			}
+			if a := ok(run(admin, big, nil)); len(a.Rows) != 1 || len(*a.Rows[0][0]) <= sqlgen.MaxCellChars ||
+				!json.Valid([]byte(*a.Rows[0][0])) || len(a.Truncated) != 0 {
+				t.Fatalf("long plan: %d characters, truncated %v", len(*a.Rows[0][0]), a.Truncated)
+			}
+			measure := "EXPLAIN (FORMAT JSON, ANALYZE) DELETE FROM t"
+			if !pg {
+				measure = "ANALYZE FORMAT=JSON DELETE FROM t"
+			}
+			if r := run(admin, measure, map[string]any{"dry_run": true}); r.code() != "confirm_unbounded" {
+				t.Fatalf("measured delete without WHERE: %d %s", r.Code, r.Body.String())
+			}
+			// Both servers read U+00A0 as part of an identifier, so
+			// " where" is an alias and the change touches every row.
+			nbsp := "UPDATE t  where SET id = id + 10"
+			if r := run(admin, nbsp, nil); r.code() != "confirm_unbounded" {
+				t.Fatalf("alias after U+00A0: %d %s", r.Code, r.Body.String())
+			}
+			if a := ok(run(admin, nbsp, map[string]any{"confirm_unbounded": true, "dry_run": true})); a.Affected == nil || *a.Affected != 3 {
+				t.Fatalf("alias after U+00A0, rows: %+v", a)
+			}
+			if !pg {
+				// EXPLAIN of a change runs rolled back, not read-only, so
+				// MariaDB answers instead of refusing.
+				if a := ok(run(admin, "EXPLAIN FORMAT=JSON DELETE FROM t WHERE id = 1", nil)); len(a.Rows) != 1 {
+					t.Fatalf("explain delete: %+v", a)
+				}
+				if note(1) == "<gone>" {
+					t.Fatal("EXPLAIN deleted a row")
+				}
+				// ANALYZE TABLES is a structure change, also for a Viewer.
+				if r := run(viewer, "ANALYZE TABLES t PERSISTENT FOR ALL", nil); r.code() != "statement_not_allowed" {
+					t.Fatalf("analyze tables: %d %s", r.Code, r.Body.String())
+				}
+				// A versioned comment that an older server skips must not
+				// make a write look like a read.
+				if r := run(viewer, "/*!999999 SELECT */ DELETE FROM t WHERE id = 1", nil); r.code() != "statement_not_allowed" {
+					t.Fatalf("versioned comment: %d %s", r.Code, r.Body.String())
+				}
+				// The server skips one nested comment inside a skipped
+				// versioned comment and runs what follows it.
+				refused := func(r resp) bool {
+					return r.code() == "statement_not_allowed" || r.code() == "server_statement_not_allowed"
+				}
+				for _, sql := range []string{
+					"/*!999999 /* x */ SELECT 1 */ DROP TABLE t",
+					"/*M!999999 /* x */ SELECT 1 */ DROP TABLE t",
+					"/*!999999 /* x */ SELECT 1 */ SET GLOBAL max_connections = 77",
+					"SELECT * FROM t WHERE id = 1--1 INTO OUTFILE '/tmp/tk-outfile'",
+				} {
+					if r := run(viewer, sql, nil); !refused(r) {
+						t.Fatalf("%s: %d %s", sql, r.Code, r.Body.String())
+					}
+				}
+				var maxConn int
+				if err := s.admin.QueryRowContext(ctx, "SELECT @@global.max_connections").Scan(&maxConn); err != nil || maxConn == 77 || note(1) == "<gone>" {
+					t.Fatalf("a nested comment got through: max_connections %d, row %s, %v", maxConn, note(1), err)
+				}
+				// Both changes touch every row, so they ask first.
+				for _, sql := range []string{
+					"UPDATE t SET note = 'x' /*!999999 /* x */ WHERE id = 1 */",
+					"UPDATE t 1where SET note = 'x'",
+				} {
+					if r := run(admin, sql, nil); r.code() != "confirm_unbounded" {
+						t.Fatalf("%s: %d %s", sql, r.Code, r.Body.String())
+					}
+				}
+				// A string function named like a change still shows its plan.
+				if a := ok(run(viewer, "EXPLAIN FORMAT=JSON SELECT REPLACE(note, 'o', '0'), INSERT(note, 1, 1, 'x') FROM t", nil)); a.Kind != "read" {
+					t.Fatalf("explain with string functions: %+v", a)
+				}
 			}
 
 			// Reading: text values, NULL, binary as hex, dates without time.

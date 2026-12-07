@@ -43,6 +43,42 @@ func (a *API) getServerSessions(w http.ResponseWriter, r *http.Request, rc *Req)
 	return nil
 }
 
+// getServerStatements lists the statements that cost the server most. Like
+// the sessions, it shows statements of every user, so it needs the
+// Developer role on the whole connection (ADR 0006).
+func (a *API) getServerStatements(w http.ResponseWriter, r *http.Request, rc *Req) error {
+	ctx, cancel := context.WithTimeout(r.Context(), introspectionTimeout)
+	defer cancel()
+	q := r.URL.Query()
+	t, db, err := a.wholeConnectionTarget(ctx, r, rc, q.Get("database"))
+	if err != nil {
+		return err
+	}
+	order := q.Get("order")
+	switch order {
+	case "":
+		order = driver.OrderTotal
+	case driver.OrderTotal, driver.OrderMean, driver.OrderCalls:
+	default:
+		return invalid("order", "order is total, mean or calls")
+	}
+	sr, ok := t.drv.(driver.StatementReader)
+	if !ok {
+		return errNotFound
+	}
+	list, err := sr.TopStatements(ctx, db, order, 50)
+	if reason, missing := driver.IsNoStatementStats(err); missing {
+		writeJSON(w, http.StatusOK, map[string]any{"available": false, "reason": reason, "database": t.database,
+			"statements": []driver.StatementStat{}})
+		return nil
+	}
+	if err != nil {
+		return dbError(rc, err)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"available": true, "reason": "", "database": t.database, "statements": list})
+	return nil
+}
+
 // sessionIDPattern accepts the numeric ids both servers use.
 var sessionIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
 

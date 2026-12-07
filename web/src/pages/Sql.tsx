@@ -7,6 +7,7 @@ import { Form, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { useLocation, useSearchParams } from "react-router";
 import { ApiError, api, call, type Schemas } from "../api/client";
 import { DataGrid, type GridRow } from "../components/DataGrid";
+import { PlanView } from "../components/PlanView";
 import { type Engine, SqlEditor } from "../components/SqlEditor";
 import { ScriptRunner } from "../components/Transfer";
 import {
@@ -24,6 +25,7 @@ import {
 import { type MessageId, useT } from "../i18n";
 import { errorText } from "../lib/errors";
 import type { SqlStart } from "../lib/explore";
+import { explainSql, parsePlan, type PlanNode } from "../lib/plan";
 import { useLoad } from "../lib/useLoad";
 
 type SQLResult = Schemas["SQLResult"];
@@ -347,10 +349,13 @@ function SqlTab({
   const [running, setRunning] = useState<string | null>(null);
   const [result, setResult] = useState<SQLResult | null>(null);
   const [error, setError] = useState<ApiError | unknown>(null);
-  const [confirm, setConfirm] = useState(false);
+  // Which run asked to confirm UPDATE or DELETE without WHERE.
+  const [confirm, setConfirm] = useState<"" | "run" | "plan" | "analyze">("");
   const [saveOpen, setSaveOpen] = useState(false);
+  // The plan of the last "Show plan" or "Run and measure".
+  const [plan, setPlan] = useState<{ node: PlanNode | null; analyzed: boolean } | null>(null);
 
-  const run = async (confirmUnbounded = false) => {
+  const run = async (confirmUnbounded = false, explain: "" | "plan" | "analyze" = "") => {
     if (!ready || running) return;
     const queryId = crypto.randomUUID();
     setRunning(queryId);
@@ -362,21 +367,34 @@ function SqlTab({
           body: {
             database: target.d,
             schema: target.s || undefined,
-            sql: sqlRef.current,
+            sql: explain
+              ? explainSql(sqlRef.current, engine, explain === "analyze")
+              : sqlRef.current,
             limit: Number(limit),
             timeout_seconds: Number(timeout),
-            dry_run: dryRun,
+            // Measuring never keeps a change: it runs rolled back.
+            dry_run: dryRun || explain === "analyze",
             confirm_unbounded: confirmUnbounded,
             query_id: queryId,
           },
         }),
       );
-      setResult(r);
+      if (explain) {
+        // The plan is the JSON text in the first cell.
+        const cell = r.rows[0]?.[0] ?? "";
+        const node = parsePlan(cell, engine);
+        setPlan({ node, analyzed: explain === "analyze" });
+        setResult(r.rows.length > 0 && node ? { ...r, columns: [], rows: [] } : r);
+      } else {
+        setPlan(null);
+        setResult(r);
+      }
     } catch (e) {
       if (e instanceof ApiError && e.code === "confirm_unbounded") {
-        setConfirm(true);
+        setConfirm(explain || "run");
       } else {
         setResult(null);
+        setPlan(null);
         setError(e);
       }
     } finally {
@@ -414,6 +432,12 @@ function SqlTab({
           isDisabled={!ready || running !== null}
         >
           {t("sql.run")}
+        </Button>
+        <Button onPress={() => void run(false, "plan")} isDisabled={!ready || running !== null}>
+          {t("plan.show")}
+        </Button>
+        <Button onPress={() => void run(false, "analyze")} isDisabled={!ready || running !== null}>
+          {t("plan.analyze")}
         </Button>
         {running !== null && <Button onPress={() => void cancel()}>{t("sql.cancel")}</Button>}
         <SelectField
@@ -456,6 +480,12 @@ function SqlTab({
           )}
         </Alert>
       )}
+      {plan &&
+        (plan.node ? (
+          <PlanView plan={plan.node} analyzed={plan.analyzed} />
+        ) : (
+          <Alert tone="warning">{t("plan.unreadable")}</Alert>
+        ))}
       {result && result.columns.length > 0 && (
         <>
           <DataGrid
@@ -472,19 +502,24 @@ function SqlTab({
         </>
       )}
 
-      <DialogFrame isOpen={confirm} onOpenChange={setConfirm} title={t("sql.confirm_title")}>
+      <DialogFrame
+        isOpen={confirm !== ""}
+        onOpenChange={(o) => !o && setConfirm("")}
+        title={t("sql.confirm_title")}
+      >
         <p className="mb-4">{t("sql.confirm_text")}</p>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="danger"
             onPress={() => {
-              setConfirm(false);
-              void run(true);
+              const again = confirm;
+              setConfirm("");
+              void run(true, again === "run" ? "" : again);
             }}
           >
             {t("sql.confirm_run")}
           </Button>
-          <Button onPress={() => setConfirm(false)}>{t("common.cancel")}</Button>
+          <Button onPress={() => setConfirm("")}>{t("common.cancel")}</Button>
         </div>
       </DialogFrame>
       <SaveDialog

@@ -427,3 +427,14 @@ func QueryTableColumns(ctx context.Context, db *sql.DB, query string, args ...an
 	}
 	return out, rows.Err()
 }
+
+// SingleStatementExecer runs one statement from the SQL editor or an SQL
+// file so that the server refuses a second statement in the same text.
+// PostgreSQL needs it: database/sql sends a statement without arguments over
+// the simple protocol, which runs any number of statements. MariaDB
+// connections run without multi-statements, so a plain ExecContext does.
+type SingleStatementExecer interface {
+	// ExecOne runs query on conn, also inside a transaction begun on it,
+	// and returns the rows it changed.
+	ExecOne(ctx context.Context, conn *sql.Conn, query string) (int64, error)
+}

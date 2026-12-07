@@ -35,11 +35,60 @@ and MariaDB runs code inside `/*! ... */` comments.
   PL/pgSQL can run anything; MariaDB's `DO` only evaluates expressions and
   stays a data change. Both added on 2026-12-07; before, `DO` counted as a
   data change on PostgreSQL too.
+- MariaDB's `ANALYZE [FORMAT=JSON] SELECT|INSERT|UPDATE|DELETE|...` runs
+  the statement like `EXPLAIN ANALYZE` and counts the same way; every other
+  `ANALYZE`, such as `ANALYZE TABLE(S)`, stays a structure change. Under
+  `EXPLAIN ANALYZE` an `UPDATE` or `DELETE` without `WHERE` asks first, as
+  it does on its own. MariaDB's `EXPLAIN` of a change runs in a
+  transaction that is rolled back, because MariaDB refuses it read-only.
+- A versioned executable comment (`/*!99999 ... */`) runs only on servers
+  from that version on. The classifier reads such statements once with and
+  once without these comments and keeps the stronger result, so
+  `/*!999999 SELECT */ DROP TABLE t` is a structure change. Added on
+  2026-12-07; before, the comment always counted as code.
+- Where MariaDB skips a versioned comment, it lets one more comment nest
+  inside it, and the code after that runs. A comment inside an executable
+  comment therefore makes the statement a structure change for the whole
+  server. The lexer follows MariaDB in two more places: `--` starts a
+  comment only before a space or a control character (`1--1` is a
+  subtraction), and a word that starts with digits, such as `1where`, is
+  one identifier, while `1e5where` is a number and `WHERE`. For both
+  engines, every character from U+0080 on, the no-break space U+00A0
+  included, belongs to an unquoted identifier, and only ASCII whitespace
+  separates words. Backticks quote names only on MariaDB. A word after
+  `.` is a name on both engines, as is a word after `AS` on PostgreSQL; on
+  MariaDB `$` starts a name and `@x.y` is one user variable. So
+  `RETURNING a AS where` or `@x.where` do not pass for a `WHERE`. Added on
+  2026-12-07 after a review found these gaps.
+- How a server reads strings depends on the session: MariaDB's `sql_mode`
+  with `NO_BACKSLASH_ESCAPES` or `ANSI_QUOTES`, PostgreSQL's
+  `standard_conforming_strings`. The editor and the file import read these
+  settings from their session and classify in that mode. A statement that
+  names one of the settings is read in every mode. The import follows a
+  plain `SET` of the setting to a string, so a `mariadb-dump` file reads as
+  before. No text shows every change, though: a function may call
+  `set_config`, a prepared statement may set `sql_mode`. On PostgreSQL any
+  function may do that, so before each statement whose rights differ
+  between modes, or that holds bytes beyond ASCII, the import reads the
+  setting from its session again and checks the statement in that mode. On
+  MariaDB only a structure change can (routines restore `sql_mode` and the
+  character set), so the import reads the setting again after each one and
+  checks every statement in it. A session whose client character set is
+  not UTF-8 is refused: GBK reads bytes beyond ASCII differently, and
+  MariaDB's `swe7` even reads `{` and `}` as letters.
+- On PostgreSQL an SQL file runs in one transaction, so it may not begin or
+  end one (`BEGIN`, `COMMIT`, `ROLLBACK`); `COMMIT` would save half of it.
+- `EXPLAIN` and `ANALYZE` are judged by the statement they explain, after
+  their options. String functions named `REPLACE()` or `INSERT()` and a
+  `FOR UPDATE` clause do not turn a query into a change.
 - Reads run in a read-only transaction, so the server rejects writes hidden in
   functions. `EXPLAIN ANALYZE` and `WITH` count as writes when they contain one.
 - One statement per request. The classifier counts statements, and the drivers
-  refuse a second one as well (PostgreSQL uses the extended protocol, MariaDB
-  runs without multi-statements).
+  refuse a second one as well: MariaDB runs without multi-statements, and on
+  PostgreSQL every statement goes over the extended protocol. database/sql
+  sends a statement without arguments over the simple protocol, which runs
+  any number of statements in one text; until 2026-12-07 changes in the
+  editor and the import went that way.
 - `UPDATE` and `DELETE` without `WHERE` run only after a confirmation.
 - A dry run executes the statement in a transaction that is rolled back. It is
   refused for structure changes on MariaDB, which commits them at once.

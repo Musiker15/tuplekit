@@ -445,40 +445,28 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 	rc.note("sha256", hex.EncodeToString(hash.Sum(nil)))
 
 	syn := syntaxOf(t.drv)
-	read := func(fn func(stmt string, line int) error) error {
+	read := func(mode sqlexec.Mode, fn func(stmt string, line int) error) error {
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return err
 		}
-		return sqlexec.Split(f, syn, maxScriptStmt, fn)
+		return sqlexec.SplitIn(f, syn, maxScriptStmt, mode, fn)
 	}
 	// Pass 1: check every statement before anything runs.
+	// A statement may change how the session reads strings for the ones
+	// after it; modes tracks how the session may read them.
 	total := 0
 	var preview strings.Builder
-	err = read(func(stmt string, line int) error {
-		info := sqlexec.Classify(stmt, syn)
-		at := fmt.Sprintf("line %d: ", line)
-		switch {
-		case info.Statements != 1:
-			return &Error{Status: http.StatusUnprocessableEntity, Code: "import_invalid", Message: at + "cannot separate this statement"}
-		case strings.HasPrefix(stmt, `\`):
-			return &Error{Status: http.StatusUnprocessableEntity, Code: "script_unsupported", Message: at + "psql commands such as \\connect are not supported"}
-		case info.Keyword == "COPY" && strings.Contains(strings.ToUpper(stmt), "STDIN"):
-			return &Error{Status: http.StatusUnprocessableEntity, Code: "script_unsupported", Message: at + "COPY ... FROM stdin is not supported; export with pg_dump --inserts"}
-		case level < neededLevel(info.Kind):
-			return &Error{Status: http.StatusForbidden, Code: "statement_not_allowed",
-				Message: at + fmt.Sprintf("your role does not allow %s statements on this database", info.Kind)}
-		case info.Unbounded && !confirm:
-			return &Error{Status: http.StatusUnprocessableEntity, Code: "confirm_unbounded", Message: at + info.Keyword + " without WHERE changes every row; confirm to run the file"}
-		}
-		if err := serverStatementAllowed(rc, t, info, at); err != nil {
-			return err
-		}
-		if preview.Len() < 4000 {
-			preview.WriteString(truncate(stmt, 4000-preview.Len()) + ";\n")
-		}
-		total++
-		return nil
-	})
+	check := func(start sqlexec.Mode) error {
+		total = 0
+		preview.Reset()
+		modes := []sqlexec.Mode{start}
+		return read(start, func(stmt string, line int) error {
+			info := sqlexec.ClassifyAll(stmt, syn, modes)
+			modes = sqlexec.ModesAfter(stmt, syn, modes)
+			return checkScriptStatement(rc, t, level, confirm, stmt, line, info, &preview, &total)
+		})
+	}
+	err = check(sqlexec.Mode{})
 	rc.Statement = preview.String()
 	rc.note("statements", total)
 	if err != nil {
@@ -509,6 +497,22 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 	if err := t.drv.SessionTimeout(ctx, conn, transferTimeout); err != nil {
 		return dbError(rc, err)
 	}
+	// Check the file again the way this session reads strings.
+	mode, err := lexMode(ctx, conn, t.drv)
+	var refused *Error
+	if errors.As(err, &refused) {
+		return refused
+	} else if err != nil {
+		return dbError(rc, err)
+	}
+	if mode != (sqlexec.Mode{}) {
+		err := check(mode)
+		rc.Statement = preview.String()
+		rc.note("statements", total)
+		if err != nil {
+			return bodyError(err)
+		}
+	}
 	qctx, qcancel := context.WithCancel(ctx)
 	defer qcancel()
 	if queryID != "" {
@@ -534,8 +538,38 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 		exec = tx
 	}
 	done := 0
-	err = read(func(stmt string, line int) error {
-		if _, err := exec.ExecContext(qctx, stmt); err != nil {
+	var live interface {
+		QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	} = conn
+	if tx != nil {
+		live = tx
+	}
+	// An earlier statement may have changed how the session reads text in
+	// ways no text shows. On MariaDB only a structure change can do that
+	// (SET, PREPARE, EXECUTE; routines restore sql_mode and the character
+	// set), so the live mode is read again after one and every statement is
+	// checked in it. On PostgreSQL any function may call set_config, so the
+	// live mode is read before each statement whose rights depend on it.
+	stale, now := false, mode
+	err = read(mode, func(stmt string, line int) error {
+		mariadb := syn == sqlexec.MariaDB
+		sensitive := !mariadb && sqlexec.LexSensitive(stmt, syn)
+		if mariadb && stale || sensitive {
+			var lerr error
+			if now, lerr = lexMode(qctx, live, t.drv); lerr != nil {
+				return lerr
+			}
+		}
+		info := sqlexec.ClassifyIn(stmt, syn, now)
+		if mariadb || sensitive {
+			var ignored strings.Builder
+			var n int
+			if err := checkScriptStatement(rc, t, level, confirm, stmt, line, info, &ignored, &n); err != nil {
+				return err
+			}
+		}
+		stale = info.Kind == sqlexec.Structure
+		if _, err := execStatement(qctx, t.drv, conn, exec, stmt); err != nil {
 			return fmt.Errorf("line %d: %w", line, err)
 		}
 		done++
@@ -555,6 +589,10 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 			rc.Result = "cancelled"
 			return &Error{Status: http.StatusConflict, Code: "query_cancelled", Message: "the file was stopped; nothing was saved"}
 		}
+		// A statement refused in the live check: nothing was saved.
+		if errors.As(err, &refused) {
+			return refused
+		}
 		return dbError(rc, err)
 	}
 	if tx == nil {
@@ -562,4 +600,58 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"statements": total, "executed": done})
 	return nil
+}
+
+// checkScriptStatement refuses a statement of an SQL file that cannot be
+// run as it is or that the role does not allow, and adds it to the preview.
+func checkScriptStatement(rc *Req, t *target, level authz.Level, confirm bool, stmt string, line int,
+	info sqlexec.Info, preview *strings.Builder, total *int) error {
+	at := fmt.Sprintf("line %d: ", line)
+	switch {
+	case info.Statements != 1:
+		return &Error{Status: http.StatusUnprocessableEntity, Code: "import_invalid", Message: at + "cannot separate this statement"}
+	case strings.HasPrefix(stmt, `\`):
+		return &Error{Status: http.StatusUnprocessableEntity, Code: "script_unsupported", Message: at + "psql commands such as \\connect are not supported"}
+	case info.Keyword == "COPY" && strings.Contains(strings.ToUpper(stmt), "STDIN"):
+		return &Error{Status: http.StatusUnprocessableEntity, Code: "script_unsupported", Message: at + "COPY ... FROM stdin is not supported; export with pg_dump --inserts"}
+	case level < neededLevel(info.Kind):
+		return &Error{Status: http.StatusForbidden, Code: "statement_not_allowed",
+			Message: at + fmt.Sprintf("your role does not allow %s statements on this database", info.Kind)}
+	case info.Unbounded && !confirm:
+		return &Error{Status: http.StatusUnprocessableEntity, Code: "confirm_unbounded", Message: at + info.Keyword + " without WHERE changes every row; confirm to run the file"}
+	case !t.drv.DDLCommits() && endsTransaction(stmt):
+		return &Error{Status: http.StatusUnprocessableEntity, Code: "script_unsupported", Message: at + "the file runs in one transaction, so it may not begin or end one"}
+	}
+	if err := serverStatementAllowed(rc, t, info, at); err != nil {
+		return err
+	}
+	if preview.Len() < 4000 {
+		preview.WriteString(truncate(stmt, 4000-preview.Len()) + ";\n")
+	}
+	*total++
+	return nil
+}
+
+// endsTransaction tells whether a PostgreSQL statement begins or ends a
+// transaction. A file runs in one transaction; COMMIT inside it would save
+// half the file, ROLLBACK would drop what ran before.
+func endsTransaction(stmt string) bool {
+	toks := sqlexec.Tokens(stmt, sqlexec.Postgres)
+	if len(toks) == 0 {
+		return false
+	}
+	switch toks[0].Text {
+	case "BEGIN", "START", "COMMIT", "END", "ABORT":
+		return true
+	case "ROLLBACK":
+		// ROLLBACK [WORK | TRANSACTION] TO SAVEPOINT stays inside.
+		i := 1
+		if i < len(toks) && (toks[i].Text == "WORK" || toks[i].Text == "TRANSACTION") {
+			i++
+		}
+		return i >= len(toks) || toks[i].Text != "TO"
+	case "PREPARE":
+		return len(toks) > 1 && toks[1].Text == "TRANSACTION"
+	}
+	return false
 }

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Query plans in the SQL editor: "Show plan" draws the plan of a statement
+  as a diagram with each step's share of the cost, "Run and measure" adds
+  the measured time and rows, and a table shows the same steps. The server
+  overview lists the costliest statements from `pg_stat_statements` or
+  MariaDB's `performance_schema`, by total time, time per call or calls.
+
 - Backups: logical backups of a database with `pg_dump` or `mariadb-dump`
   as background jobs, with progress and a stop button. Files are stored
   encrypted with a key per file. They can be downloaded and restored after
@@ -86,6 +92,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   grants of roles and on shared objects, `COPY` or `LOAD` with server files
   or programs) now need the Developer role on the whole connection. A
   Developer of one PostgreSQL database could run them before.
+- A MariaDB versioned comment such as `/*!999999 SELECT */` in front of a
+  change no longer makes it count as a read in the SQL editor. The
+  classifier reads such statements with and without these comments and
+  keeps the stronger result.
+- A comment nested in a MariaDB executable comment, a `--` without a space
+  after it, words such as `1where` and a no-break space before `WHERE` no
+  longer hide a change from the SQL editor either. A statement with a
+  nested comment needs the Developer role on the whole connection.
+- Names that look like keywords no longer pass for a `WHERE`: a word
+  after `.`, a label after `AS` on PostgreSQL, and `$where` or `@x.where`
+  on MariaDB. `UPDATE (t) SET ...` asks first again.
+- The SQL editor and the file import read strings the way their session
+  does. A server or account with `NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES`,
+  `MSSQL` or `standard_conforming_strings = off` could hide `INTO OUTFILE`
+  or a missing `WHERE` inside what looked like a string. The import reads
+  the setting again before each statement where it matters, and sessions
+  that do not use UTF-8 are refused.
+- An SQL file for PostgreSQL may no longer begin or end a transaction. It
+  runs in one, and a `COMMIT` in it saved half the file even when a later
+  statement failed.
+- On PostgreSQL, changes in the SQL editor and the file import ran over
+  the simple protocol, which runs every statement in one text. They now go
+  over the extended protocol, which refuses a second one.
+- SQL files are split the way the classifier reads them: a doubled quote
+  in a string with backslash escapes keeps the string open, MariaDB's `--`
+  needs a space after it, dollar tags may contain any letter, and a `SET`
+  of the string mode changes how the rest of the file is read.
 - `DO` blocks on PostgreSQL need the Developer role on the whole
   connection. They counted as data changes, so an Editor could run DDL
   inside one.

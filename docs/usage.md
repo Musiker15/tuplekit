@@ -299,8 +299,17 @@ happens on the database server.
   transaction keeps its locks. "End session" closes the session and rolls
   back its transaction. Both ask for confirmation, on a production
   connection also with your passkey or a TOTP code.
-- Sessions and locks need the Owner, Admin or Developer role on the whole
-  connection, because they show the statements of every user. Sizes of
+- "Statements" lists the 50 statements that cost the server most, ordered
+  by total time, time per call or calls: PostgreSQL's `pg_stat_statements`
+  (the extension in the connection's database and in
+  `shared_preload_libraries`) or MariaDB's `performance_schema` (switched
+  on in the server's configuration). Without them the section says what is
+  missing. Without the role `pg_read_all_stats`, PostgreSQL shows the
+  statements of other accounts as "insufficient privilege"; MariaDB's
+  account needs `SELECT` on `performance_schema`. Rows are the rows returned
+  and changed.
+- Sessions, locks and statements need the Owner, Admin or Developer role on
+  the whole connection, because they show the statements of every user. Sizes of
   databases and of their largest tables are shown for every database you can
   see.
 - The database account of the connection limits what the server reports:
@@ -444,6 +453,26 @@ the connection still apply on top of your role. The reasons are in
 - Each statement runs on its own database connection, which is closed
   afterwards. Settings such as `SET search_path` or temporary tables do not
   carry over to the next statement.
+
+### Query plans
+
+"Show plan" runs `EXPLAIN` for the statement (PostgreSQL `EXPLAIN (FORMAT
+JSON)`, MariaDB `EXPLAIN FORMAT=JSON`) and shows the plan as a diagram: each
+step with the table or index it uses, its estimated cost and rows, and a bar
+for its share of the cost. "Run and measure" runs the statement with
+`EXPLAIN ANALYZE` (MariaDB `ANALYZE FORMAT=JSON`) and adds the measured rows
+and time; the bars then show where the time goes, each step without the
+steps below it. The Table tab lists the same steps with their level, for
+screen readers and keyboard use.
+
+"Run and measure" really runs the statement, so it needs the role the
+statement needs, and an `UPDATE` or `DELETE` without `WHERE` asks first. It
+always runs in a transaction that is rolled back, so nothing it changes
+stays (MariaDB cannot roll back structure changes, so those are refused).
+On MariaDB, "Show plan" for an `INSERT`, `UPDATE` or `DELETE` also runs in a
+rolled-back transaction, because MariaDB refuses it in a read-only one. On
+MariaDB before 11 the plan has no cost, so the bars follow the estimated
+rows. A plan that cannot be read is shown as the server returned it.
 
 ### Tabs, history and saved queries
 
