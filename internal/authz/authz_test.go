@@ -2,7 +2,10 @@
 
 package authz
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestInstancePermissions(t *testing.T) {
 	cases := []struct {
@@ -128,6 +131,32 @@ func TestDatabaseAndSchemaVisibility(t *testing.T) {
 		}
 		if got := p.CanSeeSchema(c.conn, c.db, c.schema); got != c.schema_ {
 			t.Errorf("CanSeeSchema(%s,%s,%s) = %v", c.conn, c.db, c.schema, got)
+		}
+	}
+}
+
+func TestVisibleSchemas(t *testing.T) {
+	p := Principal{Assignments: []Assignment{
+		{Role: Viewer, ConnectionID: "c1", Database: "shop", Schema: "public"},
+		{Role: Developer, ConnectionID: "c1", Database: "shop", Schema: "sales"},
+		{Role: Editor, ConnectionID: "c1", Database: "shop", Schema: "public"},
+		{Role: Viewer, ConnectionID: "c1", Database: "crm"},
+		{Role: Viewer, ConnectionID: "c2", Database: "shop", Schema: "hr"},
+		{Role: Auditor},
+	}}
+	if got := p.VisibleSchemas("c1", "shop"); !slices.Equal(got, []string{"public", "sales"}) {
+		t.Errorf("schema roles: %v", got)
+	}
+	if got := p.VisibleSchemas("c1", "crm"); got != nil {
+		t.Errorf("a role on the database shows every schema: %v", got)
+	}
+	if got := p.VisibleSchemas("c1", "other"); got == nil || len(got) != 0 {
+		t.Errorf("no role shows no schema: %v", got)
+	}
+	// Each listed schema is one CanSeeSchema allows, and only those.
+	for _, s := range []string{"public", "sales", "hr", "x"} {
+		if slices.Contains(p.VisibleSchemas("c1", "shop"), s) != p.CanSeeSchema("c1", "shop", s) {
+			t.Errorf("schema %s differs from CanSeeSchema", s)
 		}
 	}
 }

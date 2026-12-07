@@ -167,13 +167,15 @@ var relkinds = map[string]string{
 	"m": driver.ObjectMaterializedView, "f": driver.ObjectForeignTable,
 }
 
-// Objects implements driver.Driver.
+// Objects implements driver.Driver. Partitions are left out, since a table
+// can have thousands; the page of a partitioned table lists them, and a
+// search for a partition's exact name finds it.
 func (Driver) Objects(ctx context.Context, db *sql.DB, _, schema, query string) ([]driver.Object, error) {
 	rows, err := db.QueryContext(ctx, `SELECT n.nspname, c.relname, c.relkind::text,
 			coalesce(obj_description(c.oid, 'pg_class'), ''), c.reltuples::bigint
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition
-		  AND n.nspname = $1 AND ($2 = '' OR strpos(lower(c.relname), lower($2)) > 0)
+		WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND (NOT c.relispartition OR c.relname = $2::text)
+		  AND n.nspname = $1 AND ($2::text = '' OR strpos(lower(c.relname), lower($2::text)) > 0)
 		  AND has_schema_privilege(n.oid, 'USAGE')
 		ORDER BY c.relname`, schema, query)
 	if err != nil {

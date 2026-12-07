@@ -697,6 +697,82 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/partitions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** How a PostgreSQL table is partitioned and what it is a partition of */
+    get: operations["getPartitions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/extensions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    /** Extensions the PostgreSQL server offers and the database has installed */
+    get: operations["getExtensions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/extensions/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Show the statement that installs, updates or removes an extension (Developer) */
+    post: operations["postExtensionPreview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/extensions/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Change an extension as previewed (Developer) */
+    post: operations["postExtensionApply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/columns": {
     parameters: {
       query?: never;
@@ -1977,6 +2053,67 @@ export interface components {
       /** @description From the preview; required to apply */
       fingerprint?: string;
     };
+    Extension: {
+      name: string;
+      /** @description The installed version; empty when it is not installed */
+      installed: string;
+      /** @description The version CREATE EXTENSION installs without VERSION */
+      default: string;
+      /** @description Versions that can be installed */
+      versions: string[];
+      /** @description Versions the installed one can be updated to */
+      updates: string[];
+      /** @description Schema of an installed extension; empty when the user may not see it */
+      schema: string;
+      comment: string;
+      /** @description Extensions the default version needs first */
+      requires: string[];
+      /** @description Installing needs a superuser */
+      superuser: boolean;
+    };
+    ExtensionChange: {
+      database: string;
+      /** @enum {string} */
+      action: "install" | "update" | "remove";
+      name: string;
+      /** @description install: the schema for the extension's objects; empty for the server's choice */
+      schema?: string;
+      /** @description install: empty for the default; update: the target version */
+      version?: string;
+      /** @description install: also install the extensions it needs */
+      cascade?: boolean;
+      /** @description The extension name, required on a production connection */
+      confirm?: string;
+      /** @description From the preview; required to apply */
+      fingerprint?: string;
+    };
+    Partition: {
+      schema: string;
+      name: string;
+      /** @description The server's text of the bound, such as FOR VALUES FROM (1) TO (10) or DEFAULT */
+      bound: string;
+      /** @description The partition has partitions itself */
+      partitioned: boolean;
+      /**
+       * Format: int64
+       * @description Sum over the leaf partitions; -1 when unknown or when partitions below it lie in schemas the user may not see
+       */
+      estimated_rows: number;
+      /**
+       * Format: int64
+       * @description Sum over the leaf partitions; -1 when partitions below it lie in schemas the user may not see
+       */
+      size_bytes: number;
+    };
+    Partitioning: {
+      /** @description The partition key, such as RANGE (created_at); empty when the table is not partitioned */
+      key: string;
+      /** @description The table this one is a partition of, with this table's bound; null when it is none. Schema and name are empty when the user may not see them */
+      parent: components["schemas"]["Partition"] | null;
+      partitions: components["schemas"]["Partition"][];
+      /** @description More partitions exist than were listed (at most 1000) */
+      more: boolean;
+    };
     ObjectAction: {
       database: string;
       schema?: string;
@@ -3200,6 +3337,120 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["DbObject"][];
         };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getPartitions: {
+    parameters: {
+      query: {
+        database: components["parameters"]["database"];
+        /** @description Required for PostgreSQL, ignored for MariaDB. */
+        schema?: components["parameters"]["schemaName"];
+        table: string;
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Partitions */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Partitioning"];
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  getExtensions: {
+    parameters: {
+      query: {
+        database: components["parameters"]["database"];
+      };
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Extensions */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @description The user may change them: Developer on the whole database */
+            writable: boolean;
+            extensions: components["schemas"]["Extension"][];
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postExtensionPreview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ExtensionChange"];
+      };
+    };
+    responses: {
+      /** @description Statement */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            statements: components["schemas"]["Statement"][];
+            fingerprint: string;
+            confirm_required: boolean;
+            transactional: boolean;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postExtensionApply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ExtensionChange"];
+      };
+    };
+    responses: {
+      /** @description Changed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       default: components["responses"]["Error"];
     };

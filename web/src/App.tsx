@@ -34,6 +34,9 @@ const ObjectPage = lazy(() => import("./pages/Object").then((m) => ({ default: m
 const ObjectEditorPage = lazy(() =>
   import("./pages/ObjectEditor").then((m) => ({ default: m.ObjectEditorPage })),
 );
+const ExtensionsPage = lazy(() =>
+  import("./pages/Extensions").then((m) => ({ default: m.ExtensionsPage })),
+);
 const ServerPage = lazy(() => import("./pages/Server").then((m) => ({ default: m.ServerPage })));
 const SqlPage = lazy(() => import("./pages/Sql").then((m) => ({ default: m.SqlPage })));
 
@@ -104,6 +107,14 @@ function Pages({ session }: { session: Session }) {
               element={
                 <Suspense fallback={<p>{t("data.loading")}</p>}>
                   <ObjectEditorPage key="edit" mode="edit" />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/extensions"
+              element={
+                <Suspense fallback={<p>{t("data.loading")}</p>}>
+                  <ExtensionsPage />
                 </Suspense>
               }
             />

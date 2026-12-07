@@ -91,6 +91,10 @@ var expected = map[string][]string{
 	"ddl.definition_apply":            designers,
 	"ddl.object_action_preview":       designers,
 	"ddl.object_action_apply":         designers,
+	"explore.extensions":              dataRoleUsers,
+	"ddl.extension_preview":           designers,
+	"ddl.extension_apply":             designers,
+	"explore.partitions":              dataRoleUsers,
 	"accounts.list":                   designers,
 	"accounts.grants":                 designers,
 	"accounts.preview":                designers,
@@ -129,6 +133,7 @@ var hiddenAs404 = map[string]bool{
 	"explore.schema_objects": true, "explore.schema_object": true, "ddl.object_drop_preview": true, "ddl.object_drop_apply": true,
 	"ddl.definition_preview": true, "ddl.definition_apply": true, "ddl.object_action_preview": true, "ddl.object_action_apply": true,
 	"explore.definition_options": true,
+	"explore.extensions":         true, "ddl.extension_preview": true, "ddl.extension_apply": true, "explore.partitions": true,
 }
 
 // sampleQuery and sampleBody make requests that pass validation, so the
@@ -147,6 +152,8 @@ var sampleQuery = map[string]string{
 	"explore.schema_objects":     "?database=shop&schema=public",
 	"explore.schema_object":      "?database=shop&schema=public&kind=function&name=f",
 	"explore.definition_options": "?database=shop&schema=public",
+	"explore.extensions":         "?database=shop",
+	"explore.partitions":         "?database=shop&schema=public&table=t",
 }
 
 var sampleBody = map[string]any{
@@ -166,6 +173,8 @@ var sampleBody = map[string]any{
 	"ddl.definition_apply":      sampleDefinition,
 	"ddl.object_action_preview": sampleAction,
 	"ddl.object_action_apply":   sampleAction,
+	"ddl.extension_preview":     sampleExtension,
+	"ddl.extension_apply":       sampleExtension,
 	"sql.saved_create":          map[string]any{"name": "q", "sql": "SELECT 1"},
 	"sql.saved_update":          map[string]any{"name": "q", "sql": "SELECT 1"},
 }
@@ -177,6 +186,8 @@ var sampleAction = map[string]any{"database": "shop", "schema": "public", "kind"
 var sampleDefinition = map[string]any{"database": "shop", "schema": "public", "kind": "function",
 	"routine": map[string]any{"name": "f", "returns": map[string]any{"kind": "type", "type": "integer"},
 		"language": "sql", "volatility": "volatile", "security": "invoker", "parallel": "unsafe", "body": "SELECT 1"}}
+
+var sampleExtension = map[string]any{"database": "shop", "action": "install", "name": "hstore"}
 
 var sampleAccount = map[string]any{"change": map[string]any{"account": map[string]any{"name": "app"}, "drop": true}}
 

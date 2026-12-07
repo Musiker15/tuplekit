@@ -50,6 +50,45 @@ as the constructors of a range type) are left out.
   On a production connection you type the name to confirm, as when
   deleting.
 
+### Partitions
+
+Partitions of a PostgreSQL table are left out of the object tree, because a
+table can have thousands of them. The Structure tab of a partitioned table
+shows its partition key and its partitions, each with its bound (for example
+`FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')` or `DEFAULT`), the
+estimated rows and the size. Each name opens that partition's page. A
+partition shows what it is a partition of and its own bound. For a partition
+that has partitions itself, rows and size add up its partitions; if some of
+them lie in schemas you may not see, both stay unknown. Up to 1,000
+partitions are listed, and only those in schemas you may see. A parent in
+such a schema is not named. New partitions are created in the SQL editor;
+the designer deletes them like other tables.
+
+### Extensions
+
+The last entry below a PostgreSQL database opens its extensions: the
+installed ones with their version and schema (if you may see it), and the
+ones the server offers. Anyone with a role in the database can see the
+list. Installing, updating and removing need the Developer role on the
+whole database,
+because an extension puts objects into schemas and its scripts run with the
+rights of the connection's account.
+
+- **Install** picks the schema for the extension's objects (or leaves it to
+  the server) and a version, the default one unless you choose another. If
+  the extension needs others first, they can be installed along with it
+  (`CASCADE`). Extensions marked "Needs a superuser" fail unless the
+  connection's account is one.
+- **Update** offers the versions the server can update the installed one
+  to.
+- **Remove** drops the extension and its objects. If other objects depend
+  on them, such as a column of the extension's type, the server refuses and
+  names them; nothing else is deleted with it.
+
+Tuplekit only uses names, versions and schemas the server lists, shows the
+statement first, and on a production connection asks for the extension's
+name to confirm.
+
 ### Definition editor
 
 The definition editor has forms for PostgreSQL functions, procedures and
