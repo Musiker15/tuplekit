@@ -124,9 +124,10 @@ func ModesAfter(stmt string, syn Syntax, modes []Mode) []Mode {
 		return allModes(syn)
 	}
 	// A versioned comment runs only from its version on; every supported
-	// server (10.6 and newer) runs versions up to 10.6.
+	// server (10.6 and newer) runs versions up to 10.6, except 50700 to
+	// 99999, which MariaDB leaves to MySQL 5.7 and newer.
 	if v := mariaModeVersion.FindStringSubmatch(stmt); v != nil {
-		if n, err := strconv.Atoi(v[1]); err != nil || n > 100600 {
+		if n, err := strconv.Atoi(v[1]); err != nil || n > 100600 || n >= 50700 && n <= 99999 {
 			return allModes(syn)
 		}
 	}

@@ -546,19 +546,18 @@ func (a *API) postScript(w http.ResponseWriter, r *http.Request, rc *Req) error 
 	// set), so the live mode is read again after one and every statement is
 	// checked in it. On PostgreSQL any function may call set_config, so the
 	// live mode is read before each statement whose rights depend on it.
-	stale := true
-	var now sqlexec.Mode
+	stale, now := false, mode
 	err = read(mode, func(stmt string, line int) error {
 		mariadb := syn == sqlexec.MariaDB
-		if mariadb && stale || !mariadb && sqlexec.LexSensitive(stmt, syn) {
+		sensitive := !mariadb && sqlexec.LexSensitive(stmt, syn)
+		if mariadb && stale || sensitive {
 			var lerr error
 			if now, lerr = lexMode(qctx, live, t.drv); lerr != nil {
 				return lerr
 			}
-			stale = false
 		}
 		info := sqlexec.ClassifyIn(stmt, syn, now)
-		if mariadb || sqlexec.LexSensitive(stmt, syn) {
+		if mariadb || sensitive {
 			var ignored strings.Builder
 			var n int
 			if err := checkScriptStatement(rc, t, level, confirm, stmt, line, info, &ignored, &n); err != nil {
@@ -640,9 +639,15 @@ func endsTransaction(stmt string) bool {
 	switch toks[0].Text {
 	case "BEGIN", "START", "COMMIT", "END", "ABORT":
 		return true
-	case "ROLLBACK", "PREPARE":
-		// ROLLBACK TO SAVEPOINT stays inside; PREPARE TRANSACTION does not.
-		return len(toks) == 1 || toks[1].Text != "TO" && (toks[0].Text == "ROLLBACK" || toks[1].Text == "TRANSACTION")
+	case "ROLLBACK":
+		// ROLLBACK [WORK | TRANSACTION] TO SAVEPOINT stays inside.
+		i := 1
+		if i < len(toks) && (toks[i].Text == "WORK" || toks[i].Text == "TRANSACTION") {
+			i++
+		}
+		return i >= len(toks) || toks[i].Text != "TO"
+	case "PREPARE":
+		return len(toks) > 1 && toks[1].Text == "TRANSACTION"
 	}
 	return false
 }
