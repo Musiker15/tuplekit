@@ -64,9 +64,12 @@ export function ExplorePage() {
                 {t("explore.view_definition")}
               </Link>
             )}
-            <Link to={sqlHref(ref)} className="text-accent underline">
-              {t("explore.open_sql")}
-            </Link>
+            {/* On MariaDB the SQL editor needs a role on the whole connection. */}
+            {data && (data.conn.engine !== "mariadb" || data.conn.level !== "none") && (
+              <Link to={sqlHref(ref)} className="text-accent underline">
+                {t("explore.open_sql")}
+              </Link>
+            )}
           </div>
         }
       />

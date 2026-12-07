@@ -39,7 +39,8 @@ func TestSQLEditorRules(t *testing.T) {
 	editor := e.session(e.scopedUser("editor", authz.Editor, c.ID, "shop", ""), true, false)
 	schemaOnly := e.session(e.scopedUser("schemaonly", authz.Developer, c.ID, "shop", "public"), true, false)
 	developer := e.session(e.user("dev", authz.Developer), true, false)
-	mariaEditor := e.session(e.scopedUser("meditor", authz.Editor, maria.ID, "shop", ""), true, false)
+	mariaEditor := e.session(e.scopedUser("meditor", authz.Editor, maria.ID, "", ""), true, false)
+	mariaDatabase := e.session(e.scopedUser("mdatabase", authz.Developer, maria.ID, "shop", ""), true, false)
 
 	run := func(s sess, connID string, body map[string]any) resp {
 		if _, ok := body["database"]; !ok {
@@ -72,6 +73,7 @@ func TestSQLEditorRules(t *testing.T) {
 		{"query id is checked", developer, c.ID, map[string]any{"sql": "SELECT 1", "query_id": "a b"}, http.StatusUnprocessableEntity, "validation_failed"},
 		{"dry run of structure on PostgreSQL", developer, c.ID, map[string]any{"sql": "DROP TABLE t", "dry_run": true}, http.StatusBadGateway, "database_error"},
 		{"no dry run of structure on MariaDB", developer, maria.ID, map[string]any{"sql": "DROP TABLE t", "dry_run": true}, http.StatusUnprocessableEntity, "dry_run_unsupported"},
+		{"database role is not enough on MariaDB", mariaDatabase, maria.ID, map[string]any{"sql": "SELECT * FROM other.t"}, http.StatusForbidden, "editor_needs_connection_role"},
 		{"executable comment counts on MariaDB", mariaEditor, maria.ID, map[string]any{"sql": "/*!DROP TABLE*/ help"}, http.StatusForbidden, "statement_not_allowed"},
 		{"executable comment is code on MariaDB", developer, maria.ID, map[string]any{"sql": "/*! DELETE FROM t */ SELECT 1"}, http.StatusUnprocessableEntity, "confirm_unbounded"},
 	}
@@ -96,6 +98,16 @@ func TestSQLCompletionNeedsDatabaseRole(t *testing.T) {
 	}
 	if r := e.do(http.MethodGet, path, nil, viewer); r.Code != http.StatusBadGateway {
 		t.Fatalf("database role: %d %s", r.Code, r.Body.String())
+	}
+	// On MariaDB the role must cover the whole connection.
+	maria := &data.Connection{ID: auth.NewID(), Name: "maria", Engine: "mariadb", Host: "127.0.0.1", Port: 1,
+		TLSMode: "verify-full", Environment: data.EnvTest, CredentialMode: data.CredentialStored, Username: "app"}
+	if err := e.st.CreateConnection(context.Background(), maria); err != nil {
+		t.Fatal(err)
+	}
+	mariaDatabase := e.session(e.scopedUser("mdatabase", authz.Viewer, maria.ID, "shop", ""), true, false)
+	if r := e.do(http.MethodGet, "/connections/"+maria.ID+"/completion?database=shop", nil, mariaDatabase); r.Code != http.StatusForbidden || r.code() != "editor_needs_connection_role" {
+		t.Fatalf("database role on MariaDB: %d %s", r.Code, r.Body.String())
 	}
 }
 

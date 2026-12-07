@@ -62,7 +62,8 @@ Moritz decided to fix this in the code.
   server's definition and `OR REPLACE`; the SQL editor's rules apply there
   (ADR 0004).
 - The editor needs the Developer role on the whole database, the same as
-  structure changes in the SQL editor. A function body is code that can reach
+  structure changes in the SQL editor (on MariaDB the SQL editor needs it on
+  the whole connection). A function body is code that can reach
   every schema once it runs, for example through a trigger on a table of the
   schema. Dropping an object stays with the designer's rule, a role on the
   schema.
@@ -83,5 +84,5 @@ new function are left to the SQL editor. A change cannot rename an object or
 change its arguments; that is a new object.
 
 The SQL editor still runs the user's own statements, as ADR 0004 describes.
-On MariaDB a statement there can name another database than the one the
-role covers; the grants of the connection's account are the limit there.
+On MariaDB a statement there can name another database than the one it was
+opened on, so the SQL editor needs a role on the whole connection there.

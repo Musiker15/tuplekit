@@ -73,7 +73,8 @@ schema once it runs.
   with `BEGIN ATOMIC`, functions in C, triggers with a `WHEN` condition,
   constraint triggers and triggers with transition tables) have **Change in
   the SQL editor** instead. It opens the SQL editor with the server's
-  definition and `OR REPLACE`.
+  definition and `OR REPLACE`. On MariaDB the button needs the Developer
+  role on the whole connection, like the SQL editor there.
 
 ## Data table
 
@@ -150,6 +151,9 @@ schema in the object tree creates a table.
 - Defaults are a fixed value or one of `CURRENT_TIMESTAMP`, `CURRENT_DATE`,
   `CURRENT_TIME`, `NOW()`, `TRUE`, `FALSE`, `GEN_RANDOM_UUID()` (PostgreSQL)
   and `UUID()` (MariaDB).
+- A foreign key needs the Editor role or higher on the referenced table's
+  schema (on MariaDB its database), because it holds back deletes and
+  updates there.
 - A `CHECK` constraint is made of conditions on columns (equals, differs,
   less, at most, greater, at least, is not empty) that every row must meet.
   Other checks can be created in the SQL editor.
@@ -248,8 +252,12 @@ schema that unqualified names refer to.
 
 ### What your role allows
 
-The editor needs a role on the whole database; a role on a single schema is
-not enough. The server looks at the first keyword of the statement:
+On PostgreSQL the editor needs a role on the whole database; a role on a
+single schema is not enough. On MariaDB it needs a role on the whole
+connection, because a statement can name any database on the server, and
+that role also decides what may run: a Developer on one database who is a
+Viewer on the connection may only read there. The server looks at the first
+keyword of the statement:
 
 | Statement | Role needed |
 | --- | --- |

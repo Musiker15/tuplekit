@@ -48,6 +48,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   logs queries. Hashes are masked in the preview and the audit log.
   Managing accounts needs a role on the whole connection.
 
+### Security
+
+- On MariaDB the SQL editor now needs a role on the whole connection. A role
+  on one database was enough before, although a statement can name every
+  database on the server. Roles on one database still cover the object
+  tree, the data table and the table designer.
+- A foreign key now needs the Editor role or higher on the referenced
+  table's schema, on MariaDB its database. Being able to see it was enough
+  before, although the key holds back deletes and updates there.
+
 ## [0.1.0] - 2026-12-06
 
 The first release: milestone M1 of the plan. Tuplekit can browse and edit
