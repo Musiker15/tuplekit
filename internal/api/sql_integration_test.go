@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -93,6 +94,42 @@ func TestSQLEditorAgainstRealServers(t *testing.T) {
 					return "<null>"
 				}
 				return *n
+			}
+
+			// Query plans: EXPLAIN in JSON comes back whole, and a measured
+			// DELETE without WHERE asks first.
+			explain := "EXPLAIN (FORMAT JSON) SELECT * FROM t a JOIN t b ON a.id = b.id JOIN t c ON c.id = b.id JOIN t d ON d.id = c.id"
+			if !pg {
+				explain = "EXPLAIN FORMAT=JSON SELECT * FROM t a JOIN t b ON a.id = b.id JOIN t c ON c.id = b.id JOIN t d ON d.id = c.id"
+			}
+			if a := ok(run(admin, explain, nil)); len(a.Rows) != 1 || a.Rows[0][0] == nil || !json.Valid([]byte(*a.Rows[0][0])) {
+				t.Fatalf("plan: %+v", a)
+			}
+			measure := "EXPLAIN (FORMAT JSON, ANALYZE) DELETE FROM t"
+			if !pg {
+				measure = "ANALYZE FORMAT=JSON DELETE FROM t"
+			}
+			if r := run(admin, measure, map[string]any{"dry_run": true}); r.code() != "confirm_unbounded" {
+				t.Fatalf("measured delete without WHERE: %d %s", r.Code, r.Body.String())
+			}
+			if !pg {
+				// EXPLAIN of a change runs rolled back, not read-only, so
+				// MariaDB answers instead of refusing.
+				if a := ok(run(admin, "EXPLAIN FORMAT=JSON DELETE FROM t WHERE id = 1", nil)); len(a.Rows) != 1 {
+					t.Fatalf("explain delete: %+v", a)
+				}
+				if note(1) == "<gone>" {
+					t.Fatal("EXPLAIN deleted a row")
+				}
+				// ANALYZE TABLES is a structure change, also for a Viewer.
+				if r := run(viewer, "ANALYZE TABLES t PERSISTENT FOR ALL", nil); r.code() != "statement_not_allowed" {
+					t.Fatalf("analyze tables: %d %s", r.Code, r.Body.String())
+				}
+				// A versioned comment that an older server skips must not
+				// make a write look like a read.
+				if r := run(viewer, "/*!999999 SELECT */ DELETE FROM t WHERE id = 1", nil); r.code() != "statement_not_allowed" {
+					t.Fatalf("versioned comment: %d %s", r.Code, r.Body.String())
+				}
 			}
 
 			// Reading: text values, NULL, binary as hex, dates without time.

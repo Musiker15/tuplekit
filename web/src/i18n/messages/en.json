@@ -1231,8 +1231,8 @@
   "plan.analyze": "Run and measure",
   "plan.unreadable": "The plan could not be read. The server's answer is in the result below.",
   "plan.title": "Query plan",
-  "plan.intro_estimated": "The server's estimate, without running the statement. Bars show each step's share of the estimated cost.",
-  "plan.intro_analyzed": "The statement ran and was measured. Bars show each step's share of the measured time, without the steps below it.",
+  "plan.intro_estimated": "The server's estimate, without running the statement. Bars show each step's share of the estimated cost, or of the estimated rows where the server reports no cost.",
+  "plan.intro_analyzed": "The statement ran and was measured, in a transaction that was rolled back, so nothing it changes stays. Bars show each step's share of the measured time, without the steps below it.",
   "plan.views": "Plan views",
   "plan.tree": "Diagram",
   "plan.table": "Table",
@@ -1259,7 +1259,10 @@
   "srv.total_ms": "Total (ms)",
   "srv.mean_ms": "Per call (ms)",
   "srv.stats_extension_missing": "The extension pg_stat_statements is not installed in this database. Install it on the Extensions page; the server must also load it through shared_preload_libraries.",
-  "srv.stats_not_loaded": "pg_stat_statements is installed but not loaded. Add it to shared_preload_libraries on the Configuration page and restart the server.",
+  "srv.stats_not_loaded": "pg_stat_statements is installed but not loaded. Add it to shared_preload_libraries on the Server configuration page and restart the server.",
   "srv.stats_schema_off": "MariaDB's performance_schema is off. Switch it on in the server's configuration file (performance_schema = ON) and restart the server.",
-  "srv.refresh_statements": "Refresh statements"
+  "srv.refresh_statements": "Refresh statements",
+  "plan.col_details": "Details",
+  "srv.stats_no_access": "The database account may not read performance_schema. Grant it SELECT on performance_schema.*.",
+  "srv.statements_database": "Read through the database {database}. Without the role pg_read_all_stats, statements of other accounts show as “insufficient privilege”."
 }

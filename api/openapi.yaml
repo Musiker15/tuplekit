@@ -2137,7 +2137,7 @@ paths:
                 required: [available, reason, database, statements]
                 properties:
                   available: { type: boolean }
-                  reason: { type: string, enum: ["", extension_missing, not_loaded, performance_schema] }
+                  reason: { type: string, enum: ["", extension_missing, not_loaded, performance_schema, no_access] }
                   database: { type: string }
                   statements:
                     type: array

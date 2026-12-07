@@ -92,6 +92,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   grants of roles and on shared objects, `COPY` or `LOAD` with server files
   or programs) now need the Developer role on the whole connection. A
   Developer of one PostgreSQL database could run them before.
+- A MariaDB versioned comment such as `/*!999999 SELECT */` in front of a
+  change no longer makes it count as a read in the SQL editor. The
+  classifier reads such statements with and without these comments and
+  keeps the stronger result.
 - `DO` blocks on PostgreSQL need the Developer role on the whole
   connection. They counted as data changes, so an Editor could run DDL
   inside one.

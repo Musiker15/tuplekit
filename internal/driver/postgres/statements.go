@@ -38,10 +38,10 @@ func (Driver) TopStatements(ctx context.Context, db *sql.DB, order string, limit
 	if !installed {
 		return nil, driver.ErrNoStatementStats{Reason: driver.StatsExtensionMissing}
 	}
-	rows, err := db.QueryContext(ctx, `SELECT s.query, coalesce(d.datname, ''), s.calls, s.total_exec_time,
-			s.mean_exec_time, s.rows
+	query := `SELECT s.query, coalesce(d.datname, ''), s.calls, s.total_exec_time, s.mean_exec_time, s.rows
 		FROM pg_stat_statements s LEFT JOIN pg_database d ON d.oid = s.dbid
-		ORDER BY `+by+` LIMIT $1`, limit) //nolint:gosec // by comes from a fixed map
+		ORDER BY ` + by + ` LIMIT $1` //nolint:gosec // by comes from a fixed map
+	rows, err := db.QueryContext(ctx, query, limit)
 	if err != nil {
 		// 55000: the library is not in shared_preload_libraries.
 		var pgErr *pgconn.PgError

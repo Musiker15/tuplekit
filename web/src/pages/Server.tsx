@@ -567,6 +567,7 @@ function Statements({ connection, engine }: { connection: string; engine: Engine
     extension_missing: "srv.stats_extension_missing",
     not_loaded: "srv.stats_not_loaded",
     performance_schema: "srv.stats_schema_off",
+    no_access: "srv.stats_no_access",
   };
   return (
     <Section title={t("srv.statements")} description={t(`srv.statements_intro_${engine}`)}>
@@ -589,6 +590,11 @@ function Statements({ connection, engine }: { connection: string; engine: Engine
         </Button>
       </div>
       {error !== null && <Alert>{errorText(t, error)}</Alert>}
+      {data && engine === "postgres" && (
+        <p className="mb-2 text-sm text-muted">
+          {t("srv.statements_database", { database: data.database })}
+        </p>
+      )}
       {data && !data.available && (
         <p className="max-w-prose">{t(reasons[data.reason] ?? "srv.stats_extension_missing")}</p>
       )}

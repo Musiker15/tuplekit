@@ -68,7 +68,12 @@ func isWordPart(c rune) bool {
 // Tokens splits SQL into words and symbols and skips string literals,
 // quoted identifiers, dollar-quoted strings and comments. MariaDB's
 // executable comments are read as code, because the server runs them.
-func Tokens(sql string, syn Syntax) []Token {
+func Tokens(sql string, syn Syntax) []Token { return tokens(sql, syn, false) }
+
+// tokens reads versioned executable comments (/*!99999 ... */) as code, or
+// with skipVersioned as comments: the server runs them only from that
+// version on, so the classifier must consider both readings.
+func tokens(sql string, syn Syntax, skipVersioned bool) []Token {
 	var out []Token
 	r := []rune(sql)
 	depth := 0
@@ -88,13 +93,19 @@ func Tokens(sql string, syn Syntax) []Token {
 		case c == '/' && i+1 < len(r) && r[i+1] == '*':
 			if syn == MariaDB && i+2 < len(r) && (r[i+2] == '!' || (r[i+2] == 'M' && i+3 < len(r) && r[i+3] == '!')) {
 				// /*!50110 KEY_BLOCK_SIZE=1024 */ and /*M!100100 ... */ run as code.
-				i += 3
-				if r[i-1] == 'M' {
-					i++
+				j := i + 3
+				if r[j-1] == 'M' {
+					j++
 				}
-				for i < len(r) && unicode.IsDigit(r[i]) {
-					i++
+				versioned := j < len(r) && unicode.IsDigit(r[j])
+				if versioned && skipVersioned {
+					i = skipBlockComment(r, i, false)
+					continue
 				}
+				for j < len(r) && unicode.IsDigit(r[j]) {
+					j++
+				}
+				i = j
 				inExec++
 				continue
 			}
@@ -221,6 +232,8 @@ type Info struct {
 	Statements int
 	// Empty is true when there is nothing but comments and whitespace.
 	Empty bool
+	// Discard runs the statement in a transaction that is rolled back.
+	Discard bool
 	// Server is true for statements that act on the whole database server
 	// rather than one database: settings, roles and users, databases and
 	// tablespaces (ADR 0009).
@@ -235,7 +248,43 @@ var serverObjects = map[string]bool{
 // Classify tells what sql does. Anything it does not recognize counts as a
 // structure change, so it needs the strongest right.
 func Classify(sql string, syn Syntax) Info {
-	toks := Tokens(sql, syn)
+	info := classifyTokens(tokens(sql, syn, false), syn)
+	// A versioned executable comment runs only on servers from its version
+	// on. Read it both ways and keep what needs more rights, so
+	// "/*!999999 SELECT */ DROP TABLE t" does not pass as a read.
+	if syn == MariaDB && (strings.Contains(sql, "/*!") || strings.Contains(sql, "/*M!")) {
+		other := classifyTokens(tokens(sql, syn, true), syn)
+		// Nothing left without the comments means nothing runs there.
+		if !other.Empty && other.Kind > info.Kind {
+			info.Kind, info.Keyword = other.Kind, other.Keyword
+		}
+		info.Unbounded = info.Unbounded || other.Unbounded
+		info.Server = info.Server || other.Server
+		info.Discard = info.Discard || other.Discard
+		info.Statements = max(info.Statements, other.Statements)
+		info.Empty = info.Empty && other.Empty
+	}
+	return info
+}
+
+// mariaAnalyzeStatement tells whether MariaDB's ANALYZE runs a statement
+// (ANALYZE [FORMAT=JSON] SELECT ...) rather than ANALYZE TABLE(S).
+func mariaAnalyzeStatement(rest []Token) bool {
+	i := 0
+	if i+2 < len(rest) && rest[i].Text == "FORMAT" && rest[i+1].Text == "=" {
+		i += 3
+	}
+	if i >= len(rest) {
+		return false
+	}
+	switch rest[i].Text {
+	case "SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH", "(":
+		return true
+	}
+	return false
+}
+
+func classifyTokens(toks []Token, syn Syntax) Info {
 	info := Info{Kind: Structure}
 	// Split on top-level semicolons and ignore empty pieces.
 	var parts [][]Token
@@ -303,10 +352,10 @@ func Classify(sql string, syn Syntax) Info {
 		if syn == MariaDB && (has("OUTFILE") || has("DUMPFILE")) {
 			info.Kind = Structure
 		}
-	case info.Keyword == "ANALYZE" && syn == MariaDB && k+1 < len(first) &&
-		first[k+1].Text != "TABLE" && first[k+1].Text != "NO_WRITE_TO_BINLOG" && first[k+1].Text != "LOCAL":
+	case info.Keyword == "ANALYZE" && syn == MariaDB && mariaAnalyzeStatement(first[k+1:]):
 		// MariaDB's ANALYZE <statement> runs the statement and reports its
-		// plan, like EXPLAIN ANALYZE; ANALYZE TABLE stays a structure change.
+		// plan, like EXPLAIN ANALYZE; ANALYZE TABLE(S) stays a structure
+		// change.
 		info.Kind = classifyAfterExplain(first[k+1:])
 		info.Returns = true
 	case info.Keyword == "DO" && syn == MariaDB:
@@ -318,6 +367,34 @@ func Classify(sql string, syn Syntax) Info {
 	}
 	if info.Keyword == "UPDATE" || info.Keyword == "DELETE" {
 		info.Unbounded = topLevel(first, "WHERE") < 0
+	}
+	// EXPLAIN ANALYZE and MariaDB's ANALYZE run the statement they explain,
+	// so an UPDATE or DELETE without WHERE asks first there too.
+	runs := (info.Keyword == "EXPLAIN" && (has("ANALYZE") || has("ANALYSE"))) ||
+		(info.Keyword == "ANALYZE" && syn == MariaDB && info.Kind != Structure)
+	if runs {
+		for j := k + 1; j < len(first); j++ {
+			if first[j].Depth == 0 && (first[j].Text == "UPDATE" || first[j].Text == "DELETE") {
+				info.Unbounded = topLevel(first[j:], "WHERE") < 0
+				break
+			}
+		}
+	}
+	// MariaDB refuses EXPLAIN of a change in a read-only transaction, and
+	// may run parts of it while planning; it runs in a transaction that is
+	// rolled back.
+	if syn == MariaDB && (info.Keyword == "EXPLAIN" || info.Keyword == "DESCRIBE" || info.Keyword == "DESC") && !runs {
+		for _, t := range first[k+1:] {
+			if t.Depth == 0 && writeWords[t.Text] {
+				info.Kind, info.Discard = Write, true
+				break
+			}
+		}
+	}
+	// OUTFILE and DUMPFILE are reserved words: a file on the server, at any
+	// depth and behind any first keyword.
+	if syn == MariaDB && (has("OUTFILE") || has("DUMPFILE")) {
+		info.Kind = Structure
 	}
 	info.Server = serverWide(first[k:], syn)
 	return info

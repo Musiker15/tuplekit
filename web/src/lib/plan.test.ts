@@ -47,6 +47,8 @@ describe("query plans", () => {
     // Loops multiply time and rows; a node's own time leaves out its children.
     expect(root.children[1]!.time).toBe(2);
     expect(root.children[1]!.actualRows).toBe(4);
+    // The estimate is per loop as well, so both are totals.
+    expect(root.children[1]!.rows).toBe(4);
     expect(root.time).toBe(4);
     expect(root.details).toContainEqual(["Hash Cond", "(o.customer_id = c.id)"]);
     expect(root.details).toContainEqual(["Execution Time", "10.3 ms"]);
@@ -69,6 +71,48 @@ describe("query plans", () => {
     expect(root.cost).toBe(0.03);
     expect(root.children.map((c) => c.object)).toEqual(["orders", "customers / PRIMARY"]);
     expect(root.children[0]!.details).toContainEqual(["access_type", "ALL"]);
+  });
+
+  it("keeps every table of a MariaDB 10.6 join", () => {
+    // 10.6 repeats the key "table" in one object.
+    const plan = `{"query_block": {"select_id": 1,
+      "table": {"table_name": "o", "access_type": "ALL", "rows": 2000},
+      "table": {"table_name": "c", "access_type": "eq_ref", "key": "PRIMARY", "rows": 1}}}`;
+    const root = parsePlan(plan, "mariadb")!;
+    expect(root.children.map((c) => c.object)).toEqual(["o", "c / PRIMARY"]);
+    expect(root.cost).toBeNull();
+  });
+
+  it("reads measured MariaDB 11 plans with their own times", () => {
+    const plan = JSON.stringify({
+      query_optimization: { r_total_time_ms: 0.5 },
+      query_block: {
+        select_id: 1,
+        cost: 1.2,
+        r_loops: 1,
+        r_total_time_ms: 10,
+        nested_loop: [
+          {
+            table: {
+              table_name: "o",
+              rows: 2000,
+              r_rows: 2000,
+              r_table_time_ms: 6,
+              r_other_time_ms: 1,
+              r_engine_stats: { pages_accessed: 12 },
+            },
+          },
+        ],
+      },
+    });
+    const root = parsePlan(plan, "mariadb")!;
+    expect(root.operation).toBe("query_block");
+    expect(root.children).toHaveLength(1);
+    expect(root.children[0]!.time).toBe(7);
+    // The block's own time leaves out the table below it.
+    expect(root.time).toBe(3);
+    expect(root.children[0]!.details.map(([k]) => k)).toContain("r_engine_stats");
+    expect(root.details.map(([k]) => k)).toContain("query_optimization");
   });
 
   it("refuses text that is no plan", () => {

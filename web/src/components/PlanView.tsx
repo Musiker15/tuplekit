@@ -7,10 +7,15 @@ import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { useT } from "../i18n";
 import { flatten, type PlanNode } from "../lib/plan";
 
-/** The share of the whole that a step takes, for its bar. */
-function shareOf(node: PlanNode, root: PlanNode, totalTime: number): number {
-  if (totalTime > 0 && node.time !== null) return node.time / totalTime;
-  if (root.cost && node.cost !== null) return node.cost / root.cost;
+/**
+ * The share of the whole that a step takes, for its bar: of the measured
+ * time, else of the root's estimated cost, else (MariaDB before 11 reports
+ * no cost) of the estimated rows.
+ */
+function shareOf(node: PlanNode, root: PlanNode, totalTime: number, totalRows: number): number {
+  if (totalTime > 0) return (node.time ?? 0) / totalTime;
+  if (root.cost) return (node.cost ?? 0) / root.cost;
+  if (totalRows > 0) return (node.rows ?? 0) / totalRows;
   return 0;
 }
 
@@ -27,12 +32,22 @@ function Bar({ share }: { share: number }) {
   );
 }
 
-function Node({ node, root, totalTime }: { node: PlanNode; root: PlanNode; totalTime: number }) {
+function Node({
+  node,
+  root,
+  totalTime,
+  totalRows,
+}: {
+  node: PlanNode;
+  root: PlanNode;
+  totalTime: number;
+  totalRows: number;
+}) {
   const t = useT();
   const intl = useIntl();
   const n = (v: number | null, digits = 2) =>
     v === null ? "" : intl.formatNumber(v, { maximumFractionDigits: digits });
-  const share = shareOf(node, root, totalTime);
+  const share = shareOf(node, root, totalTime, totalRows);
   return (
     <li className="mt-1">
       <details open>
@@ -71,7 +86,7 @@ function Node({ node, root, totalTime }: { node: PlanNode; root: PlanNode; total
         {node.children.length > 0 && (
           <ul className="ml-4 border-l border-line pl-3">
             {node.children.map((c, i) => (
-              <Node key={i} node={c} root={root} totalTime={totalTime} />
+              <Node key={i} node={c} root={root} totalTime={totalTime} totalRows={totalRows} />
             ))}
           </ul>
         )}
@@ -87,15 +102,16 @@ export function PlanView({ plan, analyzed }: { plan: PlanNode; analyzed: boolean
   const [tab, setTab] = useState<string>("tree");
   const steps = flatten(plan);
   const totalTime = steps.reduce((s, x) => s + (x.node.time ?? 0), 0);
+  const totalRows = steps.reduce((s, x) => s + (x.node.rows ?? 0), 0);
   const n = (v: number | null, digits = 2) =>
     v === null ? "" : intl.formatNumber(v, { maximumFractionDigits: digits });
   const th = "py-2 pr-3 text-left font-semibold";
   const td = "py-2 pr-3 align-top";
   return (
     <section aria-labelledby={`${uid}-title`} className="rounded-lg border border-line p-4">
-      <h3 id={`${uid}-title`} className="mb-1 font-semibold">
+      <h2 id={`${uid}-title`} className="mb-1 font-semibold">
         {t("plan.title")}
-      </h3>
+      </h2>
       <p className="mb-3 text-sm text-muted">
         {analyzed ? t("plan.intro_analyzed") : t("plan.intro_estimated")}
       </p>
@@ -113,7 +129,7 @@ export function PlanView({ plan, analyzed }: { plan: PlanNode; analyzed: boolean
         </TabList>
         <TabPanel id="tree">
           <ul>
-            <Node node={plan} root={plan} totalTime={totalTime} />
+            <Node node={plan} root={plan} totalTime={totalTime} totalRows={totalRows} />
           </ul>
         </TabPanel>
         <TabPanel id="table">
@@ -143,6 +159,9 @@ export function PlanView({ plan, analyzed }: { plan: PlanNode; analyzed: boolean
                   <th scope="col" className={th}>
                     {t("plan.col_share")}
                   </th>
+                  <th scope="col" className={th}>
+                    {t("plan.col_details")}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -158,10 +177,13 @@ export function PlanView({ plan, analyzed }: { plan: PlanNode; analyzed: boolean
                     <td className={td}>{n(node.actualRows, 0)}</td>
                     <td className={td}>{n(node.time, 3)}</td>
                     <td className={td}>
-                      {intl.formatNumber(shareOf(node, plan, totalTime), {
+                      {intl.formatNumber(shareOf(node, plan, totalTime, totalRows), {
                         style: "percent",
                         maximumFractionDigits: 0,
                       })}
+                    </td>
+                    <td className={`${td} font-mono break-all`}>
+                      {node.details.map(([k, v]) => `${k}: ${v}`).join("; ")}
                     </td>
                   </tr>
                 ))}

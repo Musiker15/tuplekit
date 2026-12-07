@@ -29,7 +29,7 @@ func TestClassifyCommon(t *testing.T) {
 		{"/* x */ (SELECT 1) UNION (SELECT 2)", Read, false, 1},
 		{"WITH x AS (SELECT 1) SELECT * FROM x", Read, false, 1},
 		{"EXPLAIN SELECT 1", Read, false, 1},
-		{"EXPLAIN ANALYZE DELETE FROM t", Write, false, 1},
+		{"EXPLAIN ANALYZE DELETE FROM t", Write, true, 1},
 		{"SHOW TABLES", Read, false, 1},
 		{"INSERT INTO t VALUES (1)", Write, false, 1},
 		{"UPDATE t SET a = 1", Write, true, 1},
@@ -59,6 +59,10 @@ func TestClassifyPostgres(t *testing.T) {
 	checkCases(t, Postgres, []classifyCase{
 		// A DO block can run DDL, so it needs the structure right.
 		{"DO $$BEGIN NULL; END$$", Structure, false, 1},
+		{"EXPLAIN (FORMAT JSON, ANALYZE, BUFFERS) DELETE FROM t", Write, true, 1},
+		{"EXPLAIN (FORMAT JSON) DELETE FROM t", Read, false, 1},
+		{"EXPLAIN ANALYZE EXECUTE p", Read, false, 1},
+		{"EXPLAIN ANALYZE CREATE TABLE x AS SELECT 1", Structure, false, 1},
 		{"WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d", Write, false, 1},
 		{`DELETE FROM "WHERE"`, Write, true, 1},
 		{"DELETE FROM t WHERE note = $q$ ; DROP TABLE x $q$", Write, false, 1},
@@ -81,6 +85,15 @@ func TestClassifyMariaDB(t *testing.T) {
 		{"ANALYZE FORMAT=JSON SELECT * FROM t", Read, false, 1},
 		{"ANALYZE FORMAT=JSON DELETE FROM t WHERE id = 1", Write, false, 1},
 		{"ANALYZE TABLE t", Structure, false, 1},
+		{"ANALYZE TABLES t PERSISTENT FOR ALL", Structure, false, 1},
+		{"ANALYZE LOCAL TABLES t", Structure, false, 1},
+		{"ANALYZE /*!999999 FORMAT=JSON */ TABLE t", Structure, false, 1},
+		{"/*!999999 SELECT */ DROP TABLE t", Structure, false, 1},
+		{"/*M!999999 SELECT */ DELETE FROM t WHERE id = 1", Write, false, 1},
+		{"/*!40101 SELECT 1 */", Read, false, 1},
+		{"ANALYZE FORMAT=JSON DELETE FROM t", Write, true, 1},
+		{"ANALYZE FORMAT=JSON SELECT * FROM t INTO OUTFILE '/tmp/x'", Structure, false, 1},
+		{"EXPLAIN FORMAT=JSON DELETE FROM t WHERE id = 1", Write, false, 1},
 		{"ANALYZE NO_WRITE_TO_BINLOG TABLE t", Structure, false, 1},
 		{"(SELECT 1 INTO OUTFILE '/tmp/x')", Structure, false, 1},
 		{"DELETE FROM t # WHERE id = 1", Write, true, 1},
@@ -192,5 +205,14 @@ func TestClassifyServerWide(t *testing.T) {
 		if got := Classify(c.sql, c.syn).Server; got != c.want {
 			t.Errorf("%q: server %v, want %v", c.sql, got, c.want)
 		}
+	}
+}
+
+func TestDiscardMariaDBExplainOfChanges(t *testing.T) {
+	if !Classify("EXPLAIN FORMAT=JSON DELETE FROM t WHERE id = 1", MariaDB).Discard {
+		t.Error("EXPLAIN of a change runs rolled back on MariaDB")
+	}
+	if Classify("EXPLAIN FORMAT=JSON SELECT 1", MariaDB).Discard || Classify("EXPLAIN (FORMAT JSON) DELETE FROM t", Postgres).Discard {
+		t.Error("only MariaDB's EXPLAIN of a change needs it")
 	}
 }

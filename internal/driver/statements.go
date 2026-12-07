@@ -38,6 +38,7 @@ const (
 	StatsExtensionMissing = "extension_missing"  // CREATE EXTENSION pg_stat_statements
 	StatsNotLoaded        = "not_loaded"         // shared_preload_libraries lacks it
 	StatsSchemaOff        = "performance_schema" // MariaDB: performance_schema = OFF
+	StatsNoAccess         = "no_access"          // MariaDB: no SELECT on performance_schema
 )
 
 // IsNoStatementStats tells whether err is ErrNoStatementStats and why.

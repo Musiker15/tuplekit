@@ -4690,7 +4690,7 @@ export interface operations {
           "application/json": {
             available: boolean;
             /** @enum {string} */
-            reason: "" | "extension_missing" | "not_loaded" | "performance_schema";
+            reason: "" | "extension_missing" | "not_loaded" | "performance_schema" | "no_access";
             database: string;
             statements: {
               /** @description Normalized text, constants replaced */

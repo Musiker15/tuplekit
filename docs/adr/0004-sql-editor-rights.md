@@ -35,9 +35,17 @@ and MariaDB runs code inside `/*! ... */` comments.
   PL/pgSQL can run anything; MariaDB's `DO` only evaluates expressions and
   stays a data change. Both added on 2026-12-07; before, `DO` counted as a
   data change on PostgreSQL too.
-- MariaDB's `ANALYZE <statement>` runs the statement like `EXPLAIN
-  ANALYZE` and counts the same way; `ANALYZE TABLE` stays a structure
-  change.
+- MariaDB's `ANALYZE [FORMAT=JSON] SELECT|INSERT|UPDATE|DELETE|...` runs
+  the statement like `EXPLAIN ANALYZE` and counts the same way; every other
+  `ANALYZE`, such as `ANALYZE TABLE(S)`, stays a structure change. Under
+  `EXPLAIN ANALYZE` an `UPDATE` or `DELETE` without `WHERE` asks first, as
+  it does on its own. MariaDB's `EXPLAIN` of a change runs in a
+  transaction that is rolled back, because MariaDB refuses it read-only.
+- A versioned executable comment (`/*!99999 ... */`) runs only on servers
+  from that version on. The classifier reads such statements once with and
+  once without these comments and keeps the stronger result, so
+  `/*!999999 SELECT */ DROP TABLE t` is a structure change. Added on
+  2026-12-07; before, the comment always counted as code.
 - Reads run in a read-only transaction, so the server rejects writes hidden in
   functions. `EXPLAIN ANALYZE` and `WITH` count as writes when they contain one.
 - One statement per request. The classifier counts statements, and the drivers

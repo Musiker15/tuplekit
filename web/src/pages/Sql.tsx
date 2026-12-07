@@ -349,7 +349,8 @@ function SqlTab({
   const [running, setRunning] = useState<string | null>(null);
   const [result, setResult] = useState<SQLResult | null>(null);
   const [error, setError] = useState<ApiError | unknown>(null);
-  const [confirm, setConfirm] = useState(false);
+  // Which run asked to confirm UPDATE or DELETE without WHERE.
+  const [confirm, setConfirm] = useState<"" | "run" | "plan" | "analyze">("");
   const [saveOpen, setSaveOpen] = useState(false);
   // The plan of the last "Show plan" or "Run and measure".
   const [plan, setPlan] = useState<{ node: PlanNode | null; analyzed: boolean } | null>(null);
@@ -371,7 +372,8 @@ function SqlTab({
               : sqlRef.current,
             limit: Number(limit),
             timeout_seconds: Number(timeout),
-            dry_run: dryRun,
+            // Measuring never keeps a change: it runs rolled back.
+            dry_run: dryRun || explain === "analyze",
             confirm_unbounded: confirmUnbounded,
             query_id: queryId,
           },
@@ -390,9 +392,10 @@ function SqlTab({
       }
     } catch (e) {
       if (e instanceof ApiError && e.code === "confirm_unbounded") {
-        setConfirm(true);
+        setConfirm(explain || "run");
       } else {
         setResult(null);
+        setPlan(null);
         setError(e);
       }
     } finally {
@@ -500,19 +503,24 @@ function SqlTab({
         </>
       )}
 
-      <DialogFrame isOpen={confirm} onOpenChange={setConfirm} title={t("sql.confirm_title")}>
+      <DialogFrame
+        isOpen={confirm !== ""}
+        onOpenChange={(o) => !o && setConfirm("")}
+        title={t("sql.confirm_title")}
+      >
         <p className="mb-4">{t("sql.confirm_text")}</p>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="danger"
             onPress={() => {
-              setConfirm(false);
-              void run(true);
+              const again = confirm;
+              setConfirm("");
+              void run(true, again === "run" ? "" : again);
             }}
           >
             {t("sql.confirm_run")}
           </Button>
-          <Button onPress={() => setConfirm(false)}>{t("common.cancel")}</Button>
+          <Button onPress={() => setConfirm("")}>{t("common.cancel")}</Button>
         </div>
       </DialogFrame>
       <SaveDialog

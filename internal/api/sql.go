@@ -308,7 +308,7 @@ func (a *API) runStatement(ctx context.Context, conn *sql.Conn, t *target, info 
 	var q queryer = conn
 	// Only reads and dry runs may be stopped early: stopping a write that
 	// returns rows would roll it back.
-	discardable := info.Kind == sqlexec.Read || in.DryRun
+	discardable := info.Kind == sqlexec.Read || in.DryRun || info.Discard
 	if discardable {
 		tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: info.Kind == sqlexec.Read})
 		if err != nil {
@@ -366,7 +366,10 @@ func (a *API) runStatement(ctx context.Context, conn *sql.Conn, t *target, info 
 			if !ok {
 				continue
 			}
-			if utf8.RuneCountInString(s) > sqlgen.MaxCellChars {
+			// A plan in JSON is read as a whole; the result limit of 16 MiB
+			// still holds for it.
+			whole := (info.Keyword == "EXPLAIN" || info.Keyword == "ANALYZE") && len(vals) == 1
+			if !whole && utf8.RuneCountInString(s) > sqlgen.MaxCellChars {
 				s = string([]rune(s)[:sqlgen.MaxCellChars])
 				res.Truncated = append(res.Truncated, [2]int{len(res.Rows), i})
 			}

@@ -304,7 +304,10 @@ happens on the database server.
   (the extension in the connection's database and in
   `shared_preload_libraries`) or MariaDB's `performance_schema` (switched
   on in the server's configuration). Without them the section says what is
-  missing.
+  missing. Without the role `pg_read_all_stats`, PostgreSQL shows the
+  statements of other accounts as "insufficient privilege"; MariaDB's
+  account needs `SELECT` on `performance_schema`. Rows are the rows returned
+  and changed.
 - Sessions, locks and statements need the Owner, Admin or Developer role on
   the whole connection, because they show the statements of every user. Sizes of
   databases and of their largest tables are shown for every database you can
@@ -463,8 +466,13 @@ steps below it. The Table tab lists the same steps with their level, for
 screen readers and keyboard use.
 
 "Run and measure" really runs the statement, so it needs the role the
-statement needs; "Try only (roll back)" works with it, too. A plan that
-cannot be read is shown as the server returned it.
+statement needs, and an `UPDATE` or `DELETE` without `WHERE` asks first. It
+always runs in a transaction that is rolled back, so nothing it changes
+stays (MariaDB cannot roll back structure changes, so those are refused).
+On MariaDB, "Show plan" for an `INSERT`, `UPDATE` or `DELETE` also runs in a
+rolled-back transaction, because MariaDB refuses it in a read-only one. On
+MariaDB before 11 the plan has no cost, so the bars follow the estimated
+rows. A plan that cannot be read is shown as the server returned it.
 
 ### Tabs, history and saved queries
 
