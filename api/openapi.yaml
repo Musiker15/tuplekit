@@ -750,7 +750,7 @@ components:
         connection_id: { type: string }
         database: { type: string }
         every_hours: { type: integer, description: "Above 0: every that many hours; 0: once a day at at_minute" }
-        at_minute: { type: integer, description: Minutes after midnight, UTC }
+        at_minute: { type: integer, description: "Minutes after midnight, UTC" }
         weekday: { type: integer, description: "-1 every day, 0 Sunday to 6 Saturday" }
         keep: { type: integer, description: How many of its backups to keep }
         enabled: { type: boolean }
@@ -1963,7 +1963,7 @@ paths:
               required: [database, confirm]
               properties:
                 database: { type: string, description: The database to restore into }
-                confirm: { type: string, description: The same database name, typed again }
+                confirm: { type: string, description: "The same database name, typed again" }
       responses:
         "202":
           description: Started
