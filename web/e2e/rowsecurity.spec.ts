@@ -63,7 +63,7 @@ test("switches row-level security, adds and deletes a policy", async ({ page, br
   await expect(page).toHaveURL(/\/sql\?/);
   await expect(page.getByRole("heading", { level: 1, name: "SQL editor" })).toBeVisible();
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  await expect(page.getByText(/^Statement ran\.|rows? changed\./).first()).toBeVisible();
+  await expect(page.getByText(/^(?:Statement ran\.|\d+ rows? changed\.)/).first()).toBeVisible();
 
   await page.goBack();
   await expect(page.getByRole("heading", { level: 1, name: table })).toBeVisible();
