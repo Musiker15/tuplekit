@@ -261,7 +261,7 @@ func (a *API) resolveReferences(ctx context.Context, rc *Req, t *target, db *sql
 		// table, so the user must be allowed to change its rows.
 		if rc.Principal.DataLevel(t.conn.ID, refDB, refSchema) < authz.Write {
 			return &Error{Status: http.StatusForbidden, Code: "ref_table_read_only", Field: "ref_table",
-				Message: "a foreign key needs the Editor role or higher on the referenced table"}
+				Message: "a foreign key needs the Editor role or higher on the referenced table's schema (MariaDB: database)"}
 		}
 		ref, found, err := t.drv.ResolveTable(ctx, db, refDB, refSchema, fk.RefTable)
 		if err != nil {

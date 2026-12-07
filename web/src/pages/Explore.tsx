@@ -65,7 +65,7 @@ export function ExplorePage() {
               </Link>
             )}
             {/* On MariaDB the SQL editor needs a role on the whole connection. */}
-            {(data?.conn.engine !== "mariadb" || data.conn.level !== "none") && (
+            {data && (data.conn.engine !== "mariadb" || data.conn.level !== "none") && (
               <Link to={sqlHref(ref)} className="text-accent underline">
                 {t("explore.open_sql")}
               </Link>

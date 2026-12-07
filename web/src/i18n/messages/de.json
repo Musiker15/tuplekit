@@ -548,7 +548,7 @@
   "error.unknown_index": "Diesen Index gibt es nicht mehr.",
   "error.index_of_constraint": "Dieser Index gehört zu einem Constraint. Stattdessen den Constraint löschen.",
   "error.identity_needs_key": "Bei MariaDB muss eine AUTO_INCREMENT-Spalte als erste im Primärschlüssel stehen.",
-  "error.ref_table_read_only": "Ein Fremdschlüssel hält Änderungen in der referenzierten Tabelle auf. Dafür braucht es dort mindestens die Rolle Editor.",
+  "error.ref_table_read_only": "Ein Fremdschlüssel kann Löschen und Ändern in der referenzierten Tabelle verhindern. Dafür braucht es dort mindestens die Rolle Editor.",
   "error.unknown_ref_table": "Die referenzierte Tabelle gibt es nicht.",
   "error.ddl_partly_applied": "Ein Statement ist gescheitert. Die Statements davor sind gespeichert, weil MariaDB sie nicht zurückrollen kann.",
   "transfer.export": "Exportieren",

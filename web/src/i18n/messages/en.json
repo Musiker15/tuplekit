@@ -548,7 +548,7 @@
   "error.unknown_index": "This index no longer exists.",
   "error.index_of_constraint": "This index belongs to a constraint. Drop the constraint instead.",
   "error.identity_needs_key": "On MariaDB, an AUTO_INCREMENT column must come first in the primary key.",
-  "error.ref_table_read_only": "A foreign key holds back changes in the referenced table, so it needs the Editor role or higher there.",
+  "error.ref_table_read_only": "A foreign key can stop rows in the referenced table from being deleted or changed, so it needs at least the Editor role there.",
   "error.unknown_ref_table": "The referenced table does not exist.",
   "error.ddl_partly_applied": "A statement failed. The statements before it are saved, because MariaDB cannot roll them back.",
   "transfer.export": "Export",

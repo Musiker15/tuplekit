@@ -6,7 +6,10 @@ package api
 
 import (
 	"context"
+	"database/sql"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -172,24 +175,55 @@ func TestTableDesignerAgainstRealServers(t *testing.T) {
 				t.Fatalf("unknown referenced table: %d %s", r.Code, r.Body.String())
 			}
 			// A foreign key holds back changes in the referenced table, so
-			// seeing it is not enough: a Developer of this schema who is
-			// only a Viewer of another may not point a key there.
-			split := e.user("sven")
+			// seeing it is not enough: a Developer of this schema needs the
+			// Editor role on the other one (on MariaDB: database).
+			if pg {
+				for _, q := range []string{"CREATE SCHEMA ro", "CREATE TABLE ro.r (id int PRIMARY KEY)"} {
+					if _, err := s.admin.ExecContext(ctx, q); err != nil {
+						t.Fatalf("%s: %v", q, err)
+					}
+				}
+			} else {
+				root, err := sql.Open("mysql", "root:app-pw@tcp("+net.JoinHostPort(s.host, strconv.Itoa(s.port))+")/")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, q := range []string{"CREATE DATABASE ro", "CREATE TABLE ro.r (id int PRIMARY KEY)", "GRANT ALL ON ro.* TO 'app'@'%'"} {
+					if _, err := root.ExecContext(ctx, q); err != nil {
+						t.Fatalf("%s: %v", q, err)
+					}
+				}
+				_ = root.Close()
+			}
 			devScope, roScope := []string{"sample", schema}, []string{"sample", "ro"}
 			if !pg {
 				roScope = []string{"ro", ""}
 			}
-			if err := e.st.ReplaceAssignments(ctx, split.ID, "local", []authz.Assignment{
-				{ID: auth.NewID(), Role: authz.Developer, ConnectionID: conn.ID, Database: devScope[0], Schema: devScope[1]},
-				{ID: auth.NewID(), Role: authz.Viewer, ConnectionID: conn.ID, Database: roScope[0], Schema: roScope[1]},
-			}); err != nil {
-				t.Fatal(err)
+			splitUser := func(name string, roRole authz.Role) sess {
+				u := e.user(name)
+				if err := e.st.ReplaceAssignments(ctx, u.ID, "local", []authz.Assignment{
+					{ID: auth.NewID(), Role: authz.Developer, ConnectionID: conn.ID, Database: devScope[0], Schema: devScope[1]},
+					{ID: auth.NewID(), Role: roRole, ConnectionID: conn.ID, Database: roScope[0], Schema: roScope[1]},
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return e.session(u, true, false)
 			}
-			splitSess := e.session(split, true, false)
-			if r := change(splitSess, "orders", action(map[string]any{"kind": "add_foreign_key", "foreign_key": map[string]any{
-				"columns": []string{"kunde"}, "ref_schema": "ro", "ref_table": "r", "ref_columns": []string{"id"}}}), ""); r.code() != "ref_table_read_only" {
+			roKey := func(name string) map[string]any {
+				return action(map[string]any{"kind": "add_foreign_key", "foreign_key": map[string]any{
+					"name": name, "columns": []string{"kunde"}, "ref_schema": "ro", "ref_table": "r", "ref_columns": []string{"id"}}})
+			}
+			viewerOfRO, editorOfRO := splitUser("sven", authz.Viewer), splitUser("erin", authz.Editor)
+			if r := change(viewerOfRO, "orders", roKey("orders_ro_fk"), ""); r.Code != http.StatusForbidden || r.code() != "ref_table_read_only" {
 				t.Fatalf("foreign key into a read-only schema: %d %s", r.Code, r.Body.String())
 			}
+			must(change(editorOfRO, "orders", roKey("orders_ro_fk"), ""))
+			must(change(admin, "orders", action(map[string]any{"kind": "drop_constraint", "name": "orders_ro_fk"}), ""))
+			// A key into the user's own schema needs nothing more, also
+			// without naming the schema.
+			must(change(viewerOfRO, "orders", action(map[string]any{"kind": "add_foreign_key", "foreign_key": map[string]any{
+				"name": "orders_own_fk", "columns": []string{"kunde"}, "ref_table": "Kun'de", "ref_columns": []string{"id"}}}), ""))
+			must(change(admin, "orders", action(map[string]any{"kind": "drop_constraint", "name": "orders_own_fk"}), ""))
 			must(change(admin, "orders", action(map[string]any{"kind": "drop_constraint", "name": "orders_kunde_fk"}), ""))
 			must(change(admin, "Kun'de", action(map[string]any{"kind": "drop_index", "name": "seen_idx"}), ""))
 
