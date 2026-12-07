@@ -19,6 +19,9 @@ const (
 	// KindView is a view; views are listed with the tables, but their
 	// definition is read and written like that of the other objects.
 	KindView = "view"
+	// KindMaterializedView is a PostgreSQL materialized view, listed with
+	// the tables like a view.
+	KindMaterializedView = ObjectMaterializedView
 )
 
 // SchemaObject is an object in a schema (PostgreSQL) or database (MariaDB)

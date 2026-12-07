@@ -174,6 +174,28 @@ SELECT n.nspname, c.relname, '', '', '', COALESCE(obj_description(c.oid, 'pg_cla
               COALESCE(' WITH (' || array_to_string(c.reloptions, ', ') || ')', ''), pg_get_viewdef(c.oid, true))
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'v' AND has_schema_privilege(n.oid, 'USAGE')`
+	case driver.KindMaterializedView:
+		// For reading only: the access method, tablespace and indexes are
+		// not part of the text.
+		query = `
+SELECT n.nspname, c.relname, '', '', CASE WHEN c.relispopulated THEN '' ELSE 'not_populated' END,
+       COALESCE(obj_description(c.oid, 'pg_class'), ''),
+       json_build_array(
+         json_build_object('key', 'populated', 'value', CASE WHEN c.relispopulated THEN 'yes' ELSE 'no' END),
+         -- REFRESH ... CONCURRENTLY needs a unique index on plain columns
+         -- that covers all rows.
+         json_build_object('key', 'unique_index', 'value', CASE WHEN EXISTS (
+           SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indisunique AND i.indisvalid
+             AND i.indpred IS NULL AND i.indexprs IS NULL) THEN 'yes' ELSE 'no' END),
+         json_build_object('key', 'options', 'value', COALESCE(array_to_string(c.reloptions, ', '), '')),
+         json_build_object('key', 'owner', 'value', pg_get_userbyid(c.relowner)))::text,
+       format(E'CREATE MATERIALIZED VIEW %I.%I%s AS
+%s%s', n.nspname, c.relname,
+              COALESCE(' WITH (' || array_to_string(c.reloptions, ', ') || ')', ''),
+              rtrim(pg_get_viewdef(c.oid, true), ';'), CASE WHEN c.relispopulated THEN ';' ELSE E'
+WITH NO DATA;' END)
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'm' AND has_schema_privilege(n.oid, 'USAGE')`
 	default:
 		return def, false, nil
 	}

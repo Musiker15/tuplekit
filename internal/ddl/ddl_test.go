@@ -192,6 +192,31 @@ func TestAlterMariaDB(t *testing.T) {
 		"ALTER TABLE `db`.`t` DROP PRIMARY KEY, ADD PRIMARY KEY (`id`)",
 		"ALTER TABLE `db`.`t` COMMENT = 'new'")
 	want(t, act(Action{Kind: RenameTable, NewName: "u"}), "RENAME TABLE `db`.`t` TO `db`.`u`")
+	// The engine name is quoted like any name; the API passes only engines
+	// the server offers, in its spelling.
+	cur.Engine = "InnoDB"
+	want(t, act(Action{Kind: SetEngine, Engine: "Aria"}), "ALTER TABLE `db`.`t` ENGINE = `Aria`")
+	res, err := Build(maria, mariaTarget, cur, Change{Actions: []Action{{Kind: SetEngine, Engine: "MEMORY"}}})
+	if err != nil || !res.Destructive {
+		t.Fatalf("changing the engine is destructive: %+v %v", res, err)
+	}
+	if _, err := Build(maria, mariaTarget, cur, Change{Actions: []Action{{Kind: SetEngine, Engine: "innodb"}}}); codeOf(err) != "nothing_to_change" {
+		t.Fatalf("same engine: %v", err)
+	}
+	if _, err := Build(maria, mariaTarget, cur, Change{Actions: []Action{{Kind: SetEngine}}}); codeOf(err) != "invalid_engine" {
+		t.Fatalf("no engine: %v", err)
+	}
+	if _, err := Build(pg, pgTarget, cur, Change{Actions: []Action{{Kind: SetEngine, Engine: "heap"}}}); codeOf(err) != "invalid_engine" {
+		t.Fatalf("engine on PostgreSQL: %v", err)
+	}
+	created := sqlOf(t, maria, mariaTarget, nil, Change{Create: &CreateTable{Name: "x", Engine: "MyISAM", Comment: "c",
+		Columns: []ColumnSpec{{Name: "id", Type: "int"}}}})
+	if len(created) != 1 || !strings.HasSuffix(created[0], ") ENGINE = `MyISAM` COMMENT = 'c'") {
+		t.Fatalf("create with engine: %v", created)
+	}
+	if _, err := Build(pg, pgTarget, nil, Change{Create: &CreateTable{Name: "x", Engine: "heap", Columns: []ColumnSpec{{Name: "id", Type: "int"}}}}); codeOf(err) != "invalid_engine" {
+		t.Fatalf("create with engine on PostgreSQL: %v", err)
+	}
 }
 
 func TestRejects(t *testing.T) {

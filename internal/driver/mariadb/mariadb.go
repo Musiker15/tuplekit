@@ -596,6 +596,28 @@ var mariaRefActions = map[string]string{
 	"SET NULL": driver.RefSetNull, "SET DEFAULT": driver.RefSetDefault,
 }
 
+// StorageEngines implements driver.Inspector. Engines the server knows but
+// cannot use (SUPPORT NO or DISABLED) are left out, and so are the ones that
+// hold no user tables: PERFORMANCE_SCHEMA and SEQUENCE.
+func (Driver) StorageEngines(ctx context.Context, db *sql.DB) ([]driver.StorageEngine, error) {
+	rows, err := db.QueryContext(ctx, `SELECT ENGINE, SUPPORT = 'DEFAULT', COALESCE(TRANSACTIONS, '') = 'YES', COALESCE(COMMENT, '')
+		FROM information_schema.ENGINES WHERE SUPPORT IN ('YES', 'DEFAULT')
+		  AND ENGINE NOT IN ('PERFORMANCE_SCHEMA', 'SEQUENCE') ORDER BY ENGINE`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []driver.StorageEngine{}
+	for rows.Next() {
+		var e driver.StorageEngine
+		if err := rows.Scan(&e.Name, &e.Default, &e.Transactions, &e.Comment); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 // Structure implements driver.Inspector.
 func (d Driver) Structure(ctx context.Context, db *sql.DB, name driver.TableName) (driver.Structure, error) {
 	s := driver.Structure{Uniques: []driver.Constraint{}, ForeignKeys: []driver.ForeignKey{}, Checks: []driver.Check{}, Indexes: []driver.Index{}}
@@ -603,8 +625,8 @@ func (d Driver) Structure(ctx context.Context, db *sql.DB, name driver.TableName
 	if s.Columns, err = d.Columns(ctx, db, name.Database, "", name.Name); err != nil {
 		return s, err
 	}
-	if err := db.QueryRowContext(ctx, `SELECT TABLE_COMMENT FROM information_schema.TABLES
-		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`, name.Database, name.Name).Scan(&s.Comment); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT TABLE_COMMENT, COALESCE(ENGINE, '') FROM information_schema.TABLES
+		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`, name.Database, name.Name).Scan(&s.Comment, &s.Engine); err != nil {
 		return s, err
 	}
 	if err := keyConstraints(ctx, db, name, &s); err != nil {

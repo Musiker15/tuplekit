@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Functions and sequences in the object tree, with definition and deleting.
+// Functions, sequences and materialized views in the object tree, with
+// their definition, restarting, refreshing and deleting.
 import { expect, test } from "@playwright/test";
 import { addConnection, expectAccessible, ownerState, watchConsole } from "./helpers";
 
@@ -25,6 +26,7 @@ test("object tree lists functions and sequences, shows and deletes them", async 
   const database = await addConnection(page, conn);
   const fn = `e2e_fn_${browserName}_${Date.now()}`;
   const seq = `e2e_seq_${browserName}_${Date.now()}`;
+  const mv = `e2e_mv_${browserName}_${Date.now()}`;
 
   // Create the objects in the SQL editor.
   await page.goto("sql");
@@ -35,6 +37,7 @@ test("object tree lists functions and sequences, shows and deletes them", async 
   for (const sql of [
     `CREATE FUNCTION shop.${fn}(x integer) RETURNS integer LANGUAGE sql AS 'SELECT x + 1'`,
     `CREATE SEQUENCE shop.${seq} START 7`,
+    `CREATE MATERIALIZED VIEW shop.${mv} AS SELECT 1 AS n`,
   ]) {
     await editor.focus();
     await page.keyboard.press("ControlOrMeta+a");
@@ -88,9 +91,44 @@ test("object tree lists functions and sequences, shows and deletes them", async 
     .click();
   await tree.getByRole("row", { name: new RegExp(`^${seq}`) }).click();
   await expect(page.locator("pre").first()).toContainText("START WITH 7");
+
+  // Restarting asks for the next value, then shows the SQL.
+  await page.getByRole("button", { name: "Restart" }).click();
+  const restart = page.getByRole("dialog", { name: `Restart ${seq}` });
+  await restart.getByLabel("Next value").fill("50");
+  await restart.getByRole("button", { name: "Show SQL" }).click();
+  await expect(restart.locator("pre").first()).toContainText(
+    `ALTER SEQUENCE "shop"."${seq}" RESTART WITH 50`,
+  );
+  if (browserName === "chromium") await expectAccessible(page, "restart dialog");
+  await restart.getByRole("button", { name: "Restart" }).click();
+  await expect(restart).toBeHidden();
+  await expect(page.getByText("Done. The details show the new state.")).toBeVisible();
   await page.getByRole("button", { name: "Delete" }).click();
   await page
     .getByRole("dialog", { name: `Delete ${seq}` })
+    .getByRole("button", { name: "Delete" })
+    .click();
+  await expect(page).toHaveURL(/\/db\/?$/);
+
+  // A materialized view: its definition page refreshes it. Without a
+  // unique index there is no refresh without locking.
+  await openSchema();
+  await tree.getByRole("row", { name: new RegExp(`^${mv}`) }).click();
+  await page.getByRole("link", { name: "Definition" }).click();
+  await expect(page.locator("pre").first()).toContainText(`CREATE MATERIALIZED VIEW shop.${mv}`);
+  await expect(page.getByRole("button", { name: "Refresh without locking" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const refresh = page.getByRole("dialog", { name: `Refresh ${mv}` });
+  await expect(refresh.locator("pre").first()).toContainText(
+    `REFRESH MATERIALIZED VIEW "shop"."${mv}"`,
+  );
+  await refresh.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(refresh).toBeHidden();
+  await expect(page.getByText("Done. The details show the new state.")).toBeVisible();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page
+    .getByRole("dialog", { name: `Delete ${mv}` })
     .getByRole("button", { name: "Delete" })
     .click();
   await expect(page).toHaveURL(/\/db\/?$/);

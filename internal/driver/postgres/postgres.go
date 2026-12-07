@@ -449,6 +449,11 @@ var refActions = map[string]string{
 	"a": driver.RefNoAction, "r": driver.RefRestrict, "c": driver.RefCascade, "n": driver.RefSetNull, "d": driver.RefSetDefault,
 }
 
+// StorageEngines implements driver.Inspector: PostgreSQL has one.
+func (Driver) StorageEngines(context.Context, *sql.DB) ([]driver.StorageEngine, error) {
+	return []driver.StorageEngine{}, nil
+}
+
 // Structure implements driver.Inspector.
 func (d Driver) Structure(ctx context.Context, db *sql.DB, name driver.TableName) (driver.Structure, error) {
 	s := driver.Structure{Uniques: []driver.Constraint{}, ForeignKeys: []driver.ForeignKey{}, Checks: []driver.Check{}, Indexes: []driver.Index{}}

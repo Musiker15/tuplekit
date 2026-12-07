@@ -49,9 +49,16 @@ export function ExplorePage() {
         description={data?.object?.comment || undefined}
         actions={
           <div className="flex flex-wrap gap-4">
-            {data?.object?.type === "view" && (
+            {(data?.object?.type === "view" || data?.object?.type === "materialized_view") && (
               <Link
-                to={objectHref({ c: ref.c, d: ref.d, s: ref.s, k: "view", o: ref.o, g: "" })}
+                to={objectHref({
+                  c: ref.c,
+                  d: ref.d,
+                  s: ref.s,
+                  k: data.object.type,
+                  o: ref.o,
+                  g: "",
+                })}
                 className="text-accent underline"
               >
                 {t("explore.view_definition")}

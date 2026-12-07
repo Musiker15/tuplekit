@@ -1042,6 +1042,44 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/connections/{id}/schema-objects/action/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Show the statement of an action on an object (Developer) */
+    post: operations["postObjectActionPreview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/connections/{id}/schema-objects/action/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run the action as previewed (Developer) */
+    post: operations["postObjectActionApply"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/connections/{id}/schema-objects/write/options": {
     parameters: {
       query?: never;
@@ -1633,8 +1671,17 @@ export interface components {
       constraint: boolean;
       definition: string;
     };
+    StorageEngine: {
+      name: string;
+      /** @description New tables get this engine without ENGINE */
+      default: boolean;
+      transactions: boolean;
+      comment: string;
+    };
     Structure: {
       comment: string;
+      /** @description The storage engine of a MariaDB table */
+      engine?: string;
       columns: components["schemas"]["Column"][];
       primary_key: components["schemas"]["Constraint"] | null;
       uniques: components["schemas"]["Constraint"][];
@@ -1683,6 +1730,7 @@ export interface components {
         | "drop_index"
         | "rename_table"
         | "set_comment"
+        | "set_engine"
         | "drop_table";
       /** @description Existing column, constraint or index, or the name of a new constraint or index */
       name?: string;
@@ -1699,12 +1747,16 @@ export interface components {
       }[];
       new_name?: string;
       comment?: string;
+      /** @description set_engine (MariaDB): a storage engine the server offers */
+      engine?: string;
     };
     CreateTable: {
       name: string;
       columns: components["schemas"]["ColumnSpec"][];
       primary_key?: string[];
       comment?: string;
+      /** @description MariaDB: a storage engine the server offers; empty for its default */
+      engine?: string;
     };
     DesignerChange: {
       database: string;
@@ -1876,7 +1928,15 @@ export interface components {
     SchemaObject: {
       /** @enum {string} */
       kind:
-        "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event" | "view";
+        | "function"
+        | "procedure"
+        | "trigger"
+        | "sequence"
+        | "type"
+        | "domain"
+        | "event"
+        | "view"
+        | "materialized_view";
       schema: string;
       name: string;
       /** @description Argument types of a PostgreSQL function or procedure */
@@ -1900,10 +1960,36 @@ export interface components {
       schema?: string;
       /** @enum {string} */
       kind:
-        "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event" | "view";
+        | "function"
+        | "procedure"
+        | "trigger"
+        | "sequence"
+        | "type"
+        | "domain"
+        | "event"
+        | "view"
+        | "materialized_view";
       name: string;
       /** @description PostgreSQL: the argument types of a function or procedure, or the table of a trigger */
       signature?: string;
+      /** @description The object name, required on a production connection */
+      confirm?: string;
+      /** @description From the preview; required to apply */
+      fingerprint?: string;
+    };
+    ObjectAction: {
+      database: string;
+      schema?: string;
+      /** @enum {string} */
+      kind: "sequence" | "event" | "materialized_view";
+      name: string;
+      /**
+       * @description restart a sequence, enable or disable a MariaDB event, refresh a PostgreSQL materialized view
+       * @enum {string}
+       */
+      action: "restart" | "enable" | "disable" | "refresh" | "refresh_concurrently";
+      /** @description restart: the value the sequence returns next */
+      value?: string;
       /** @description The object name, required on a production connection */
       confirm?: string;
       /** @description From the preview; required to apply */
@@ -3256,6 +3342,8 @@ export interface operations {
             writable: boolean;
             /** @description Structure changes run in one transaction (PostgreSQL) */
             transactional: boolean;
+            /** @description The storage engines the server offers (MariaDB); empty on PostgreSQL */
+            engines: components["schemas"]["StorageEngine"][];
           };
         };
       };
@@ -3578,7 +3666,15 @@ export interface operations {
         database: string;
         schema?: string;
         kind:
-          "function" | "procedure" | "trigger" | "sequence" | "type" | "domain" | "event" | "view";
+          | "function"
+          | "procedure"
+          | "trigger"
+          | "sequence"
+          | "type"
+          | "domain"
+          | "event"
+          | "view"
+          | "materialized_view";
         name: string;
         /** @description PostgreSQL: the argument types of a function or procedure, or the table of a trigger */
         signature?: string;
@@ -3664,6 +3760,62 @@ export interface operations {
     };
     responses: {
       /** @description Dropped */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postObjectActionPreview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ObjectAction"];
+      };
+    };
+    responses: {
+      /** @description Statement */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            statements: components["schemas"]["Statement"][];
+            fingerprint: string;
+            confirm_required: boolean;
+          };
+        };
+      };
+      default: components["responses"]["Error"];
+    };
+  };
+  postObjectActionApply: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: components["parameters"]["id"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ObjectAction"];
+      };
+    };
+    responses: {
+      /** @description Done */
       204: {
         headers: {
           [name: string]: unknown;
