@@ -140,6 +140,23 @@ func checkEditorStatement(rc *Req, t *target, level authz.Level, info sqlexec.In
 	return nil
 }
 
+// execStatement runs one statement of the SQL editor or an SQL file, on
+// conn or the transaction q begun on it. The server refuses a second
+// statement in the text: PostgreSQL through the extended protocol,
+// MariaDB because its connections run without multi-statements.
+func execStatement(ctx context.Context, d driver.Driver, conn *sql.Conn, q interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}, stmt string) (int64, error) {
+	if e, ok := d.(driver.SingleStatementExecer); ok {
+		return e.ExecOne(ctx, conn, stmt)
+	}
+	r, err := q.ExecContext(ctx, stmt)
+	if err != nil {
+		return 0, err
+	}
+	return r.RowsAffected()
+}
+
 // lexMode reads the settings of a session that change how the server reads
 // strings: standard_conforming_strings on PostgreSQL, sql_mode on MariaDB.
 // A client character set other than UTF-8 reads bytes beyond ASCII
@@ -369,8 +386,7 @@ func (a *API) runStatement(ctx context.Context, conn *sql.Conn, t *target, info 
 	// Structure statements go through Query as well: some of them return
 	// rows (CHECK TABLE, ANALYZE TABLE on MariaDB).
 	if !info.Returns && info.Kind != sqlexec.Structure {
-		// One statement only, also inside the transaction begun on conn.
-		n, err := t.drv.ExecOne(ctx, conn, in.SQL)
+		n, err := execStatement(ctx, t.drv, conn, q, in.SQL)
 		if err != nil {
 			return nil, err
 		}

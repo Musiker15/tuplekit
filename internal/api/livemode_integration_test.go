@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Musiker15/tuplekit/internal/authz"
 	"github.com/Musiker15/tuplekit/internal/driver"
@@ -80,7 +81,8 @@ func TestScriptChecksTheLiveSession(t *testing.T) {
 				}
 				// One statement per call: a second one in the same text is
 				// refused by the server, also where the classifier saw one.
-				d, _ := driver.Get(driver.Postgres)
+				pgd, _ := driver.Get(driver.Postgres)
+				d := pgd.(driver.SingleStatementExecer)
 				c, err := s.admin.Conn(ctx)
 				if err != nil {
 					t.Fatal(err)
@@ -89,10 +91,31 @@ func TestScriptChecksTheLiveSession(t *testing.T) {
 				if _, err := d.ExecOne(ctx, c, "UPDATE items SET note = 'x'; DROP TABLE items"); err == nil || count() != 3 {
 					t.Fatalf("two statements in one call: %v, %d rows", err, count())
 				}
+				// The path the SQL editor and the import take.
+				if _, err := execStatement(ctx, pgd, c, c, "UPDATE items SET note = 'x'; DROP TABLE items"); err == nil || count() != 3 {
+					t.Fatalf("two statements through execStatement: %v, %d rows", err, count())
+				}
 				if n, err := d.ExecOne(ctx, c, "UPDATE items SET note = 'y' WHERE id = 1"); err != nil || n != 1 {
 					t.Fatalf("one statement: %d %v", n, err)
 				}
 				return
+			}
+			// One statement per call on MariaDB too: its connections run
+			// without multi-statements.
+			md, _ := driver.Get(driver.MariaDB)
+			mdb, err := md.Open(driver.Params{Host: s.host, Port: s.port, Database: "sample", Username: "app",
+				Password: "app-pw", TLS: driver.TLSDisable, Timeout: 10 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = mdb.Close() }()
+			mc, err := mdb.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = mc.Close() }()
+			if _, err := execStatement(ctx, md, mc, mc, "UPDATE items SET note = 'x'; DROP TABLE items"); err == nil || count() != 3 {
+				t.Fatalf("two statements through execStatement: %v, %d rows", err, count())
 			}
 			r := script("SET @q = CONCAT('SET sql', '_mode = ''NO_BACKSLASH_ESCAPES''');\nPREPARE s FROM @q;\nEXECUTE s;\n" +
 				`DELETE FROM items ORDER BY '\', ' WHERE 1=0 -- ';`)

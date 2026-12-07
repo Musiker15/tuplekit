@@ -741,13 +741,3 @@ func indexes(ctx context.Context, db *sql.DB, name driver.TableName, s *driver.S
 	}
 	return nil
 }
-
-// ExecOne implements driver.Driver. The connection runs without
-// multi-statements, so the server refuses a second statement.
-func (Driver) ExecOne(ctx context.Context, conn *sql.Conn, query string) (int64, error) {
-	r, err := conn.ExecContext(ctx, query)
-	if err != nil {
-		return 0, err
-	}
-	return r.RowsAffected()
-}
