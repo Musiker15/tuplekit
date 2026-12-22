@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Tuplekit is built with Go 1.27.5, which fixes six vulnerabilities in the
+  standard library packages `net/http`, `mime/multipart` and `encoding/json`.
+
 ## [0.2.0] - 2026-12-07
 
 The second release: milestones M2 and M3 of the plan. Besides working with

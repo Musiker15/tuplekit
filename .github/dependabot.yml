@@ -22,6 +22,15 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    groups:
+      # All CodeQL steps of a workflow must run the same version.
+      codeql:
+        patterns: ["github/codeql-action/*"]
   - package-ecosystem: docker
     directories: [/, /dev, /deploy/docker, /deploy/test]
     schedule: { interval: weekly }
+    groups:
+      # The production and the development image build with the same Go.
+      # Raise the go line in go.mod by hand when Go itself has a new release.
+      golang:
+        patterns: ["golang"]
