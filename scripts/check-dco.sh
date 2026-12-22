@@ -8,8 +8,13 @@ head="$2"
 status=0
 for sha in $(git rev-list --no-merges "$base..$head"); do
   author="$(git log -1 --format='%an <%ae>' "$sha")"
-  if ! git log -1 --format='%B' "$sha" | grep -Fqx "Signed-off-by: $author"; then
-    echo "commit $sha has no 'Signed-off-by: $author' line"
+  signer="$author"
+  # Dependabot signs off with a different address than it commits with.
+  if [ "$author" = "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>" ]; then
+    signer="dependabot[bot] <support@github.com>"
+  fi
+  if ! git log -1 --format='%B' "$sha" | grep -Fqx "Signed-off-by: $signer"; then
+    echo "commit $sha has no 'Signed-off-by: $signer' line"
     status=1
   fi
 done

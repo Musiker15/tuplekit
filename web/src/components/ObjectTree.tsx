@@ -110,7 +110,7 @@ export function ObjectTree() {
   const [query, setQuery] = useState("");
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const patch = (fn: (s: State) => State) => setState((s) => fn(s));
+  const patch = useCallback((fn: (s: State) => State) => setState(fn), []);
 
   // Tables and views are needed; the other objects load on their own, so a
   // failure there leaves the tables in place and only shows a note.
@@ -194,7 +194,7 @@ export function ObjectTree() {
         patch((st) => ({ ...st, loading: { ...st.loading, [key]: false } }));
       }
     },
-    [state.databases, t, store],
+    [state.databases, t, store, patch],
   );
 
   const onExpandedChange = (keys: Set<Key>) => {
